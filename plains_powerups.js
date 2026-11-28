@@ -234,15 +234,15 @@
       canvas.textAlign = 'center';
       const badges = Object.entries(powers);
       const left = CC.Minimap ? CC.Minimap.margin + CC.Minimap.size + 8 : 8;
-      const badgeWidth = Math.min(60, (width - left - 8) / badges.length);
-      const start = Math.max(left, (width - badges.length * badgeWidth) / 2);
+      const right = CC.Endless?.hudSpan ? CC.Endless.hudSpan(width).right : width - 8, badgeWidth = Math.min(60, (right - left) / badges.length);
+      const start = Math.max(left, Math.min((width - badges.length * badgeWidth) / 2, right - badges.length * badgeWidth));
       for (let i = 0; i < badges.length; i++) {
         const [kind, timer] = badges[i];
         const x = start + i * badgeWidth;
         canvas.fillStyle = 'rgba(20, 12, 26, 0.84)';
-        canvas.fillRect(x, 73, badgeWidth - 3, 18);
+        canvas.fillRect(x, 58, badgeWidth - 3, 18);
         canvas.fillStyle = POWERS[kind].color;
-        canvas.fillText(POWERS[kind].icon + ' ' + Math.ceil(timer.expires - run.seconds) + 's', x + (badgeWidth - 3) / 2, 85);
+        canvas.fillText(POWERS[kind].icon + ' ' + Math.ceil(timer.expires - run.seconds) + 's', x + (badgeWidth - 3) / 2, 70);
       }
       canvas.restore();
     }

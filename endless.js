@@ -369,14 +369,23 @@
     ctx.fillText(value, x, y);
   }
 
+  // The free strip along the top between the minimap and the stats panel (same maths as CC.UI.drawHud), so the timer and the panel share the top row.
+  E.hudSpan = function (W) {
+    const mm = CC.Minimap, left = mm ? mm.margin + mm.size + 8 : 12, pw = Math.min(214, Math.max(150, W - 8 - left));
+    return { left, right: W - 8 - pw - 6 };
+  };
   E.drawHud = function (ctx, W, H, button) {
     if (!E.active()) return;
-    const run = E.state;
+    const run = E.state, span = E.hudSpan(W), w = Math.max(80, Math.min(142, span.right - span.left));
+    const x = Math.max(span.left, Math.min(W / 2 - w / 2, span.right - w));
     ctx.save();
     ctx.fillStyle = 'rgba(13,8,23,0.88)';
-    ctx.fillRect(W / 2 - 71, 5, 142, 48);
-    text(ctx, E.formatTime(run.seconds), W / 2, 20, 22, '#ffe3a2');
-    text(ctx, depthLabel(run) + '  •  Kills ' + run.kills, W / 2, 41, 11);
+    ctx.fillRect(x, 5, w, 48);
+    text(ctx, E.formatTime(run.seconds), x + w / 2, 20, w < 120 ? 18 : 22, '#ffe3a2');
+    const line = depthLabel(run) + '  •  Kills ' + run.kills;
+    let size = 11; ctx.font = 'bold ' + size + 'px Georgia, serif';
+    while (size > 7 && ctx.measureText?.(line).width > w - 8) { size -= 0.5; ctx.font = 'bold ' + size + 'px Georgia, serif'; }
+    text(ctx, line, x + w / 2, 41, size);
     ctx.restore();
     session.director.drawHud?.(ctx, W, H, button, session.ctx);
   };

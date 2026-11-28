@@ -188,7 +188,7 @@ test('The Undertaker: the tap knocks foes back; the charge carves a trench; Grav
   w2.charge('undertaker', { x: 100, y: 0, dx: 1, dy: 0 }); w2.step(1.6);
   assert.ok(w2.hits.some(h => h.e === inT), 'the trench hit a foe in it'); assert.ok(!w2.hits.some(h => h.e === out && h.type === 'bone'), 'not one beside it');
   later.x = 100; later.y = 90; w2.hits.length = 0; w2.step(0.2);
-  const alive = w2.enemy(150, 0, { hp: 3, maxHp: 3 }); w2.hits.length = 0; w2.step(0.6);
+  const alive = w2.enemy(150, 0, { hp: 90000, maxHp: 90000 }); w2.hits.length = 0; w2.step(0.6);
   assert.ok(w2.CC.NecroSpells2.actors.some(a => a.kind === 'trench'), 'the trench stays for a while');
   w2.CC.Enemies._kill(alive); assert.ok(w2.CC.NecroSpells2.actors.some(a => a.kind === 'soul'), 'souls rise from a death in the trench');
   w2.hits.length = 0; w2.step(1.5); assert.ok(w2.hits.some(h => h.type === 'curse'), 'and hunt other foes');

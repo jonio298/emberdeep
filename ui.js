@@ -857,7 +857,7 @@
     var p = hero();
     if (!p || p.perkOpen) return;
     var s = CC.state, endless = CC.Endless?.active(), mm = CC.Minimap, left = mm ? mm.margin + mm.size + 8 : 12;
-    var pw = Math.min(214, Math.max(150, W - 8 - left)), px = W - 8 - pw, py = 8 + (CC.Multiplayer && CC.Multiplayer.active ? 22 : 0) + (endless ? 94 : 0), ph = 104, bw = pw - 20, pts = CC.SkillTree ? CC.SkillTree.points(p) : 0, i;
+    var pw = Math.min(214, Math.max(150, W - 8 - left)), px = W - 8 - pw, py = 8 + (CC.Multiplayer && CC.Multiplayer.active ? 22 : 0) , ph = 104, bw = pw - 20, pts = CC.SkillTree ? CC.SkillTree.points(p) : 0, i;
     frame(c, px, py, pw, ph, false);
     hudBar(c, px + 10, py + 9, bw, 15, p.hp / (p.maxHp || 1), '#ff6b6b', '#b01e3a', Math.ceil(p.hp) + ' / ' + Math.ceil(p.maxHp));
     hudBar(c, px + 10, py + 27, bw, 11, p.mana / (p.maxMana || 1), '#6bb8ff', '#2a56c8', null);

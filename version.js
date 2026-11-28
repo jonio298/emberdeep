@@ -5,5 +5,5 @@
 (function (root) {
   'use strict';
   var CC = root.CC = root.CC || {};
-  CC.VERSION = { version: '0.3.0', build: '20261126.42', label: 'v0.3.0 · build 20261126.42' };
+  CC.VERSION = { version: '0.3.0', build: '20261126.43', label: 'v0.3.0 · build 20261126.43' };
 })(typeof window !== 'undefined' ? window : globalThis);
