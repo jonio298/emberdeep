@@ -147,11 +147,12 @@
       ctx.fillStyle = '#0a1a0c'; ctx.beginPath(); ctx.arc(sx(pr.x), sy(pr.y), 3, 0, PI2); ctx.fill();
       ctx.fillStyle = pr.shop ? '#ffd24a' : pr.guard ? '#9ab0ff' : '#6aff8a'; ctx.beginPath(); ctx.arc(sx(pr.x), sy(pr.y), 2, 0, PI2); ctx.fill();
     }
-    var E = CC.Enemies, list = E && E.list;
+    var E = CC.Enemies, list = E && E.list, dots = { a0: [], a1: [], g0: [], g1: [] }; // plain enemies are batched: a crowd costs four paths, not hundreds
     for (k = 0; list && k < list.length; k++) { // enemies in sight
       e = list[k];
       if (e.dead || e.hidden || Math.abs(e.x - p.x) / T > near || Math.abs(e.y - p.y) / T > near) continue;
       if (D.isVisible && !D.isVisible(e.x, e.y)) continue;
+      if (!e.boss && !e.elite) { dots[(e.ghost ? 'g' : 'a') + (e.asleep ? 1 : 0)].push(sx(e.x), sy(e.y)); continue; }
       var ex2 = sx(e.x), ey2 = sy(e.y), rad = e.boss ? 4.2 : e.elite ? 2.8 : 2;
       ctx.globalAlpha = e.asleep ? 0.65 : 1;
       if (e.boss) { ctx.fillStyle = 'rgba(255,40,40,' + (0.2 + 0.2 * pulse) + ')'; ctx.beginPath(); ctx.arc(ex2, ey2, rad + 3, 0, PI2); ctx.fill(); }
@@ -161,6 +162,13 @@
       if (e.boss) { ctx.fillStyle = '#fff'; ctx.fillRect(ex2 - 1.5, ey2 - 1, 1, 1.4); ctx.fillRect(ex2 + 0.5, ey2 - 1, 1, 1.4); }
       ctx.globalAlpha = 1;
     }
+    for (var dk in dots) { // the batched plain enemies
+      var dp = dots[dk]; if (!dp.length) continue;
+      ctx.globalAlpha = dk.charAt(1) === '1' ? 0.65 : 1;
+      ctx.fillStyle = '#1a0406'; ctx.beginPath(); for (k = 0; k < dp.length; k += 2) { ctx.moveTo(dp[k] + 3, dp[k + 1]); ctx.arc(dp[k], dp[k + 1], 3, 0, PI2); } ctx.fill();
+      ctx.fillStyle = dk.charAt(0) === 'g' ? '#a8e0ff' : '#ff4a3a'; ctx.beginPath(); for (k = 0; k < dp.length; k += 2) { ctx.moveTo(dp[k] + 2, dp[k + 1]); ctx.arc(dp[k], dp[k + 1], 2, 0, PI2); } ctx.fill();
+    }
+    ctx.globalAlpha = 1;
     var mpv = CC.Multiplayer && CC.Multiplayer.active && CC.Multiplayer.view, mpOff = null; // your partner in a co-op session
     if (mpv && CC.Multiplayer.sameScene && !CC.Multiplayer.sameScene()) mpv = null; // your partner is in town or a tent
     if (mpv && Number.isFinite(mpv.x)) {

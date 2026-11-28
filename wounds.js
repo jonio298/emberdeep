@@ -124,13 +124,24 @@
 
   /* ---------- drawing ---------- */
   W.drawGround = function (c, cam) {
-    for (var i = 0; i < trail.length; i++) {
+    var batch = {}, any = false, i, col, list;
+    for (i = 0; i < trail.length; i++) {
       var b = trail[i], x = b.x - cam.x, y = b.y - cam.y;
       if (x < -10 || y < -10 || x > cam.w + 10 || y > cam.h + 10) continue;
       var fade = b.age > 18 ? 1 - (b.age - 18) / 8 : 1, dry = Math.min(1, b.age / 10);
-      c.globalAlpha = 0.85 * fade; c.fillStyle = dry > 0.6 ? '#4e0a0e' : b.c;
+      col = dry > 0.6 ? '#4e0a0e' : b.c;
+      if (fade === 1 && b.age >= 0.5) { (batch[col] || (batch[col] = [])).push(x, y, b); any = true; continue; } // the usual drop: one path per colour
+      c.globalAlpha = 0.85 * fade; c.fillStyle = col;
       c.beginPath(); c.ellipse(x, y, b.r, b.r * b.sq, b.rot, 0, TAU); c.fill();
       if (b.age < 0.5) { c.globalAlpha = 0.5; c.fillStyle = '#d02a34'; c.fillRect(x - 0.5, y - 0.5, 1, 1); } // fresh and wet
+    }
+    if (any) {
+      c.globalAlpha = 0.85;
+      for (col in batch) {
+        list = batch[col]; c.fillStyle = col; c.beginPath();
+        for (i = 0; i < list.length; i += 3) { var q = list[i + 2]; c.moveTo(list[i] + Math.cos(q.rot) * q.r, list[i + 1] + Math.sin(q.rot) * q.r); c.ellipse(list[i], list[i + 1], q.r, q.r * q.sq, q.rot, 0, TAU); }
+        c.fill();
+      }
     }
     c.globalAlpha = 1;
   };

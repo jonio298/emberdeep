@@ -1037,6 +1037,16 @@
         if (D && D.isVisible && !D.isVisible(e.x, e.y)) continue;
         if (e.tele && !e.dead) drawTele(ctx, e, cam, t);
       }
+      var seen = [], hero = playerOf(), lodAt = Infinity;
+      for (i = 0; i < this.list.length; i++) { // who is on screen, and how crowded is it?
+        e = this.list[i];
+        if (e.x < cam.x - 60 || e.x > cam.x + vw + 60 || e.y < cam.y - 60 || e.y > cam.y + vh + 60 || e.hidden) continue;
+        seen.push(e);
+      }
+      if (seen.length > LOD_NEAR && hero) { // distance of the LOD_NEAR-th nearest monster; the rest (plain ones) are drawn cheaply
+        var ds = seen.map(function (q) { return (q.x - hero.x) * (q.x - hero.x) + (q.y - hero.y) * (q.y - hero.y); }).sort(function (a, b) { return a - b; });
+        lodAt = ds[LOD_NEAR - 1];
+      }
       for (i = 0; i < this.list.length; i++) {
         e = this.list[i];
         if (e.x < cam.x - 60 || e.x > cam.x + vw + 60 || e.y < cam.y - 60 || e.y > cam.y + vh + 60) continue;
@@ -1045,6 +1055,8 @@
         // The Pond Lady has a dedicated readable layer above the pond's fog.
         if (e.type === 'merehorror' && CC.HauntedPond && CC.HauntedPond.drawBossFocus &&
             CC.Plains && CC.Dungeon === CC.Plains.map) continue;
+        if (lodAt !== Infinity && !e.dead && !e.boss && !e.elite && !e.miniBoss && !e.nightStalker && !e.tele && e.state !== 'telegraph' && !e._cine &&
+            (e.x - hero.x) * (e.x - hero.x) + (e.y - hero.y) * (e.y - hero.y) > lodAt) { drawEnemyCheap(ctx, e, Math.round(e.x - cam.x), Math.round(e.y - cam.y)); continue; }
         drawEnemy(ctx, e, Math.round(e.x - cam.x), Math.round(e.y - cam.y), t);
 
       }
@@ -1228,6 +1240,17 @@
     ctx.restore();
   }
 
+  // A crowd's far edge is drawn as a plain blob (a few canvas ops instead of dozens). The nearest LOD_NEAR monsters, elites, bosses, stalkers
+  // and anything telegraphing keep their full art.
+  var LOD_NEAR = 20;
+  function drawEnemyCheap(ctx, e, sx, sy) {
+    var r = e.r, bob = Math.sin(e.anim * 8) * 1.2, y = sy + (e.type === 'bat' ? bob * 2 - 4 : bob * 0.4), face = e.face || 1;
+    ctx.globalAlpha = e.ghost ? 0.75 : 1;
+    ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(sx, sy + r * 0.8, r * 0.9, r * 0.4, 0, 0, PI2); ctx.fill();
+    ctx.fillStyle = e.flash > 0 ? '#ffffff' : e.color; ctx.beginPath(); ctx.ellipse(sx, y, r * 0.95, r * 0.85, 0, 0, PI2); ctx.fill();
+    ctx.fillStyle = '#ff4a4a'; ctx.fillRect(sx + face * r * 0.3 - 1, y - r * 0.25, 2, 2);
+    ctx.globalAlpha = 1;
+  }
   function drawEnemy(ctx, e, sx, sy, t) {
     // A kill-shot victim is rendered by the finisher cinematic; its corpse never pops back in.
     if (e.dead && e._finisher) return;

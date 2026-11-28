@@ -685,6 +685,7 @@
     paused = !paused;
     resetInputHeld();
   }
+  CC.togglePause = togglePause; CC.isPaused = function () { return paused; }; // the survival HUD panel carries its own Pause button
   /* ---------- the phone's back button: it steps back through the menus instead of leaving the page ----------
    * title pages go back a level; in the game it closes whatever is open, then opens the pause menu, then asks 'Really save and exit?'
    * (at the very top of the title screen it is left alone, so the browser can leave as usual) */
@@ -1048,10 +1049,29 @@
   window.addEventListener('blur', function () { keys = {}; resetInputHeld(); });
 
   /* ---------- sizing ---------- */
+  // Adaptive render resolution: on a high-density screen the canvas has up to nine times the pixels of the layout. If frames run slow, drop the
+  // backing resolution a step (never below one pixel per CSS pixel); if there is plenty of headroom for a long time, climb back. Never changes layout.
+  var nativeDpr = 1, resScale = 1, resPerf = { sum: 0, n: 0, t: 0, since: 0, lock: 0, lastUp: -1e9 };
+  function adaptResolution(realDt, now) {
+    if (nativeDpr <= 1 || document.hidden || realDt <= 0 || realDt > 0.25) return; // long frames are tab switches or loading, not load
+    resPerf.sum += realDt; resPerf.n++;
+    if (now - resPerf.t < 1500) return;
+    var avg = resPerf.sum / resPerf.n; resPerf.sum = 0; resPerf.n = 0; resPerf.t = now;
+    if (now - resPerf.since < 2500) return; // let the last change settle
+    if (avg > 0.024 && dpr > 1.001) { // under about 42 fps: draw fewer pixels
+      resScale = Math.max(1 / nativeDpr, resScale * 0.82);
+      if (now - resPerf.lastUp < 12000) resPerf.lock = now + 180000; // it was fine a moment ago: stop bouncing
+      resPerf.since = now; resize();
+    } else if (avg < 0.0145 && resScale < 1 && now > resPerf.lock && now - resPerf.since > 20000) { // lots of headroom for a while: sharpen a step
+      resScale = Math.min(1, resScale / 0.88); resPerf.lastUp = now; resPerf.since = now; resize();
+    }
+  }
+  CC.resolution = function () { return { native: nativeDpr, dpr: dpr, scale: resScale, perf: resPerf }; };
   function resize() {
     W = window.innerWidth || 360; H = window.innerHeight || 640;
-    dpr = Math.min(window.devicePixelRatio || 1, 3);
-    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    nativeDpr = Math.min(window.devicePixelRatio || 1, 3);
+    dpr = Math.max(Math.min(1, nativeDpr), nativeDpr * resScale);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); worldSnapOk = false;
     zoom = Math.max(1, Math.min(3, H / 400));
     cam.zoom = zoom; cam.w = W / zoom; cam.h = H / zoom;
     layout();
@@ -1824,12 +1844,25 @@
     addButton(W / 2 - 100, H * 0.38, 200, 50, 'Descend to Floor ' + Math.max(1, CC.state.floor), '#6a3a2a', function () { CC.startRun(1); });
   }
 
+  // While a menu / the pause screen / a perk choice is open (solo play) nothing in the world moves, so the world is drawn once and the saved
+  // picture is reused for every menu frame: opening the inventory no longer costs a whole extra world render per frame.
+  var worldSnap = null, worldSnapOk = false;
+  function worldFrozen() {
+    var s = CC.state, m = s.mode;
+    if ((m !== 'dungeon' && m !== 'town') || s.coop || (CC.Multiplayer && CC.Multiplayer.active) || tunnel) return false;
+    if (call('CriticalScene', 'isActive') || call('Eagle', 'sceneActive')) return false;
+    return !!(uiOpen() || paused || (s.player && s.player.perkOpen));
+  }
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ui = [];
     var m = CC.state.mode, endless = CC.Endless?.active();
     if (m === 'endless-summary') { CC.Endless.drawSummary(ctx, W, H, addButton); return; }
     if (m === 'title') { drawTitle(); drawVersion(); return; }
+    var frozen = worldFrozen();
+    if (frozen && worldSnapOk && worldSnap && worldSnap.width === canvas.width && worldSnap.height === canvas.height) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(worldSnap, 0, 0); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
     drawWorld();
     if (m === 'town' || m === 'dungeon' || m === 'dead') drawScreenFx();
     if (m === 'dungeon') call('Vfx', 'drawScreen', ctx, W, H); // the sky flashes yellow for chain lightning
@@ -1838,6 +1871,12 @@
     if (m === 'dungeon') call('Wounds', 'drawScreen', ctx, W, H);
     if (m === 'dungeon' && CC.state.area === 'cinderwake') call('Cinderwake', 'drawOverlay', ctx, W, H); // the area title and the ghosts' words
     if (m === 'dungeon' && CC.state.area === 'emberdeep') call('Emberdeep', 'drawOverlay', ctx, W, H);
+    if (frozen && (worldSnap || typeof document.createElement === 'function')) { // keep this frame as the picture behind the menu
+      if (!worldSnap) worldSnap = document.createElement('canvas');
+      if (worldSnap.width !== canvas.width || worldSnap.height !== canvas.height) { worldSnap.width = canvas.width; worldSnap.height = canvas.height; }
+      var sc2 = worldSnap.getContext('2d'); sc2.setTransform(1, 0, 0, 1, 0, 0); sc2.clearRect(0, 0, worldSnap.width, worldSnap.height); sc2.drawImage(canvas, 0, 0); worldSnapOk = true;
+    } else worldSnapOk = false;
+    }
     if (!endless && (m === 'dungeon' || m === 'dead') && call('AbandonedVillage', 'drawCinema', ctx, W, H) && m === 'dungeon') return; // the tree's strike covers everything, HUD included
     // No floating HUD/buttons/other overlays during the brief critical close-up.
     if(m==='dungeon'&&call('CriticalScene','isActive'))return;
@@ -1870,7 +1909,7 @@
       var saveWidth = Math.round((strip-quickGap*2)*.34);
       var tentWidth = Math.round((strip-quickGap*2)*.21);
       var pauseWidth = strip-saveWidth-tentWidth-quickGap*2;
-      drawGearButton(quickX, quickY, gearW, 30, function () { call('UI', 'open', 'settings'); });
+      if (!endless) drawGearButton(quickX, quickY, gearW, 30, function () { call('UI', 'open', 'settings'); }); // (survival: the gear and Pause are inside the panel)
       if (!endless) addButton(stripX,quickY,saveWidth,30,'Save','#466b53',function(){
         if(!CC.state.coop&&call('SaveGame','save')&&CC.state.player)
           CC.fx.text(CC.state.player.x,CC.state.player.y-18,'GAME SAVED','#b5efb6',12);
@@ -1888,11 +1927,11 @@
             'CAMP ALREADY SET','#ddc7a0',12);
         }
       },CC.Camp.hasCamp&&CC.Camp.hasCamp());
-      addButton(stripX+saveWidth+tentWidth+quickGap*2,quickY,
+      if (!endless) addButton(stripX+saveWidth+tentWidth+quickGap*2,quickY,
         pauseWidth,30,paused?'Resume':'Pause','#4a3a6a',togglePause);
       // LEVEL UP: appears when skill points are waiting, with the count beside it. Nothing opens on its own.
       if (skillPts > 0 && !uiOpen()) {
-        var luY = quickY + 36, luW = quickWidth - 34, pulse = 0.5 + 0.5 * Math.sin(time * 5);
+        var luY = quickY + (endless ? 0 : 36), luW = quickWidth - 34, pulse = 0.5 + 0.5 * Math.sin(time * 5);
         ctx.save();
         ctx.shadowColor = 'rgba(255,214,110,' + (0.5 + 0.4 * pulse) + ')'; ctx.shadowBlur = 8 + 6 * pulse;
         addButton(quickX, luY, luW, 30, 'LEVEL UP', '#8a6a1c', function () { call('UI', 'open', 'skills'); });
@@ -1979,6 +2018,7 @@
       }
       if (!CC.Endless?.inSession()) call('BetaNotes', 'tick', realDt, (CC.state.mode === 'town' || CC.state.mode === 'dungeon') && !paused && !uiOpen() && !(CC.state.player && CC.state.player.perkOpen)); // 20 minutes of real play opens the notepad
       draw();
+      adaptResolution(realDt, now);
     } catch (e) {
       if (!warned.frame) { warned.frame = 1; console.error('frame error', e); }
     }

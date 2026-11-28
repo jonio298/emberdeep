@@ -887,6 +887,18 @@
       tx(c,'QUEST',qx+questW/2,by+sz/2+.5,
          questW<48?9:10,activeQuest?COL.accent:'#e8d2ac','center');
       addHit(qx,by,questW,sz,function(){toggle('quests');});
+    } else { // survival: Settings (the gear) and Pause live in the panel's own button row
+      var gx=qx, wasPaused=!!(CC.isPaused&&CC.isPaused()), pxw=hx+inner-(gx+sz+gap), pcx=gx+sz/2, pcy=by+sz/2;
+      rr(c,gx,by,sz,sz,6);c.fillStyle='rgba(16,10,20,.87)';c.fill();c.lineWidth=1.5;c.strokeStyle=COL.line;c.stroke();
+      c.save();c.translate(pcx,pcy);c.fillStyle='#e8dcc4';
+      for(var gi=0;gi<8;gi++){c.save();c.rotate(gi*Math.PI/4);c.fillRect(-1.5,-8.5,3,4);c.restore();}
+      c.beginPath();c.arc(0,0,5.4,0,6.2832);c.fill();
+      c.beginPath();c.arc(0,0,2.3,0,6.2832);c.fillStyle='#2a2230';c.fill();c.restore();
+      addHit(gx,by,sz,sz,function(){open('settings');});
+      rr(c,gx+sz+gap,by,pxw,sz,6);c.fillStyle=wasPaused?'rgba(224,168,74,.35)':'rgba(16,10,20,.87)';c.fill();
+      c.lineWidth=1.5;c.strokeStyle=wasPaused?COL.accent:COL.line;c.stroke();
+      tx(c,wasPaused?'RESUME':'PAUSE',gx+sz+gap+pxw/2,by+sz/2+.5,11,wasPaused?COL.accent:'#f2eadb','center');
+      addHit(gx+sz+gap,by,pxw,sz,function(){if(CC.togglePause)CC.togglePause();});
     }
     if(pts>0){
       var pulse=1+Math.sin(clock*5)*.12;
