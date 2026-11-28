@@ -70,17 +70,32 @@ test('passives: tap a rune to read it, tap it again to inscribe it', () => {
   assert.equal(tr.points(env.player), before - 1);
 });
 
-test('abilities: choose an ability, tap a seal to bind it, buy an upgrade rune', () => {
+test('abilities: drag an ability onto a button slot, drop one away to clear it, buy an upgrade rune', () => {
   const env = boot('wizard', 30);
   const Sk = env.CC.Skills;
   env.CC.SkillScreen.setTab('abilities');
   Sk.ensure(env.player);
   env.CC.SkillScreen.state().ab = 'orb';
   env.draw();
-  const seals = env.hits.filter(h => h.h === 52);
-  assert.equal(seals.length, 4);
-  env.tap(seals[0].x + 4, seals[0].y + 4);
+  const slots = env.hits.filter(h => h.w === h.h && h.w > 30); // the four round buttons of the cluster
+  assert.equal(slots.length, 4);
+  const rows = env.hits.filter(h => h.h === 19); // one row per ability in the list
+  assert.equal(rows.length, 5);
+  assert.ok(env.texts.includes('ALL ABILITIES  ·  5 TOTAL  ·  5 UNLOCKED'));
+  const orb = rows[3];
+  orb.cb(orb.x + 5, orb.y + 5); orb.cb(orb.x + 40, orb.y + 5); // press, then move: a drag has started
+  const to = slots[0];
+  assert.equal(env.CC.SkillScreen.dragEnd(to.x + to.w / 2, to.y + to.h / 2, true), true);
   assert.equal(env.player.slots[0], 'orb');
+  env.draw();
+  const again = env.hits.filter(h => h.w === h.h && h.w > 30), bolt = env.hits.filter(h => h.h === 19)[2];
+  bolt.cb(bolt.x + 5, bolt.y + 5); bolt.cb(bolt.x + 60, bolt.y + 5);
+  env.CC.SkillScreen.dragEnd(again[1].x + again[1].w / 2, again[1].y + again[1].h / 2, true);
+  assert.equal(env.player.slots[1], 'bolt', 'dropped on button II');
+  const held = env.hits.filter(h => h.w === h.h && h.w > 30)[1];
+  held.cb(held.x + 5, held.y + 5); held.cb(held.x - 90, held.y - 30); // pick a button up and let go over nothing
+  env.CC.SkillScreen.dragEnd(held.x - 90, held.y - 30, true);
+  assert.equal(env.player.slots[1], null, 'dragging a button away clears it');
   const before = env.CC.SkillTree.points(env.player);
   env.draw();
   const plus = env.hits.filter(h => h.w === 44 && h.h === 22);

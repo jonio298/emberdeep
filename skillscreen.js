@@ -2,7 +2,7 @@
  *
  * Three tablets across the top, in Roman numerals:
  *   I   PASSIVES   the rune tree: Offense, Defense, Utility and the class Mastery, plus the repeatable Training coins
- *   II  ABILITIES  the four seals (keys Q E R T) and the five abilities that can be bound to them, with each ability's upgrade runes
+ *   II  ABILITIES  the four seals (keys Q E R T) and the full list of abilities (with unlock levels) that can be bound to them, with each ability's upgrade runes
  *   III CHARGES    what holding does: the ATK charge attack you bind, and every ability's HOLD version at a glance
  * Everything is drawn in code: procedural stone grain, bevelled slabs, chiselled (engraved) lettering, and the runes themselves are line art
  * (Elder Futhark shapes) so nothing depends on a font that might not have them. Ranks, levels and seals are Roman numerals.
@@ -405,6 +405,82 @@
 
   /* ---------- II. ABILITIES ---------- */
   var KEYCAPS = ['Q', 'E', 'R', 'T'];
+  /* ---------- the button slots: the real on-screen button cluster, with abilities dragged onto it ---------- */
+  var drag = null, slotRects = [], lastU = null, pressing = false;
+  var CLUSTER = [[0, -80, 8, 25], [1, -62, -56, 25], [2, -140, -22, 23], [3, -126, -88, 23]]; // slot, dx, dy, radius: main.js layout(), relative to the ATK button
+  function beginDrag(id, from, px, py) { drag = { id: id, from: from, sx: px, sy: py, x: px, y: py, moved: false }; }
+  // main.js calls a hit's callback on press and again on every move while it is held (hit(..., true)): the first call is the press, the rest are moves
+  function dragCb(onPress) { return function (px, py) { if (!pressing) { pressing = true; onPress(px, py); } else dragMove(px, py); }; }
+  function dragMove(px, py) { if (!drag) return; drag.x = px; drag.y = py; if (!drag.moved && Math.hypot(px - drag.sx, py - drag.sy) > 7) drag.moved = true; }
+  S.dragEnd = function (x, y, released) { // called by main.js when a pointer that started on a UI hit is lifted
+    var d = drag; drag = null; pressing = false; if (!d) return false;
+    var p = CC.state && CC.state.player, Sk = SK(), AB = Sk && Sk.AB; if (!p || !Sk || p.stub) return false;
+    if (!d.moved) { if (d.from >= 0) st.ab = d.id; return true; } // a tap on a bound button selects its ability
+    if (!released) return true;
+    var k = -1, i;
+    for (i = 0; i < slotRects.length; i++) if (slotRects[i] && Math.hypot(x - slotRects[i].x, y - slotRects[i].y) <= slotRects[i].r + 8) k = i;
+    if (k >= 0) { if (k !== d.from && Sk.assign(p, k, d.id)) { st.ab = d.id; markFlash('slot' + k); say(lastU, AB[d.id].name.toUpperCase() + ' BOUND TO BUTTON ' + roman(k + 1)); } }
+    else if (d.from >= 0) { p.slots[d.from] = null; say(lastU, AB[d.id].name.toUpperCase() + ' UNBOUND'); }
+    return true;
+  };
+  function sealCluster(c, hit, U, x, y, w, h, p, Sk, AB, sel, selLocked, t) {
+    lastU = U; slotRects = [];
+    slab(c, x, y, w, h, 8, 'inset');
+    var tight = h < 110, s = Math.min((h - 16) / 147, 1), cw = 199 * s, ox = x + w - 12 - cw + 163 * s, oy = y + 8 + 111 * s; // (ox, oy) is the ATK button
+    var lw = ox - 163 * s - x - 26, dragging = !!(drag && drag.moved), k;
+    // left: what the buttons are, and what each one holds
+    carve(c, 'BUTTON SLOTS', x + 12, y + 13, 10, GOLD, 'left', 'bold', 1.2);
+    paragraph(c, dragging ? 'Drop it on a button.  Drop it anywhere else to clear.' : 'Drag an ability onto a button, or drag a button away to clear it.', x + 12, y + 26, lw, 10, 8.5, DIM, 2);
+    var ly0 = y + (tight ? 52 : 58), lh = tight ? 11 : 16;
+    for (k = 0; k < 4; k++) {
+      var ab0 = AB[p.slots[k]], ry = ly0 + k * lh;
+      c.save(); c.fillStyle = ab0 ? hex(ab0.col, 0.28) : 'rgba(255,255,255,0.05)'; c.beginPath(); c.arc(x + 19, ry, tight ? 5 : 6, 0, TAU); c.fill(); c.strokeStyle = ab0 ? ab0.col : '#4a443a'; c.lineWidth = 1; c.stroke(); c.restore();
+      carve(c, roman(k + 1), x + 19, ry + 0.5, tight ? 6.5 : 7.5, ab0 ? '#fff' : '#6a6256', 'center', 'bold', 0);
+      carve(c, ab0 ? fit(c, ab0.name.toUpperCase(), lw - 48, tight ? 8 : 8.5, 'bold') : '— EMPTY —', x + 30, ry + 0.5, tight ? 8 : 8.5, ab0 ? (ab0.id === sel.id ? GOLD2 : TEXT) : '#5e574c', 'left', 'bold', 0.2);
+      carve(c, KEYCAPS[k], x + 12 + lw, ry + 0.5, 8, '#8a7c6c', 'right', 'bold', 0);
+    }
+    // right: the cluster, laid out like the real thumb buttons
+    var bg = c.createRadialGradient(ox - 60 * s, oy - 30 * s, 6, ox - 60 * s, oy - 30 * s, 130 * s); bg.addColorStop(0, 'rgba(120,90,50,0.16)'); bg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = bg; c.fillRect(ox - 175 * s, y + 2, 215 * s, h - 4);
+    var extra = [['ATK', 0, 0, 34, '#7a5ad0'], ['DASH', 2, -76, 20, '#5a8aa8']];
+    extra.forEach(function (b) {
+      var bx = ox + b[1] * s, by = oy + b[2] * s, br = b[3] * s; c.save(); c.globalAlpha = 0.7;
+      c.beginPath(); c.arc(bx, by, br, 0, TAU); c.fillStyle = 'rgba(16,10,24,0.85)'; c.fill(); c.strokeStyle = b[4]; c.lineWidth = 1.6; c.stroke();
+      carve(c, b[0], bx, by + 0.5, Math.max(6, br * 0.42), b[4], 'center', 'bold', 0.4); c.restore();
+    });
+    CLUSTER.forEach(function (d) {
+      var k2 = d[0], cx = ox + d[1] * s, cy = oy + d[2] * s, R = d[3] * s, id = p.slots[k2], ab = AB[id], here = !!ab && ab.id === sel.id;
+      var over = dragging && Math.hypot(drag.x - cx, drag.y - cy) <= R + 8, lifted = dragging && drag.from === k2;
+      slotRects[k2] = { x: cx, y: cy, r: R };
+      c.save();
+      c.fillStyle = 'rgba(0,0,0,0.4)'; c.beginPath(); c.arc(cx + 1, cy + 3, R + 1, 0, TAU); c.fill(); // cast shadow
+      var g = c.createRadialGradient(cx, cy - R * 0.4, 1, cx, cy, R * 1.1);
+      g.addColorStop(0, ab && !lifted ? hex(ab.col, over ? 0.6 : 0.38) : over ? 'rgba(255,217,138,0.35)' : 'rgba(46,38,30,0.95)'); g.addColorStop(1, '#14100c');
+      c.beginPath(); c.arc(cx, cy, R, 0, TAU); c.fillStyle = g; c.fill();
+      c.lineWidth = over ? 3 : 2; c.strokeStyle = over ? GOLD2 : ab && !lifted ? ab.col : '#4f463a'; c.stroke();
+      if (over) { c.shadowColor = GOLD2; c.shadowBlur = 12; c.stroke(); c.shadowBlur = 0; }
+      if (here && !dragging) { c.strokeStyle = GOLD; c.lineWidth = 1.4; c.beginPath(); c.arc(cx, cy, R + 3.5, 0, TAU); c.stroke(); }
+      if (dragging && !over) { c.globalAlpha = 0.45 + 0.35 * Math.sin(t * 6 + k2); c.strokeStyle = GOLD; c.lineWidth = 1.2; c.setLineDash && c.setLineDash([3, 3]); c.beginPath(); c.arc(cx, cy, R + 4, 0, TAU); c.stroke(); c.setLineDash && c.setLineDash([]); }
+      c.restore();
+      carve(c, roman(k2 + 1), cx, cy - R * 0.62, Math.max(6, R * 0.36), ab && !lifted ? 'rgba(255,255,255,0.8)' : '#7a6e5e', 'center', 'bold', 0);
+      if (ab && !lifted) {
+        medal(c, cx, cy + R * 0.04, R * 0.46, { state: (p.level || 1) < ab.lvl ? 'lock' : 'own', rune: runeFor(ab.id), col: ab.col, t: t });
+        carve(c, fit(c, (ab.short || ab.name).toUpperCase(), R * 1.7, Math.max(5.5, R * 0.3), 'bold'), cx, cy + R * 0.7, Math.max(5.5, R * 0.3), '#f2eadb', 'center', 'bold', 0);
+      } else if (!ab) carve(c, 'EMPTY', cx, cy + R * 0.2, Math.max(5.5, R * 0.3), '#5e574c', 'center', 'bold', 0.3);
+      flashRing(c, 'slot' + k2, cx, cy, R);
+      hit(cx - R - 4, cy - R - 4, 2 * R + 8, 2 * R + 8, dragCb(function (px, py) {
+        if (ab && (p.level || 1) >= ab.lvl) beginDrag(ab.id, k2, px, py);
+        else if (!ab && !selLocked && Sk.assign(p, k2, sel.id)) { markFlash('slot' + k2); say(U, sel.name.toUpperCase() + ' BOUND TO BUTTON ' + roman(k2 + 1)); } // tap an empty button to fill it with the selected ability
+      }), true);
+    });
+  }
+  function dragGhost(c, AB, t) {
+    if (!drag || !drag.moved || !AB[drag.id]) return;
+    var ab = AB[drag.id]; c.save(); c.globalAlpha = 0.95;
+    c.shadowColor = ab.col; c.shadowBlur = 14; medal(c, drag.x, drag.y - 4, 14, { state: 'max', rune: runeFor(ab.id), col: ab.col, t: t }); c.shadowBlur = 0;
+    carve(c, ab.name.toUpperCase(), drag.x, drag.y + 22, 8.5, GOLD2, 'center', 'bold', 0.5); c.restore();
+  }
+
   function abilities(c, hit, U, x, y, w, h, p) {
     var Sk = SK(), t = now(), cc = classColor(p);
     if (!Sk || !Sk.list) { plain(c, 'Abilities unavailable', x + w / 2, y + h / 2, 12, DIM, 'center'); return; }
@@ -412,57 +488,30 @@
     var tight = h < 400, lst = Sk.list(p.classId), AB = Sk.AB;
     if (!st.ab || !AB[st.ab] || AB[st.ab].cls !== p.classId) st.ab = lst[0].id;
     var a = AB[st.ab], locked = (p.level || 1) < a.lvl, bound = p.slots.indexOf(a.id), yy = y;
-    // the four seals
-    carve(c, 'THE FOUR SEALS', x + 4, yy + 6, 9, DIM, 'left', 'bold', 1.2);
-    plain(c, locked ? 'This ability is not yet unlocked.' : bound >= 0 ? 'Tap another seal to move ' + a.name + '.' : 'Tap a seal to bind ' + a.name + '.', x + w - 4, yy + 6, 9, locked ? '#b8806c' : GOLD, 'right', 'bold');
-    yy += 14;
-    var sw = (w - 3 * 5) / 4, sh = tight ? 42 : 52;
-    for (var k = 0; k < 4; k++) (function (k) {
-      var sx = x + k * (sw + 5), id = p.slots[k], ab = AB[id], here = id === a.id, canBind = !locked && !here;
-      slab(c, sx, yy, sw, sh, 7, 'inset', here ? hex(cc, 0.12) : null);
-      if (canBind) { c.save(); c.globalAlpha = 0.35 + 0.35 * Math.sin(t * 4 + k); c.strokeStyle = GOLD; c.lineWidth = 1.6; c.setLineDash && c.setLineDash([3, 3]); rrPath(c, sx + 2, yy + 2, sw - 4, sh - 4, 5); c.stroke(); c.setLineDash && c.setLineDash([]); c.restore(); }
-      carve(c, roman(k + 1), sx + 8, yy + 9, 9, GOLD, 'left', 'bold', 0);
-      carve(c, KEYCAPS[k], sx + sw - 8, yy + 9, 8, '#5e574c', 'right', 'bold', 0);
-      if (ab) {
-        var lockedHere = (p.level || 1) < ab.lvl;
-        medal(c, sx + sw / 2, yy + 26, 11, { state: lockedHere ? 'lock' : 'own', rune: runeFor(ab.id), col: ab.col, t: t });
-        carve(c, fit(c, ab.name.toUpperCase(), sw - 6, 8, 'bold'), sx + sw / 2, yy + sh - 6, 8, here ? GOLD2 : DIM, 'center', 'bold', 0.3);
-      } else {
-        c.save(); c.strokeStyle = '#4a443a'; c.lineWidth = 1.5; c.setLineDash && c.setLineDash([3, 3]); c.beginPath(); c.arc(sx + sw / 2, yy + 26, 10, 0, TAU); c.stroke(); c.setLineDash && c.setLineDash([]); c.restore();
-        carve(c, 'EMPTY', sx + sw / 2, yy + sh - 6, 8, '#5e574c', 'center', 'bold', 0.5);
-      }
-      hit(sx, yy, sw, sh, function () {
-        if (canBind) { if (Sk.assign(p, k, a.id)) { say(U, a.name.toUpperCase() + ' SEALED IN ' + roman(k + 1)); st.flash['slot' + k] = now(); } }
-        else if (ab) st.ab = ab.id;
-      });
-      flashRing(c, 'slot' + k, sx + sw / 2, yy + 26, 12);
-    })(k);
-    yy += sh + (tight ? 6 : 10);
-    // the five abilities
-    var pages = Math.ceil(lst.length / 5), selIdx = Math.max(0, lst.findIndex(function (q) { return q.id === st.ab; }));
-    if (st.abPage === undefined || st.abSel !== st.ab) { if (st.abSel !== st.ab && st.abPage !== undefined && st.abPick) st.abPick = false; else st.abPage = Math.floor(selIdx / 5); st.abSel = st.ab; }
-    st.abPage = clamp(st.abPage, 0, pages - 1);
-    carve(c, pages > 1 ? 'KNOWN ABILITIES  ' + (st.abPage + 1) + ' / ' + pages : 'KNOWN ABILITIES', x + 4, yy + 5, 9, DIM, 'left', 'bold', 1.2);
-    if (pages > 1) [[-1, '<', w - 40], [1, '>', w - 16]].forEach(function (b) { var bx2 = x + b[2], on2 = st.abPage + b[0] >= 0 && st.abPage + b[0] < pages; slab(c, bx2 - 2, yy - 5, 22, 16, 4, on2 ? 'raised' : 'inset'); carve(c, b[1], bx2 + 9, yy + 4, 11, on2 ? GOLD2 : '#5e574c', 'center', 'bold', 0); if (on2) hit(bx2 - 2, yy - 5, 22, 16, function () { st.abPage += b[0]; st.abPick = true; }); });
-    yy += 13;
-    var tw = (w - 4 * 4) / 5, th = tight ? 52 : 64;
-    lst.slice(st.abPage * 5, st.abPage * 5 + 5).forEach(function (ab, i) {
-      var tx2 = x + i * (tw + 4), lk = (p.level || 1) < ab.lvl, on = ab.id === st.ab, slot = p.slots.indexOf(ab.id);
-      slab(c, tx2, yy + (on ? 0 : 2), tw, on ? th : th - 2, 6, on ? 'raised' : 'inset', hovering(U, tx2, yy, tw, th) && !on ? 'rgba(255,230,160,0.08)' : null);
-      if (on) { c.save(); c.fillStyle = cc; c.shadowColor = cc; c.shadowBlur = 8; c.fillRect(tx2 + 6, yy + th - 3, tw - 12, 2); c.restore(); }
-      medal(c, tx2 + tw / 2, yy + 20, 11, { state: lk ? 'lock' : on ? 'max' : 'own', rune: runeFor(ab.id), col: ab.col, t: t });
-      var sp = ab.name.indexOf(' '), l1 = sp > 0 ? ab.name.slice(0, sp) : ab.name, l2 = sp > 0 ? ab.name.slice(sp + 1) : '';
-      if (tight) carve(c, fit(c, ab.name.toUpperCase(), tw - 2, 7), tx2 + tw / 2, yy + 34, 7, on ? GOLD2 : DIM, 'center', 'bold', 0);
-      else { carve(c, fit(c, l1.toUpperCase(), tw - 4, 7.5), tx2 + tw / 2, yy + 38, 7.5, on ? GOLD2 : DIM, 'center', 'bold', 0);
-        if (l2) carve(c, fit(c, l2.toUpperCase(), tw - 4, 7.5), tx2 + tw / 2, yy + 47, 7.5, on ? GOLD2 : DIM, 'center', 'bold', 0); }
-      carve(c, lk ? 'LVL ' + roman(ab.lvl) : slot >= 0 ? 'SEAL ' + roman(slot + 1) : 'UNBOUND', tx2 + tw / 2, yy + (tight ? 45 : 57), 7, lk ? '#8a5a4c' : slot >= 0 ? GOOD : '#5e574c', 'center', 'bold', 0);
-      hit(tx2, yy, tw, th, function () { st.ab = ab.id; });
+    // the button slots: the real thumb-button cluster; drop abilities on it
+    var clH = tight ? 100 : 124;
+    sealCluster(c, hit, U, x, yy, w, clH, p, Sk, AB, a, locked, t);
+    yy += clH + (tight ? 5 : 8);
+    // every ability at a glance, in unlock order: five to a column, each with the level it unlocks at
+    var nAb = lst.length, cols = Math.max(1, Math.ceil(nAb / 5)), cw = (w - (cols - 1) * 5) / cols, rowH = tight ? 15 : 19;
+    carve(c, 'ALL ABILITIES  ·  ' + nAb + ' TOTAL  ·  ' + lst.filter(function (q) { return (p.level || 1) >= q.lvl; }).length + ' UNLOCKED', x + 4, yy + 5, 9, DIM, 'left', 'bold', 1.2);
+    yy += 12;
+    lst.forEach(function (ab, i) {
+      var col = Math.floor(i / 5), row = i % 5, ax0 = x + col * (cw + 5), ay0 = yy + row * (rowH + 2);
+      var lk = (p.level || 1) < ab.lvl, on = ab.id === st.ab, slot = p.slots.indexOf(ab.id), mid = ay0 + rowH / 2 + 0.5;
+      slab(c, ax0, ay0, cw, rowH, 5, on ? 'raised' : 'inset', on ? hex(ab.col, 0.14) : hovering(U, ax0, ay0, cw, rowH) ? 'rgba(255,230,160,0.08)' : null);
+      if (on) { c.save(); c.fillStyle = ab.col; c.fillRect(ax0 + 2, ay0 + 3, 2, rowH - 6); c.restore(); }
+      medal(c, ax0 + 14, mid - 0.5, rowH / 2 - 3, { state: lk ? 'lock' : on ? 'max' : 'own', rune: runeFor(ab.id), col: ab.col, t: t });
+      carve(c, fit(c, ab.name.toUpperCase(), cw - 62, 8, 'bold'), ax0 + 26, mid, 8, lk ? '#7d6e60' : on ? GOLD2 : TEXT, 'left', 'bold', 0.2);
+      carve(c, 'LV ' + ab.lvl, ax0 + cw - 6, mid, 8, lk ? '#c98a6a' : DIM, 'right', 'bold', 0.3);
+      if (slot >= 0) { var bx3 = ax0 + 21; c.save(); mid += 3.5; c.fillStyle = hex(GOOD, 0.22); c.beginPath(); c.arc(bx3, mid - 0.5, 4.6, 0, TAU); c.fill(); c.strokeStyle = GOOD; c.lineWidth = 0.8; c.stroke(); c.restore(); carve(c, roman(slot + 1), bx3, mid, 5.5, '#d6ffbe', 'center', 'bold', 0); }
+      hit(ax0, ay0, cw, rowH, dragCb(function (px, py) { st.ab = ab.id; if (!lk) beginDrag(ab.id, -1, px, py); }), true);
     });
-    yy += th + (tight ? 5 : 8);
+    yy += Math.min(5, nAb) * (rowH + 2) + (tight ? 3 : 6);
     // the chosen ability: tap and hold
     var pr = CC.SpellPairs && CC.SpellPairs.get ? CC.SpellPairs.get(a.id) : null;
     var hi = !pr && a.orig && CC.SpellCharge && CC.SpellCharge.heldInfo ? CC.SpellCharge.heldInfo(p.classId, a.orig) : null;
-    var infoH = tight ? 50 : 62;
+    var infoH = tight ? 50 : 56;
     slab(c, x, yy, w, infoH, 7, 'inset');
     carve(c, fit(c, a.name.toUpperCase(), w - 150, 13), x + 10, yy + 12, 13, a.col, 'left', 'bold', 1);
     plain(c, a.cost + ' mana  ·  ' + a.cd + 's', x + w - 10, yy + 12, 9.5, DIM, 'right', 'bold');
@@ -474,7 +523,7 @@
     paragraph(c, holdTxt, x + 28, yy + hY, w - 38, 11, 10, a.col, ml);
     yy += infoH + (tight ? 3 : 6);
     // upgrade runes
-    var avail = y + h - yy - 14, rh = clamp(avail / 5, 22, 40);
+    var avail = y + h - yy - 14, rh = clamp(avail / 5, 20, 40);
     Sk.KEYS.forEach(function (key, n) {
       var nd = Sk.NODE[key], r = Sk.rank(p, a.id, key), cb = Sk.canBuy(p, a.id, key), ry = yy + n * rh;
       slab(c, x, ry, w, rh - 3, 6, 'inset');
@@ -496,6 +545,7 @@
     });
     var q = AB[a.syn], sb = Sk.synBonus(p, a.id);
     plain(c, 'Synergy: ' + (q ? q.name : '') + ' runes add +' + Math.round(sb * 100) + '%   ·   total damage x' + Sk.dmgMul(p, a.id).toFixed(2), x + w / 2, y + h - 6, 8.5, '#8fb8d8', 'center', 'bold');
+    dragGhost(c, AB, t);
   }
 
   /* ---------- III. CHARGES ---------- */

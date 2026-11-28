@@ -200,3 +200,21 @@ test('everything is dropped when the hero dies or the zone changes', () => {
   w.CC.state.area = 'cave'; w.step(0.05); assert.equal(w.CC.NecroSpells2.actors.length, 0);
   w.tap('maw'); assert.ok(w.CC.NecroSpells2.actors.length > 0); w.player.hp = 0; w.step(0.05); assert.equal(w.CC.NecroSpells2.actors.length, 0);
 });
+
+test('every grave art is unlocked by level 45, and test mode can put the highest-level spells in the slots', () => {
+  const sk = {}; runInNewContext(read('abilities.js'), { window: { CC: sk }, CC: sk });
+  const S = sk.CC ? sk.CC.Skills : sk.Skills;
+  for (const id of IDS) assert.ok(S.AB[id].lvl <= 45, id + ' unlocks by 45 (is ' + S.AB[id].lvl + ')');
+  assert.equal(Math.max(...IDS.map(id => S.AB[id].lvl)), 45, 'the last one lands exactly on 45');
+  const hero = level => ({ classId: 'necromancer', level, slots: ['necromancer_spell1', 'necromancer_spell2', null, null], slotSeen: {} });
+  const names = p => Array.from(p.slots, id => id || null);
+  let p = hero(45); S.autoSlot(p);
+  assert.deepEqual(names(p), ['undertaker', 'puppet', 'echo', 'borrowed'], 'the four highest unlocked at 45');
+  p = hero(20); S.autoSlot(p);
+  assert.deepEqual(names(p), ['cannon', 'blast', 'stitch', 'maw'], 'and at 20');
+  p = hero(1); S.autoSlot(p);
+  assert.deepEqual(names(p), ['necromancer_spell1', null, null, null], 'a level 1 hero keeps only Spell I');
+  p = hero(60); S.autoSlot(p); assert.ok(p.slotSeen.undertaker && p.slots.length === 4);
+  const w = { classId: 'wizard', level: 30, slots: [], slotSeen: {} }; S.autoSlot(w);
+  assert.deepEqual(Array.from(w.slots), ['arcaneward', 'orb', 'bolt', 'wizard_spell2'], 'works for every class');
+});

@@ -983,6 +983,7 @@
     if (!r) return;
     delete ptrs[e.pointerId];
     if (r.kind === 'ui' && r.drag) { try { localStorage.setItem('emberdeep-zoom', String(userTarget)); } catch (_) { /* optional */ } }
+    if (r.kind === 'ui' && CC.SkillScreen && CC.SkillScreen.dragEnd) { var dpe = pos(e); CC.SkillScreen.dragEnd(dpe.x, dpe.y, e.type === 'pointerup'); } // an ability dragged onto a button slot lands here
     if (r.kind === 'joy') { joy.id = null; joy.x = joy.y = 0; }
     else if(r.kind==='charge'){
       held[r.name]=Math.max(0,held[r.name]-1);

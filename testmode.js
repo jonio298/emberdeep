@@ -46,13 +46,13 @@
     p.level = Math.max(1, Math.min(50, level | 0 || 1)); p.xp = 0; p.xpNext = C.xpToNext(p.level);
     C.applyItemStats(p); p.hp = p.maxHp; p.mana = p.maxMana;
     s.player = p; s.classId = cls;
-    applySpellNames(p);
+    applySpellNames(p); if (CC.Skills && CC.Skills.autoSlot) CC.Skills.autoSlot(p);
     say('Hero: ' + CNAME[cls] + ' level ' + p.level);
   }
   function setLevel(level) {
     var p = hero(), C = CC.Classes; if (!p) return; st().testMode = true;
     p.level = Math.max(1, Math.min(50, level | 0 || 1)); p.xp = 0; p.xpNext = C.xpToNext(p.level);
-    C.applyItemStats(p); p.hp = p.maxHp; p.mana = p.maxMana; applySpellNames(p);
+    C.applyItemStats(p); p.hp = p.maxHp; p.mana = p.maxMana; applySpellNames(p); if (CC.Skills && CC.Skills.autoSlot) CC.Skills.autoSlot(p); // the highest-level spells go to the slots for any level set
     if (p.level >= 10 && !p.chargeSel && !p.testChargeCls) p.chargeSel = Math.min(3, Math.floor(p.level / 10));
     say('Level ' + p.level);
   }

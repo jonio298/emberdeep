@@ -1,3 +1,9 @@
+*** REDESIGN (build 20261126.45): Plains Survival is now an endless "cow level". The wave / surge / nightfall design described below is
+*** the ORIGINAL spec and is kept for history only. The live design is documented at the top of hordes.js and tuned in CC.Hordes.TUNING:
+*** roaming packs that spawn out of sight (ahead of you first, refilled behind you), smooth threat scaling with the minute, warned hordes twice per
+*** five minutes, a guardian boss at 2:50 of every five minutes (sized to your damage, a chest on death), a 100 s night every five minutes from 5:00
+*** with night stalkers, camping punished (sleeping packs hunt a motionless hero), and loot level / Magic Find that rise with the minute.
+
 EMBERDEEP - ENDLESS PLAINS (SURVIVAL): DEVELOPMENT INSTRUCTIONS
 ================================================================
 READ ENDLESS_MODES_COMMON_INSTRUCTIONS.txt FIRST. It defines the mode select, the character choice (use your leveled character or a new one),

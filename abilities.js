@@ -50,16 +50,16 @@
   def('necromancer', 'curse', 'Hex of Weakness', 26, 30, 14, 'curse', '#b06aff', 'A curse over a wide area: foes take extra damage and slow.', { id: 'vuln', name: 'Withering', desc: 'Foes take more damage' }, 'spell2');
   // necromancer grave arts (spells_necro2.js): id, name, unlock level, mana, cooldown, kind 'necro2', colour, description, upgrade, synergy partner
   function nec(id, name, short, lvl, cost, cd, col, desc, eff, syn) { def('necromancer', id, name, lvl, cost, cd, 'necro2', col, desc, eff, syn); AB[id].short = short; }
-  nec('maw', 'Coffin Maw', 'Maw', 12, 18, 5, '#e8e0c8', 'A skeletal jaw erupts under a foe and snaps shut.', { id: 'maw_mana', name: 'Marrow Feast', desc: 'Foes killed by the jaws restore mana' }, 'spear');
-  nec('stitch', 'Soul Stitch', 'Stitch', 20, 22, 7, '#7dff9a', 'Sew two foes together: they share a part of the damage.', { id: 'stitch_pulse', name: 'Frayed Ends', desc: 'A dying foe sends a damaging pulse through its thread' }, 'spell2');
-  nec('cannon', 'Corpse Cannon', 'Cannon', 24, 20, 3.5, '#e8e6d0', 'Tear bone shards from the ground and blast them in a tight spread.', { id: 'cannon_corpse', name: 'Charnel Rounds', desc: 'Nearby corpses add ammunition and damage' }, 'blast');
-  nec('bell', 'Grave Bell', 'Bell', 30, 26, 8, '#b9ffd8', 'A funeral bell rings out a damaging shockwave.', { id: 'bell_exec', name: 'Final Toll', desc: 'The last toll executes weakened foes' }, 'curse');
-  nec('unbury', 'Unburial', 'Unbury', 34, 24, 9, '#d8c39a', 'A skeletal hand grabs a foe and holds it still.', { id: 'unbury_elite', name: 'Crushing Grip', desc: 'Elites take extra damage instead of being held' }, 'maw');
-  nec('serpent', 'Marrow Serpent', 'Serpent', 40, 28, 7, '#d8ffb0', 'A snake of living vertebrae slithers out and bites a foe.', { id: 'serpent_grow', name: 'Growing Coil', desc: 'The serpent grows longer for every kill' }, 'spear');
-  nec('borrowed', 'Borrowed Death', 'Borrowed', 46, 30, 9, '#a8d8ff', 'A spectral copy of a foe strikes its own original.', { id: 'borrow_elem', name: 'Inherited Spark', desc: 'Copies carry the element of their original' }, 'curse');
-  nec('echo', 'Death Echo', 'Echo', 52, 26, 8, '#c0a0ff', 'Mark a foe: when it dies, its death repeats as a spectral blast.', { id: 'echo_chain', name: 'Chain Echo', desc: 'Echoes set off other marked foes' }, 'blast');
-  nec('puppet', 'Flesh Marionette', 'Puppet', 58, 32, 12, '#ffb0dc', 'Strings seize a foe and force it to attack others.', { id: 'puppet_boom', name: 'Burst Seams', desc: 'Puppets explode when the spell ends' }, 'unbury');
-  nec('undertaker', 'The Undertaker', 'Undertaker', 64, 34, 14, '#9aa8c8', 'A hooded figure swings an enormous burial shovel, knocking foes back.', { id: 'undertaker_souls', name: 'Grave Dust', desc: 'Foes slain in the trench release homing souls' }, 'bell');
+  nec('maw', 'Coffin Maw', 'Maw', 10, 18, 5, '#e8e0c8', 'A skeletal jaw erupts under a foe and snaps shut.', { id: 'maw_mana', name: 'Marrow Feast', desc: 'Foes killed by the jaws restore mana' }, 'spear');
+  nec('stitch', 'Soul Stitch', 'Stitch', 13, 22, 7, '#7dff9a', 'Sew two foes together: they share a part of the damage.', { id: 'stitch_pulse', name: 'Frayed Ends', desc: 'A dying foe sends a damaging pulse through its thread' }, 'spell2');
+  nec('cannon', 'Corpse Cannon', 'Cannon', 18, 20, 3.5, '#e8e6d0', 'Tear bone shards from the ground and blast them in a tight spread.', { id: 'cannon_corpse', name: 'Charnel Rounds', desc: 'Nearby corpses add ammunition and damage' }, 'blast');
+  nec('bell', 'Grave Bell', 'Bell', 21, 26, 8, '#b9ffd8', 'A funeral bell rings out a damaging shockwave.', { id: 'bell_exec', name: 'Final Toll', desc: 'The last toll executes weakened foes' }, 'curse');
+  nec('unbury', 'Unburial', 'Unbury', 28, 24, 9, '#d8c39a', 'A skeletal hand grabs a foe and holds it still.', { id: 'unbury_elite', name: 'Crushing Grip', desc: 'Elites take extra damage instead of being held' }, 'maw');
+  nec('serpent', 'Marrow Serpent', 'Serpent', 31, 28, 7, '#d8ffb0', 'A snake of living vertebrae slithers out and bites a foe.', { id: 'serpent_grow', name: 'Growing Coil', desc: 'The serpent grows longer for every kill' }, 'spear');
+  nec('borrowed', 'Borrowed Death', 'Borrowed', 35, 30, 9, '#a8d8ff', 'A spectral copy of a foe strikes its own original.', { id: 'borrow_elem', name: 'Inherited Spark', desc: 'Copies carry the element of their original' }, 'curse');
+  nec('echo', 'Death Echo', 'Echo', 38, 26, 8, '#c0a0ff', 'Mark a foe: when it dies, its death repeats as a spectral blast.', { id: 'echo_chain', name: 'Chain Echo', desc: 'Echoes set off other marked foes' }, 'blast');
+  nec('puppet', 'Flesh Marionette', 'Puppet', 42, 32, 12, '#ffb0dc', 'Strings seize a foe and force it to attack others.', { id: 'puppet_boom', name: 'Burst Seams', desc: 'Puppets explode when the spell ends' }, 'unbury');
+  nec('undertaker', 'The Undertaker', 'Undertaker', 45, 34, 14, '#9aa8c8', 'A hooded figure swings an enormous burial shovel, knocking foes back.', { id: 'undertaker_souls', name: 'Grave Dust', desc: 'Foes slain in the trench release homing souls' }, 'bell');
   // thief
   def('thief', 'spell1', 'Throwing Knives', 1, 12, 2.2, 'orig', '#cfd8e6', 'Throw a fan of knives.', { id: 'poison', name: 'Venom Tips', desc: 'Knives poison' }, 'razorwire');
   def('thief', 'spell2', 'Smoke Bomb', 4, 20, 8, 'orig', '#8a90a8', 'A smoke cloud for 5s: foes are blinded and confused, you cannot be hit by melee or shots, +7% crit, every hit is a backstab.', { id: 'slow', name: 'Choking Smoke', desc: 'Smoke lasts 0.8s longer and +1% crit per rank' }, 'step');
@@ -161,6 +161,15 @@
   S.assign = function (p, slot, id) {
     S.ensure(p); id = N(p, id); var a = AB[id]; if (!a || (p.level || 1) < a.lvl) return false;
     var cur = p.slots.indexOf(id); if (cur >= 0) p.slots[cur] = p.slots[slot]; p.slots[slot] = id; return true;
+  };
+  // Put the four highest-level unlocked abilities in the four slots (used by test mode after it sets a level).
+  S.autoSlot = function (p) {
+    if (!p) return false;
+    var lv = p.level || 1, pick = list(p.classId).filter(function (a) { return lv >= a.lvl; }).sort(function (a, b) { return b.lvl - a.lvl; }).slice(0, 4);
+    p.slots = [0, 1, 2, 3].map(function (i) { return pick[i] ? pick[i].id : null; });
+    if (!p.slotSeen) p.slotSeen = {};
+    list(p.classId).forEach(function (a) { if (lv >= a.lvl) p.slotSeen[a.id] = 1; else delete p.slotSeen[a.id]; });
+    return true;
   };
   S.slotAct = function (name) { return SLOT_ACT.indexOf(name); };
   S.chargeOk = function (name) { var p = hero(); if (!p) return true; S.ensure(p); var i = SLOT_ACT.indexOf(name); return p.slots[i] === full(p.classId, name); }; // the hold-to-aim charge belongs to a spell sitting in its own slot

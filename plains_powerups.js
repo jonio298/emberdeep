@@ -240,9 +240,9 @@
         const [kind, timer] = badges[i];
         const x = start + i * badgeWidth;
         canvas.fillStyle = 'rgba(20, 12, 26, 0.84)';
-        canvas.fillRect(x, 58, badgeWidth - 3, 18);
+        canvas.fillRect(x, 76, badgeWidth - 3, 18);
         canvas.fillStyle = POWERS[kind].color;
-        canvas.fillText(POWERS[kind].icon + ' ' + Math.ceil(timer.expires - run.seconds) + 's', x + (badgeWidth - 3) / 2, 70);
+        canvas.fillText(POWERS[kind].icon + ' ' + Math.ceil(timer.expires - run.seconds) + 's', x + (badgeWidth - 3) / 2, 88);
       }
       canvas.restore();
     }

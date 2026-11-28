@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-function fixture(seed, heroLevel = 1, role = 'solo', powerRoll) {
+function fixture(seed, heroLevel = 1, role = 'solo', powerRoll, setup) {
   const sandbox = vm.createContext({ console });
   sandbox.window = sandbox;
   const load = file => vm.runInContext(
@@ -25,13 +25,13 @@ function fixture(seed, heroLevel = 1, role = 'solo', powerRoll) {
   CC.Plains.generateSurvival = mapSeed => {
     seeds.push(mapSeed);
     const enemySpawns = [];
-    for (let y = 62; y <= 674; y += 36) {
-      for (let x = 62; x <= 926; x += 36) enemySpawns.push({ x, y });
+    for (let y = 62; y <= 1530; y += 60) {
+      for (let x = 62; x <= 2330; x += 60) enemySpawns.push({ x, y });
     }
     return {
-      spawn: { x: 494, y: 360 }, enemySpawns, chests: [],
+      spawn: { x: 1200, y: 800 }, enemySpawns, chests: [],
       isSolid(x, y) {
-        return x < 30 || y < 30 || x > 960 || y > 700 || (x > 550 && x < 594 && y > 240 && y < 400);
+        return x < 30 || y < 30 || x > 2400 || y > 1600 || (x > 1250 && x < 1294 && y > 740 && y < 900);
       }
     };
   };
@@ -40,10 +40,11 @@ function fixture(seed, heroLevel = 1, role = 'solo', powerRoll) {
     const create = CC.PlainsPowerups.create;
     CC.PlainsPowerups.create = (run, map, _random, clearPath) => create(run, map, () => powerRoll, clearPath);
   }
+  setup?.(CC);
   load('hordes.js');
   const E = CC.Endless;
   const H = CC.Hordes;
-  const guest = { hp: 100, x: 680, y: 360 };
+  const guest = { hp: 100, x: 1380, y: 800 };
   if (role === 'host') E.setNetworkAdapter({ heroes: () => [guest] });
   assert.equal(E.start({ mode: 'plains', classId: 'wizard', seed, role }), true);
   CC.state.player.level = heroLevel;
@@ -55,43 +56,9 @@ function fixture(seed, heroLevel = 1, role = 'solo', powerRoll) {
       onStep?.(CC.Enemies.list, E.state.seconds);
     }
   };
-  return { CC, E, H, sandbox, seeds, cues, originalState, campaignMap, originalEnemies, originalPileChance,
+  return { role, CC, E, H, sandbox, seeds, cues, originalState, campaignMap, originalEnemies, originalPileChance,
     lighting, advance, guest };
 }
-
-function simulate(seed, step) {
-  const { CC, E, H, seeds, advance } = fixture(seed);
-  assert.deepEqual(seeds, [seed]);
-  const counts = Array(8).fill(0);
-  const layout = [];
-  for (const [index, end] of [60, 210, 270, 300, 360, 510, 570, 600].entries()) {
-    advance(end, enemies => {
-      counts[index] += enemies.length;
-      for (const e of enemies) layout.push([e.type, e.x, e.y]);
-      enemies.length = 0;
-    }, step);
-  }
-  assert.equal(E.state.level, 2);
-  assert.equal(H.state.regular.length, 0);
-  return { counts, layout };
-}
-
-test('seeded first-ten-minute counts track the phase curve within two spawns', () => {
-  // Integrated rates rounded per phase, plus seven eruption enemies and one boss
-  // in the second calm. The two-spawn tolerance covers fractional budget carry.
-  const expected = [49, 335, 292, 88, 101, 538, 429, 125];
-  const runs = new Map();
-  for (const seed of [17, 42, 9001]) {
-    const run = simulate(seed, 0.25);
-    runs.set(seed, run);
-    const { counts } = run;
-    counts.forEach((count, i) => assert.ok(Math.abs(count - expected[i]) <= 2,
-      `seed ${seed}, phase ${i + 1}: ${count} vs ${expected[i]}`));
-  }
-  const repeat = simulate(42, 0.25);
-  assert.deepEqual(repeat, runs.get(42));
-  assert.notDeepEqual(repeat.layout, runs.get(17).layout);
-});
 
 function pickupFixture(index) {
   const run = fixture(42, 1, 'solo', index / 6);
@@ -171,13 +138,15 @@ test('director-spawned enemies drop a power-up that can be collected by walking 
   const { CC, E, H, advance } = fixture(42, 1, 'solo', 0.5);
   const hero = CC.state.player;
   CC.addKill = enemy => E.onKill(enemy);
-  advance(25, enemies => {
+  advance(8, enemies => { // early, so the first drop (always the same kind with this roll) has not expired when the hero walks over it
+    hero.perkOpen = false; // a level-up pauses the run; keep it going
     for (const enemy of enemies) {
       enemy.x = hero.x + 36;
       enemy.y = hero.y;
       CC.Enemies.damage(enemy, enemy.hp * 2, 'arcane');
     }
     enemies.length = 0;
+    hero.perkOpen = false;
   });
   assert.ok(E.state.kills >= 16);
   assert.equal(H.powerupActive('xp', hero), false);
@@ -224,186 +193,247 @@ test('crow and raven hits can blind in the campaign but not in Plains Survival',
   }
 });
 
-test('surge warns three active seconds early and its deferred enemies stay capped at an edge', () => {
-  const { CC, E, H, cues, advance } = fixture(19);
-  const hero = CC.state.player;
-  Object.assign(hero, { x: 55, y: 55 });
-  const list = CC.Enemies.list;
-  const cap = 77;
-  for (let i = 0; i < cap; i++) list.push({ x: 55, y: 55, r: 6, hp: 10 });
-  advance(206.75);
-  assert.equal(H.state.surge, null);
-  advance(207);
-  const { warned, start, angle } = H.state.surge;
-  assert.equal(start - warned, 3);
-  assert.deepEqual(cues.at(-1), [207, 'thunder']);
-  let arrow;
-  E.drawHud({
-    save() {}, restore() {}, fillRect() {}, fillText() {}, translate() {}, rotate(value) { arrow = value; },
-    beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {}
-  }, 360, 640);
-  assert.equal(arrow, angle);
-  assert.equal(E.update(4, { paused: true }), false);
-  assert.equal(E.state.seconds, 207);
-  assert.strictEqual(H.state.surge.start, 210);
-  advance(210, enemies => { enemies.length = 0; });
-  advance(213, (enemies, time) => {
-    assert.ok(enemies.length <= cap);
-    if (time < 211) return;
-    for (const e of enemies) {
-      const bearing = Math.atan2(e.y - hero.y, e.x - hero.x);
-      assert.ok(Math.cos(bearing - angle) >= H.TUNING.surge.coneCosine - 1e-9);
+/* ---------------- the roaming-hordes director ---------------- */
+
+// Watches the enemy list: records where and when every enemy first appears, so tests can check "out of sight" at the moment of spawning.
+function watch(run, onNew) {
+  const seen = new Set(), spawned = [];
+  return (list, time) => {
+    for (const e of list) {
+      if (seen.has(e)) continue;
+      seen.add(e);
+      const heroes = [run.CC.state.player, ...(run.guest && run.role === 'host' ? [run.guest] : [])];
+      const record = { e, time, type: e.type, boss: !!e.boss, elite: !!e.elite, awake: !e.asleep, x: e.x, y: e.y,
+        distance: Math.min(...heroes.map(h => Math.hypot(h.x - e.x, h.y - e.y))) };
+      spawned.push(record); onNew?.(record);
     }
+  };
+}
+
+test('packs appear out of sight and keep coming as the hero runs around', () => {
+  const run = fixture(42, 30);
+  const { CC, H, advance } = run, hero = CC.state.player, spawned = [];
+  const track = watch(run, r => spawned.push(r));
+  const view = 520; // no camera in the fixture: the director's fallback "out of sight" distance
+  let lap = 0;
+  advance(150, (list, time) => {
+    track(list, time);
+    hero.perkOpen = false;
+    if (Math.floor(time / 6) > lap) { lap = Math.floor(time / 6); hero.x = 300 + (lap * 211) % 1700; hero.y = 250 + (lap * 137) % 1100; } // run to a new place every few seconds
+    for (const e of list) if (!e.dead && Math.hypot(e.x - hero.x, e.y - hero.y) < 500) CC.Enemies.damage(e, e.hp * 2, 'arcane'); // and clear what you meet
   });
-  assert.ok(list.length > 0);
-  advance(231, enemies => assert.ok(enemies.length <= cap));
-  assert.equal(list.length, cap);
-  assert.ok(H.state.regular.length > 0);
-  const survivor = list.at(-1);
-  list[0].dead = true;
-  E.update(0.25);
-  assert.equal(list.filter(e => !e.dead).length, cap);
-  assert.ok(list.includes(survivor));
-  for (const e of list.slice(1)) {
-    assert.equal(CC.Dungeon.isSolid(e.x, e.y), false);
-    assert.ok(Math.hypot(e.x - hero.x, e.y - hero.y) >= H.TUNING.placement.minDistance);
-  }
+  const regular = spawned.filter(r => !r.boss && r.time > 0.3);
+  assert.ok(spawned.length > 90, 'a steady stream of monsters (' + spawned.length + ')');
+  for (const r of spawned.filter(q => !q.awake || q.boss)) assert.ok(r.distance >= view - 1, `${r.type} appeared ${Math.round(r.distance)} px away`);
+  assert.ok(regular.some(r => !r.awake), 'packs sleep until you come close');
+  assert.ok(H.state.packsMade >= 8, 'packs made: ' + H.state.packsMade);
+  assert.ok(new Set(spawned.map(r => Math.round(r.x / 240) + ',' + Math.round(r.y / 240))).size > 15, 'across many parts of the map');
 });
 
-test('both nightfalls stage one encounter and scale surviving and new enemies once', () => {
-  for (const heroLevel of [1, 77]) {
-    const { CC, E, H, cues, advance, lighting } = fixture(52, heroLevel);
-    const enemies = CC.Enemies;
-    advance(15);
-    const existing = enemies.list.find(e => e.type === 'crow');
-    const baseCrow = enemies.spawn('crow', 365, 360, 1, { awake: true });
-    assert.equal(existing.dmg, baseCrow.dmg * 1.15);
-    enemies.list.splice(0, enemies.list.length, existing);
-    Object.assign(existing, { x: 365, y: 360 });
-    const baseline = { hp: existing.maxHp, dmg: baseCrow.dmg, spd: existing.spd };
-    existing.hp /= 2;
-    const holdExisting = list => { list.splice(1); };
-    advance(299.75, holdExisting);
-    assert.equal(E.state.level, 0);
-    assert.equal(existing.maxHp, baseline.hp);
-    assert.equal(E.update(40, { inventory: true }), false);
-    assert.equal(H.state.nightfall, null);
-    for (const [time, level, family, bossIdx, expectedCue] of [
-      [300, 1, 'direwolf', 0, /flank/], [600, 2, 'mawworm', 1, /burrowers/]
-    ]) {
-      advance(time, holdExisting);
-      assert.equal(E.state.level, level);
-      assert.equal(H.state.nightfall.time, time);
-      assert.match(H.state.nightfall.cue, expectedCue);
-      assert.equal(lighting().transition.fromLevel, level - 1);
-      assert.equal(lighting().transition.progress, 0);
-      assert.equal(existing.maxHp, Math.round(baseline.hp * 1.25 ** level));
-      assert.equal(existing.hp, existing.maxHp / 2);
-      assert.equal(existing.dmg, Math.round(baseline.dmg * 1.15 ** level) * 1.15);
-      assert.ok(Math.abs(existing.spd - baseline.spd * 1.06 ** level) < 1e-9);
-      assert.equal(existing.cd, H.TUNING.crowFlocks.diveCooldowns[level - 1]);
-      const warned = H.state.encounters.find(request => request.kind === 'boss');
-      assert.ok(warned.point);
-      assert.equal(warned.ready, time + 3);
-      advance(time + 0.75);
-      assert.ok(!enemies.list.some(e => e.boss));
-      advance(time + 1);
-      const fresh = enemies.list.find(e => e.type === family);
-      assert.ok(fresh);
-      const familyBase = enemies.spawn(family, 365, 360, 1);
-      enemies.list.pop();
-      assert.equal(fresh.maxHp, Math.round(familyBase.maxHp * 1.25 ** level));
-      assert.equal(fresh.dmg, Math.round(familyBase.dmg * 1.15 ** level) * 1.15);
-      assert.ok(Math.abs(fresh.spd - familyBase.spd * 1.06 ** level) < 1e-9);
-      advance(time + 1.5);
-      assert.equal(lighting().transition.progress, 0.5);
-      advance(time + 3);
-      const bosses = enemies.list.filter(e => e.boss);
-      assert.equal(bosses.length, 1);
-      const [boss] = bosses;
-      assert.equal(boss.bossIdx, bossIdx);
-      assert.equal(boss.miniBoss, true);
-      assert.equal(boss.maxHp, Math.round(386 * 1.25 ** level * (1 + 0.4 * level)));
-      assert.ok(!boss.def.p1.includes('summon'));
-      assert.ok(!boss.def.p2.includes('summon'));
-      assert.strictEqual(enemies.bossBar, boss.bar);
-      assert.equal(lighting().transition, undefined);
-      advance(time + 4);
-      assert.equal(enemies.list.filter(e => e.boss).length, 1);
-      assert.equal(existing.maxHp, Math.round(baseline.hp * 1.25 ** level));
-      boss.dead = true;
-      E.onKill(boss);
-      assert.equal(CC.Dungeon.chests.length, level);
-      holdExisting(enemies.list);
-      assert.equal(cues.filter(([second]) => second === time).length, 1);
-    }
-  }
+test('the same seed makes the same run, another seed a different one', () => {
+  const layout = seed => {
+    const run = fixture(seed, 10), out = [];
+    const track = watch(run, r => out.push([r.type, Math.round(r.x), Math.round(r.y)]));
+    run.advance(90, (list, time) => track(list, time));
+    return out;
+  };
+  const a = layout(42);
+  assert.ok(a.length > 30);
+  assert.deepEqual(layout(42), a);
+  assert.notDeepEqual(layout(17), a);
 });
 
-test('warning markers and announced spawns wait for slots, then cleanup and retry clear all state', () => {
-  const { CC, E, H, originalState, campaignMap, originalEnemies, originalPileChance, advance } = fixture(7);
-  const hero = CC.state.player;
-  Object.assign(hero, { x: 55, y: 55 });
-  const nextCap = 87;
-  for (let i = 0; i < nextCap; i++) CC.Enemies.list.push({ x: 55, y: 55, r: 6, hp: 10 });
-  advance(304);
-  assert.ok(H.state.regular.length);
-  assert.equal(H.state.encounters.length, H.TUNING.encounter.size + 1);
-  assert.ok(H.state.encounters.every(e => e.point));
-  assert.ok(!CC.Enemies.list.some(e => e.boss));
-  CC.Enemies.list.pop();
-  E.update(0.25);
-  assert.equal(CC.Enemies.list.length, nextCap);
-  assert.equal(CC.Enemies.list.filter(e => e.boss).length, 1);
-  assert.ok(!H.state.encounters.some(e => e.kind === 'boss'));
-  const oldMap = CC.Dungeon;
-  assert.equal(E.end(), true);
-  assert.equal(H.state, null);
-  assert.strictEqual(CC.Enemies.list, originalEnemies);
-  assert.strictEqual(CC.Enemies.pileChance, originalPileChance);
-  assert.equal(E.retry(), true);
-  assert.equal(E.state.seconds, 0);
-  assert.equal(E.state.level, 0);
-  assert.deepEqual(
-    [H.state.regular.length, H.state.encounters.length, H.state.surge, H.state.nightfall, CC.Enemies.list.length],
-    [0, 0, null, null, 0]
-  );
-  assert.notStrictEqual(CC.Dungeon, oldMap);
-  assert.equal(E.exit(), true);
-  assert.strictEqual(CC.state, originalState);
-  assert.strictEqual(CC.Dungeon, campaignMap);
+test('the living cap rises with the minute and is never passed, even with nobody killing anything', () => {
+  const run = fixture(7, 30), { H, CC, advance } = run;
+  assert.equal(H.capAt(0, { enemyCount: 1 }), 70);
+  assert.ok(H.capAt(20, { enemyCount: 1 }) > H.capAt(5, { enemyCount: 1 }));
+  assert.equal(H.capAt(500, { enemyCount: 1 }), H.TUNING.cap.max);
+  let peak = 0;
+  advance(600, (list, time) => {
+    const live = list.filter(e => !e.dead && e.hp > 0).length;
+    peak = Math.max(peak, live);
+    assert.ok(live <= H.capAt(time / 60, { enemyCount: 1 }) + 14, `${live} alive at ${time}s`); // a boss's escort and a night stalker may stand just above the cap
+    if (time > 5 && Math.floor(time) % 40 === 0) CC.state.player.hp = CC.state.player.maxHp = 1e9;
+  }, 0.5);
+  assert.ok(peak >= 60, 'the plains do fill up (' + peak + ')');
 });
 
-test('visual darkness stops at six while health and damage keep rising', () => {
-  const { CC, E, advance, lighting } = fixture(73);
-  advance(15);
-  const old = CC.Enemies.list[0];
-  CC.Enemies.list.splice(1);
-  // Saturate the fixture while advancing the clock. This isolates the existing
-  // enemy's stat updates from thousands of additional placement attempts.
-  for (let i = 1; i < 160; i++) CC.Enemies.list.push({ x: 494, y: 360, r: 6, hp: 10 });
-  advance(1803, undefined, 10);
-  const light = lighting();
-  const { maxHp, dmg, spd } = old;
-  assert.equal(light.level, 6);
-  assert.equal(light.levels[6], 0.25);
-  assert.equal(light.radius, 150);
-  advance(2100, undefined, 10);
-  assert.equal(E.state.level, 7);
-  assert.deepEqual(lighting(), light);
-  assert.ok(old.maxHp > maxHp && old.dmg > dmg);
-  assert.equal(old.spd, spd);
+test('threat climbs with the minute: health, damage, speed, loot level and elite chance', () => {
+  const wipe = list => { for (const e of list) e.dead = true; list.length = 0; };
+  const sample = minute => {
+    const run = fixture(5, 30), { CC, advance } = run, seen = [];
+    CC.Enemies.list.length = 0;
+    advance(minute * 60 - 20, wipe, 20);
+    wipe(CC.Enemies.list);
+    advance(minute * 60 + 4, undefined, 0.25);
+    const TYPES = CC.Enemies.TYPES;
+    return CC.Enemies.list.filter(e => !e.boss && !e.elite && TYPES[e.type]).map(e => ({ hp: e.maxHp / TYPES[e.type].hp, dmg: e.dmg / TYPES[e.type].dmg, spd: e.spd / TYPES[e.type].spd, floor: e.floor }));
+  };
+  const mean = (list, key) => list.reduce((s, x) => s + x[key], 0) / list.length;
+  const early = sample(1), late = sample(20);
+  assert.ok(early.length > 5 && late.length > 5, early.length + ' / ' + late.length);
+  for (const key of ['hp', 'dmg', 'spd', 'floor']) assert.ok(mean(late, key) > mean(early, key) * (key === 'spd' ? 1.1 : key === 'floor' ? 1.4 : 1.8), key + ': ' + mean(early, key) + ' -> ' + mean(late, key));
+  const { H } = fixture(5);
+  assert.ok(H.lootLevel(20, [{ level: 50 }]) > H.lootLevel(5, [{ level: 50 }]));
+  assert.ok(H.lootLevel(5, [{ level: 50 }]) > H.lootLevel(5, [{ level: 5 }]), 'drops track your level too');
 });
 
-test('a host budgets for both living heroes and rejects placement too close to either', () => {
-  const { CC, H, guest, advance } = fixture(81, 1, 'host');
-  const baseCrow = CC.Enemies.spawn('crow', 365, 360, 1, { awake: true });
+test('Magic Find on every drop grows with the minute, and the real roll is restored when the run ends', () => {
+  const rolls = [];
+  const original = function (src, floor, luck) { rolls.push(luck); return []; };
+  const run = fixture(11, 10, 'solo', undefined, CC => { CC.Loot = { roll: original }; });
+  const { CC, E, advance } = run;
+  assert.notEqual(CC.Loot.roll, original, 'wrapped while the run is on');
+  CC.Loot.roll({}, 5, 0); advance(600, list => { list.length = 0; }, 10); CC.Loot.roll({}, 5, 0); advance(1800, list => { list.length = 0; }, 20); CC.Loot.roll({}, 5, 0);
+  assert.ok(rolls[0] < rolls[1] && rolls[1] < rolls[2], rolls.join(','));
+  assert.ok(rolls[2] <= 50 + 15 + 1e-9, 'capped');
+  E.end(); E.exit();
+  assert.equal(CC.Loot.roll, original);
+});
+
+test('night falls every five minutes for 100 seconds, with the light fading in and out', () => {
+  const { H, CC, E } = fixture(3);
+  const amb = seconds => H.lighting({ run: { seconds } }).levels[0];
+  assert.equal(amb(0), 1); assert.equal(amb(299), 1);
+  assert.equal(H.nightInfo(299).night, false);
+  assert.ok(amb(303) < 1 && amb(303) > amb(307), 'fading in over six seconds');
+  assert.equal(H.nightInfo(330).night, true);
+  assert.equal(amb(330), H.TUNING.darknessByLevel[2 + 1 - 1]); // first night: level 2
+  assert.ok(amb(397) > amb(380) && amb(405) === 1, 'dawn at 100 s');
+  assert.equal(H.nightInfo(405).night, false);
+  assert.equal(H.nightInfo(600).night, true, 'and again at 10:00');
+  assert.ok(amb(630) < amb(330), 'each night is darker than the last');
+  assert.equal(amb(630 + 300 * 20), H.TUNING.darknessByLevel.at(-1), 'down to the darkest and no further');
+  const plain = value => JSON.parse(JSON.stringify(value));
+  assert.deepEqual(plain(H.depth({ run: { seconds: 10 } })), { level: 0, label: 'ROLLING PLAINS' });
+  assert.deepEqual(plain(H.depth({ run: { seconds: 330 } })), { level: 1, label: 'NIGHT I' });
+  assert.deepEqual(plain(H.depth({ run: { seconds: 450 } })), { level: 1, label: 'THREAT II' });
+  CC.Settings = { get: key => key === 'reduceDarkness' };
+  assert.ok(amb(630 + 300 * 20) >= H.TUNING.darknessByLevel[3], 'reduce darkness stops at a readable level');
+});
+
+test('night stalkers come out in the dark (more on later nights), and slip away at dawn', () => {
+  const run = fixture(23, 30), { CC, E, H, advance } = run, calls = [];
+  CC.NightStalkers = { ids: ['grinmask', 'marionette'], spawn(type) {
+    const e = CC.Enemies.spawn('skeleton', CC.state.player.x + 400, CC.state.player.y, 1, { awake: true });
+    Object.assign(e, { nightStalker: true, ns: { alpha: 1 } }); calls.push([type, E.state.seconds]); return e;
+  } };
+  const stalkers = () => CC.Enemies.list.filter(e => e.nightStalker && !e.dead);
+  const night = (start, expected) => {
+    calls.length = 0;
+    advance(start - 1, list => { for (const e of list) if (!e.nightStalker) e.dead = true; }, 5);
+    CC.Enemies.list.length = 0;
+    advance(start + 10, undefined, 1);
+    assert.equal(calls.length, 0, 'not before 12 s of darkness: ' + JSON.stringify(calls) + ' at ' + start);
+    advance(start + 99, list => { CC.state.player.hp = 1e9; }, 1);
+    assert.equal(calls.length, expected, 'night at ' + start);
+    assert.equal(stalkers().length, expected);
+    advance(start + 100.5, undefined, 0.25);
+    assert.ok(stalkers().every(e => e.leaving), 'they leave at dawn');
+    for (const e of stalkers()) e.ns.alpha = 0;
+    advance(start + 104, undefined, 0.25);
+    assert.equal(stalkers().length, 0, 'and are gone');
+  };
+  assert.equal(calls.length, 0);
+  night(300, 1); night(600, 1); night(900, 2); night(1200, 2); night(1500, 3);
+  assert.equal(H.TUNING.night.maxStalkers, 3);
+});
+
+test('a warned horde arrives from one side four seconds after the arrow', () => {
+  const run = fixture(31, 30), { CC, E, H, advance } = run;
+  advance(65.5, list => { list.length = 0; }, 0.5);
   CC.Enemies.list.length = 0;
-  advance(60);
-  assert.ok(CC.Enemies.list.length >= 81 && CC.Enemies.list.length <= 85);
-  const crow = CC.Enemies.list.find(e => e.type === 'crow');
-  assert.equal(crow.maxHp, Math.round(baseCrow.maxHp * 1.25));
-  for (const e of CC.Enemies.list) {
-    assert.ok(Math.hypot(e.x - guest.x, e.y - guest.y) >= H.TUNING.placement.minDistance);
-  }
+  assert.equal(H.state.horde, null);
+  advance(66.25);
+  assert.ok(H.state.horde, 'warned at 66 s');
+  const { angle } = H.state.horde;
+  const before = CC.Enemies.list.length;
+  const arrow = [];
+  E.drawHud({ save() {}, restore() {}, fillRect() {}, fillText() {}, measureText: () => ({ width: 60 }), translate() {}, rotate: v => arrow.push(v), beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {} }, 800, 600);
+  assert.equal(arrow[0], angle, 'the banner arrow points the way it comes from');
+  CC.Enemies.list.length = 0;
+  advance(70.5);
+  const horde = CC.Enemies.list.filter(e => !e.asleep && !e.boss);
+  assert.ok(horde.length >= 12, 'a rush of ' + horde.length);
+  const hero = CC.state.player, mean = horde.reduce((a, e) => a + Math.atan2(e.y - hero.y, e.x - hero.x), 0);
+  assert.ok(horde.every(e => Math.hypot(e.x - hero.x, e.y - hero.y) >= 520), 'from out of sight');
+  assert.equal(H.state.horde, null);
+});
+
+test('a guardian hunts you down at 2:50 of every five minutes, sized to your damage, and leaves a better chest each time', () => {
+  const run = fixture(37, 40), { CC, E, H, advance } = run, hero = CC.state.player;
+  hero.stats = { ...hero.stats, dmg: 100 };
+  CC.addKill = enemy => E.onKill(enemy);
+  const bossAt = seconds => { advance(seconds - 1, list => { list.length = 0; CC.state.player.hp = 1e9; }, 5); CC.Enemies.list.length = 0; advance(seconds + 1, undefined, 0.25); return CC.Enemies.list.find(e => e.boss); };
+  const first = bossAt(170);
+  assert.ok(first, 'the first guardian at 2:50');
+  assert.equal(first.miniBoss, true); assert.equal(first.asleep, false, 'it comes for you');
+  assert.ok(first.maxHp >= 100 * 18, 'about eighteen of your hits');
+  assert.ok(!first.def.p1.includes('summon'), 'its own summons are replaced by the escort');
+  assert.ok(CC.Enemies.list.filter(e => !e.boss && !e.asleep).length >= 5, 'with an escort');
+  assert.ok(Math.hypot(first.x - hero.x, first.y - hero.y) >= 520);
+  CC.Enemies.damage(first, first.hp * 2, 'arcane');
+  assert.equal(CC.state.map.chests.length, 1);
+  assert.equal(CC.state.map.chests[0].tier, 0);
+  const second = bossAt(470);
+  assert.notEqual(second.bossIdx, first.bossIdx, 'a different guardian');
+  assert.ok(second.maxHp > first.maxHp * 1.1, 'a bigger body');
+  CC.Enemies.damage(second, second.hp * 2, 'arcane');
+  const third = bossAt(770);
+  CC.Enemies.damage(third, third.hp * 2, 'arcane');
+  assert.deepEqual(CC.state.map.chests.map(c => c.tier), [0, 0, 1], 'chests improve');
+  assert.equal(H.bossHealth([{ stats: { dmg: 100 } }], 1, { enemyHealth: 1 }), 1800);
+});
+
+test('packs far behind you quietly vanish; a boss and its hunting stay', () => {
+  const run = fixture(53, 30), { CC, H, advance } = run, hero = CC.state.player;
+  advance(20);
+  const packed = CC.Enemies.list.filter(e => !e.dead);
+  assert.ok(packed.length > 10);
+  const boss = CC.Enemies.spawn('boss', hero.x + 700, hero.y, 5, { awake: true, bossIdx: 0 });
+  H.state.tracked.set(boss, { damage: 1 });
+  Object.assign(hero, { x: 100, y: 100 });
+  for (const e of CC.Enemies.list) if (e !== boss) { e.x = 2300; e.y = 1500; }
+  boss.x = 2300; boss.y = 1500;
+  advance(22, undefined, 0.25);
+  assert.ok(CC.Enemies.list.includes(boss), 'the boss is never retired');
+  assert.ok(packed.filter(e => e !== boss && !e.nightStalker && !e.boss).every(e => !CC.Enemies.list.includes(e)), 'the rest are gone');
+});
+
+test('a host spawns out of sight of both heroes and budgets for both', () => {
+  const run = fixture(81, 30, 'host');
+  run.role = 'host';
+  const { CC, guest, advance } = run, out = [];
+  const track = watch(run, r => out.push(r));
+  guest.x = 1500; guest.y = 900;
+  advance(90, (list, time) => track(list, time));
+  assert.ok(out.length > 40);
+  for (const r of out.filter(q => !q.awake)) assert.ok(r.distance >= 519, `${r.type} ${Math.round(r.distance)} px from the nearest hero`);
+  const cap = run.H.capAt(1.5, { enemyCount: 1.7 });
+  assert.ok(cap > run.H.capAt(1.5, { enemyCount: 1 }));
+});
+
+test('ending the run restores the world: no leftover state, the decal setting and the loot roll are back', () => {
+  const real = function () { return []; };
+  const run = fixture(61, 20, 'solo', undefined, CC => { CC.Loot = { roll: real }; });
+  const { CC, E, H, originalPileChance } = run;
+  run.advance(30);
+  assert.ok(H.state.packs.length > 0);
+  E.end(); E.exit();
+  assert.equal(H.state, null);
+  assert.equal(CC.Enemies.pileChance, originalPileChance);
+  assert.equal(CC.Loot.roll, real);
+});
+
+test('standing still is not safe: after twelve seconds the nearest sleeping packs start to hunt, one every two seconds', () => {
+  const run = fixture(9, 30), { CC, advance } = run, hero = CC.state.player;
+  advance(11);
+  const sleeping = () => CC.Enemies.list.filter(e => !e.dead && e.asleep).length;
+  const before = sleeping();
+  assert.ok(before > 10, 'packs sleeping out of sight (' + before + ')');
+  advance(12.5);
+  const awake = CC.Enemies.list.filter(e => !e.dead && !e.asleep);
+  assert.ok(awake.length > 0, 'the first pack wakes');
+  advance(30);
+  assert.ok(sleeping() < before * 0.6, 'and then more of them');
 });
