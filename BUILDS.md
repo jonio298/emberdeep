@@ -5,6 +5,7 @@ Every build gets a number `YYYYMMDD.N` (N counts builds made that day). The newe
 
 | Build | Version | Notes |
 |---|---|---|
+| 20261126.42 | 0.3.0 | Ten new Necromancer grave arts, each with a tap, a charged version, an upgrade rune and its own animations: Coffin Maw, Soul Stitch, Corpse Cannon, Grave Bell, Unburial, Marrow Serpent, Borrowed Death, Death Echo, Flesh Marionette and The Undertaker (unlock at levels 12 to 64). The Abilities page now pages through them. |
 | 20261126.41 | 0.3.0 | Touch buttons lifted so Spell I lines up with the bottom of the joystick base. |
 | 20261126.40 | 0.3.0 | Touch buttons 15% smaller and packed into the bottom-right corner around the attack button. |
 | 20261126.39 | 0.3.0 | Art for all 70 legendary weapons (legendart.js: blade and head shapes, metals, accent glows and motifs such as flames, frost, lightning, skulls, eyes, webs; ItemArt asks it first), and the Legendary Index: its own tab (key L) listing every legendary by level in a paged grid with class filters, undiscovered ones shown as a faint outline shadow with ???? until found. Replaces the inventory Codex button. |

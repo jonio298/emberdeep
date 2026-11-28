@@ -439,10 +439,14 @@
     })(k);
     yy += sh + (tight ? 6 : 10);
     // the five abilities
-    carve(c, 'KNOWN ABILITIES', x + 4, yy + 5, 9, DIM, 'left', 'bold', 1.2);
+    var pages = Math.ceil(lst.length / 5), selIdx = Math.max(0, lst.findIndex(function (q) { return q.id === st.ab; }));
+    if (st.abPage === undefined || st.abSel !== st.ab) { if (st.abSel !== st.ab && st.abPage !== undefined && st.abPick) st.abPick = false; else st.abPage = Math.floor(selIdx / 5); st.abSel = st.ab; }
+    st.abPage = clamp(st.abPage, 0, pages - 1);
+    carve(c, pages > 1 ? 'KNOWN ABILITIES  ' + (st.abPage + 1) + ' / ' + pages : 'KNOWN ABILITIES', x + 4, yy + 5, 9, DIM, 'left', 'bold', 1.2);
+    if (pages > 1) [[-1, '<', w - 40], [1, '>', w - 16]].forEach(function (b) { var bx2 = x + b[2], on2 = st.abPage + b[0] >= 0 && st.abPage + b[0] < pages; slab(c, bx2 - 2, yy - 5, 22, 16, 4, on2 ? 'raised' : 'inset'); carve(c, b[1], bx2 + 9, yy + 4, 11, on2 ? GOLD2 : '#5e574c', 'center', 'bold', 0); if (on2) hit(bx2 - 2, yy - 5, 22, 16, function () { st.abPage += b[0]; st.abPick = true; }); });
     yy += 13;
     var tw = (w - 4 * 4) / 5, th = tight ? 52 : 64;
-    lst.forEach(function (ab, i) {
+    lst.slice(st.abPage * 5, st.abPage * 5 + 5).forEach(function (ab, i) {
       var tx2 = x + i * (tw + 4), lk = (p.level || 1) < ab.lvl, on = ab.id === st.ab, slot = p.slots.indexOf(ab.id);
       slab(c, tx2, yy + (on ? 0 : 2), tw, on ? th : th - 2, 6, on ? 'raised' : 'inset', hovering(U, tx2, yy, tw, th) && !on ? 'rgba(255,230,160,0.08)' : null);
       if (on) { c.save(); c.fillStyle = cc; c.shadowColor = cc; c.shadowBlur = 8; c.fillRect(tx2 + 6, yy + th - 3, tw - 12, 2); c.restore(); }

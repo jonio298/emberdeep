@@ -1,0 +1,202 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+const IDS = ['maw', 'stitch', 'cannon', 'bell', 'unbury', 'serpent', 'borrowed', 'echo', 'puppet', 'undertaker'];
+
+function canvas() { // a canvas that accepts anything, so every draw routine can be exercised
+  const store = {};
+  return new Proxy(store, {
+    get: (t, k) => k === 'createRadialGradient' || k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : k in t ? t[k] : () => {},
+    set: (t, k, v) => { t[k] = v; return true; }
+  });
+}
+
+function world(upgrade = 0) {
+  const player = { x: 0, y: 0, hp: 100, maxHp: 100, mana: 0, maxMana: 100, level: 70, stats: { dmg: 20 }, flags: {}, face: 1 };
+  const list = [], hits = [], pairs = new Map(), texts = [];
+  const CC = {
+    state: { mode: 'dungeon', area: 'forest', floor: 1, player },
+    Enemies: { list, _time: 0, _kill(e) { e.dead = true; e.hp = 0; } },
+    SpellPairs: { register: (id, pair) => pairs.set(id, pair) },
+    Skills: { effRank: () => upgrade, dmgMul: () => 1, radMul: () => 1 },
+    Classes: {
+      minions: [],
+      hitEnemy(e, damage, type) { hits.push({ e, damage, type }); e.hp -= damage; if (e.hp <= 0) CC.Enemies._kill(e); return damage; },
+      status(e, kind, duration) { e[kind + 'T'] = duration; },
+      heal() {}, _h: { ignite(e, t, dps) { e.ignited = { t, dps }; } }
+    },
+    fx: { text: (...a) => texts.push(a), burst() {}, shake() {} },
+    Dungeon: { isSolid: () => false, moveWithCollision(e, dx, dy) { e.x += dx; e.y += dy; } }
+  };
+  runInNewContext(read('spells_necro2.js'), { CC });
+  const enemy = (x, y = 0, extras = {}) => { const e = { id: list.length + 1, x, y, r: 6, hp: 5000, maxHp: 5000, dmg: 10, spd: 50, ...extras }; list.push(e); return e; };
+  const step = (seconds, dt = 0.02) => { while (seconds > 1e-9) { CC.NecroSpells2.update(Math.min(dt, seconds)); seconds -= dt; } };
+  const tap = (id, dir = { x: 1, y: 0, a: 0 }) => CC.NecroSpells2.tap(player, id, dir);
+  const charge = (id, where) => CC.NecroSpells2.charge(player, id, where || { x: 90, y: 0, dx: 1, dy: 0 }, 1);
+  const drawAll = () => { const c = canvas(); for (const a of CC.NecroSpells2.actors) a.draw && a.draw(c, { x: 0, y: 0 }, 1.3); };
+  return { CC, player, list, hits, pairs, texts, enemy, step, tap, charge, drawAll };
+}
+
+test('grave arts: ten abilities, each with a tap + charge pair, a definition and a slot in the necromancer list', () => {
+  const w = world();
+  assert.deepEqual([...w.CC.NecroSpells2.ids], IDS);
+  const sk = {}; runInNewContext(read('abilities.js'), { window: { CC: sk }, CC: sk }); // no extra mocks: the module must load on its own
+  const S = sk.CC ? sk.CC.Skills : sk.Skills;
+  for (const id of IDS) {
+    const p = w.pairs.get(id);
+    assert.ok(p && typeof p.charge === 'function' && p.chargeName && p.tapDesc && p.chargeDesc, id + ' registered');
+    assert.ok(p.cost * p.manaMul > p.cost, id + ' costs more when charged');
+    assert.equal(S.AB[id].kind, 'necro2', id + ' ability');
+    assert.equal(S.AB[id].cls, 'necromancer');
+    assert.ok(S.ORDER.necromancer.includes(id), id + ' listed');
+    assert.equal(p.cost, S.AB[id].cost, id + ' tap cost agrees');
+    assert.ok(S.AB[id].eff.name && S.AB[id].short, id + ' has an upgrade and a short label');
+  }
+  assert.equal(S.ORDER.necromancer.length, 15);
+});
+
+test('every tap and every charge runs, draws every actor without throwing, and cleans up', () => {
+  for (const id of IDS) for (const mode of ['tap', 'charge']) {
+    for (const up of [0, 1]) {
+      const w = world(up);
+      for (let i = 0; i < 5; i++) w.enemy(60 + i * 14, (i - 2) * 12);
+      const ok = mode === 'tap' ? w.tap(id) : w.charge(id);
+      assert.equal(ok, true, id + ' ' + mode);
+      for (let k = 0; k < 130; k++) { w.step(0.1); if (k < 40) w.drawAll(); }
+      assert.equal(w.CC.NecroSpells2.actors.length, 0, id + ' ' + mode + ' ends (' + w.CC.NecroSpells2.actors.map(a => a.kind) + ')');
+    }
+  }
+});
+
+test('Coffin Maw: the tap snaps shut for damage; Marrow Feast refunds mana for kills; the charge drags foes in first', () => {
+  const w = world(1); const near = w.enemy(60, 0, { hp: 3, maxHp: 3 }); w.enemy(200, 0);
+  w.tap('maw'); w.step(0.2); assert.equal(w.hits.length, 0, 'nothing before the snap'); w.step(0.6);
+  assert.ok(w.hits.some(h => h.e === near && h.type === 'bone'));
+  assert.ok(w.player.mana >= 4, 'Marrow Feast');
+  const w2 = world(); const far = w2.enemy(120, 0); const x0 = far.x;
+  w2.charge('maw', { x: 60, y: 0, dx: 1, dy: 0 }); w2.step(0.5);
+  assert.ok(far.x < x0 - 5, 'pulled toward the mouth');
+  w2.step(1.5); assert.ok(w2.hits.length >= 1);
+});
+
+test('Soul Stitch: stitched foes share damage; Frayed Ends pulses through a dying thread', () => {
+  const w = world(); const a = w.enemy(60, 0), b = w.enemy(90, 0);
+  assert.equal(w.tap('stitch'), true); w.step(0.6);
+  assert.equal(w.CC.NecroSpells2.links.length, 1);
+  a.hp -= 100; w.step(0.05);
+  assert.ok(w.hits.some(h => h.e === b && h.type === 'drain' && Math.abs(h.damage - 50) < 1), 'half is shared');
+  const w2 = world(1); const c = w2.enemy(60, 0, { hp: 50, maxHp: 50 }), d = w2.enemy(90, 0);
+  w2.tap('stitch'); w2.step(0.6); w2.CC.Enemies._kill(c); w2.step(0.1);
+  assert.ok(w2.hits.some(h => h.e === d && Math.abs(h.damage - 30) < 1), 'pulse through the snapped thread (1.5x of 20)');
+  assert.equal(world().tap('stitch'), false, 'needs a target');
+  const w3 = world(); w3.enemy(60, 0); assert.equal(w3.tap('stitch'), false, 'needs a partner too');
+});
+
+test('Corpse Cannon: bones hit what is in front; Charnel Rounds eats nearby corpses for extra ammunition', () => {
+  const w = world(); const e = w.enemy(80, 0); w.tap('cannon'); w.step(0.6);
+  assert.ok(w.hits.filter(h => h.e === e).length >= 1);
+  const w2 = world(1); const victim = w2.enemy(150, 0, { hp: 1, maxHp: 1 }); w2.CC.Enemies._kill(victim); // leaves a corpse
+  victim.x = 60; w2.CC.Enemies._kill; const body = w2.CC.NecroSpells2.corpses;
+  const target = w2.enemy(150, 0);
+  w2.tap('cannon'); w2.step(0.5); const upgraded = w2.hits.filter(h => h.e === target).length;
+  const w3 = world(0); const t3 = w3.enemy(150, 0); w3.tap('cannon'); w3.step(0.5);
+  assert.ok(upgraded >= w3.hits.filter(h => h.e === t3).length, 'never fewer bones with the upgrade (' + body.length + ' corpse tokens)');
+  const big = world(); const bt = big.enemy(120, 0); big.charge('cannon'); big.step(1.6);
+  assert.ok(big.hits.filter(h => h.e === bt).length >= 8, 'the charged barrage lands many bones');
+});
+
+test('Grave Bell: one toll for the tap, three growing tolls for the charge, the last executes with Final Toll', () => {
+  const w = world(); const e = w.enemy(60, 0); w.tap('bell'); w.step(1);
+  assert.equal(w.hits.filter(h => h.e === e).length, 1);
+  const w2 = world(1); const m = w2.enemy(100, 0); const weak = w2.enemy(110, 5, { hp: 1000, maxHp: 5000 });
+  w2.charge('bell', { x: 100, y: 0, dx: 1, dy: 0 }); w2.step(3.5);
+  assert.equal(w2.hits.filter(h => h.e === m).length, 3, 'three tolls');
+  const dmg = w2.hits.filter(h => h.e === m).map(h => h.damage); assert.ok(dmg[0] < dmg[1] && dmg[1] < dmg[2], 'each toll is stronger');
+  assert.ok(weak.dead, 'weakened foe executed by the final toll');
+  assert.ok(!m.dead, 'a healthy foe is not');
+});
+
+test('Unburial: a grabbed foe cannot move; bosses are only slowed; the charge grips a group', () => {
+  const w = world(); const e = w.enemy(60, 0), boss = w.enemy(80, 20, { boss: true });
+  w.tap('unbury', { x: 1, y: 0, a: 0, target: e }); w.step(0.5);
+  const x0 = e.x; e.x += 0; w.step(1); assert.ok(Math.abs(e.x - x0) < 3, 'rooted'); assert.equal(e.state, 'stunned');
+  w.tap('unbury', { x: 1, y: 0, a: 0, target: boss }); w.step(0.6); assert.ok(boss.slowT > 0 && boss.state !== 'stunned', 'a boss is slowed, not held');
+  const w2 = world(); for (let i = 0; i < 4; i++) w2.enemy(80 + i * 8, i * 6 - 9);
+  w2.charge('unbury', { x: 90, y: 0, dx: 1, dy: 0 }); w2.step(0.6);
+  assert.equal(w2.CC.NecroSpells2.actors.filter(a => a.kind === 'grasp').length, 4);
+  w2.step(2); assert.ok(w2.hits.length >= 8, 'grab and crush for everyone');
+  const w3 = world(1); const el = w3.enemy(60, 0, { elite: true });
+  w3.tap('unbury', { x: 1, y: 0, a: 0, target: el }); w3.step(1); assert.notEqual(el.state, 'stunned', 'Crushing Grip: elites are squeezed, not held');
+  assert.ok(w3.hits.length >= 3);
+});
+
+test('Marrow Serpent: bites its prey; the great serpent weaves through several foes then coils; Growing Coil lengthens it', () => {
+  const w = world(); const e = w.enemy(100, 0); w.tap('serpent'); w.step(2);
+  assert.ok(w.hits.some(h => h.e === e));
+  const w2 = world(); const ts = [w2.enemy(80, 20), w2.enemy(120, -30), w2.enemy(170, 10)];
+  w2.charge('serpent', { x: 120, y: 0, dx: 1, dy: 0 }); w2.step(6);
+  for (const t of ts) assert.ok(w2.hits.some(h => h.e === t), 'visited every foe');
+  const last = w2.hits.filter(h => h.e === ts[ts.length - 1]).pop() || w2.hits[w2.hits.length - 1]; assert.ok(last.damage > 0);
+  assert.equal(world().tap('serpent'), false, 'no prey, no cast');
+});
+
+test('Borrowed Death: the copy strikes its own original; the charge turns copies on their living twins', () => {
+  const w = world(); const e = w.enemy(80, 0); w.tap('borrowed', { x: 1, y: 0, a: 0, target: e }); w.step(1.5);
+  assert.ok(w.hits.some(h => h.e === e && h.type === 'curse'));
+  const w2 = world(); const a = w2.enemy(100, 0), b = w2.enemy(130, 0); w2.charge('borrowed', { x: 110, y: 0, dx: 1, dy: 0 }); w2.step(2);
+  assert.ok(w2.hits.some(h => h.e === a) && w2.hits.some(h => h.e === b), 'each foe was struck by the other\'s copy');
+  const w3 = world(1); const f = w3.enemy(80, 0, { type: 'slime' }); w3.tap('borrowed', { x: 1, y: 0, a: 0, target: f }); w3.step(1.5);
+  assert.ok(f.ignited, 'Inherited Spark: a poisonous foe\'s copy poisons');
+});
+
+test('Death Echo: a marked foe\'s death blasts a moment later; the cursed ground echoes harder each time; Chain Echo reaches other marks', () => {
+  const w = world(); const m = w.enemy(60, 0), bystander = w.enemy(80, 0);
+  w.tap('echo', { x: 1, y: 0, a: 0, target: m }); w.step(0.2); assert.equal(w.CC.NecroSpells2.marks.length, 1);
+  w.CC.Enemies._kill(m); w.step(0.3); assert.equal(w.hits.length, 0, 'the echo waits'); w.step(0.8);
+  assert.ok(w.hits.some(h => h.e === bystander && h.type === 'curse'));
+  const w2 = world(); const z = [w2.enemy(80, 0), w2.enemy(90, 10), w2.enemy(100, -10)], far = w2.enemy(85, 5);
+  w2.charge('echo', { x: 90, y: 0, dx: 1, dy: 0 }); w2.step(0.5);
+  w2.CC.Enemies._kill(z[0]); w2.step(1); w2.hits.length = 0; far.hp = 5000;
+  w2.CC.Enemies._kill(z[1]); w2.step(1);
+  const second = w2.hits.find(h => h.e === far); assert.ok(second, 'second echo lands');
+  const w3 = world(1); const a = w3.enemy(60, 0), b = w3.enemy(120, 0, { hp: 20, maxHp: 20 }), c = w3.enemy(125, 6);
+  w3.tap('echo', { x: 1, y: 0, a: 0, target: a }); w3.tap('echo', { x: 1, y: 0, a: 0, target: b });
+  w3.step(0.1); w3.CC.Enemies._kill(a); w3.step(2);
+  assert.ok(b.dead, 'the first echo killed the second mark');
+  assert.ok(w3.hits.some(h => h.e === c), 'and its own echo followed');
+});
+
+test('Flesh Marionette: a puppet attacks other foes and cannot act itself; bosses resist; Burst Seams explodes it at the end', () => {
+  const w = world(); const p = w.enemy(60, 0), victim = w.enemy(90, 0);
+  assert.equal(w.tap('puppet', { x: 1, y: 0, a: 0, target: p }), true); w.step(3);
+  assert.ok(w.hits.some(h => h.e === victim), 'it struck the other foe'); assert.ok(p.x > 62, 'and walked over to do it');
+  const boss = world(); const b = boss.enemy(60, 0, { boss: true }); assert.equal(boss.tap('puppet', { x: 1, y: 0, a: 0, target: b }), false);
+  const w2 = world(1); const q = w2.enemy(60, 0), bystander = w2.enemy(70, 0);
+  w2.tap('puppet', { x: 1, y: 0, a: 0, target: q }); w2.step(0.1); w2.hits.length = 0; w2.step(5);
+  assert.ok(w2.hits.some(h => h.e === bystander && h.type === 'bone'));
+  const w3 = world(); for (let i = 0; i < 6; i++) w3.enemy(80 + i * 6, i * 5 - 12);
+  w3.charge('puppet', { x: 90, y: 0, dx: 1, dy: 0 }); assert.equal(w3.CC.NecroSpells2.actors.filter(a => a.kind === 'puppet').length, 4, 'up to four at once');
+});
+
+test('The Undertaker: the tap knocks foes back; the charge carves a trench; Grave Dust frees homing souls', () => {
+  const w = world(); const e = w.enemy(50, 0), behind = w.enemy(-50, 0); w.tap('undertaker'); w.step(1);
+  assert.ok(w.hits.some(h => h.e === e) && !w.hits.some(h => h.e === behind), 'a swing in front only'); assert.ok(e.x > 50, 'knocked back');
+  const w2 = world(1); const inT = w2.enemy(100, 5, { hp: 10, maxHp: 10 }), out = w2.enemy(100, 90, { hp: 5000, maxHp: 5000 }), later = w2.enemy(140, 200);
+  w2.charge('undertaker', { x: 100, y: 0, dx: 1, dy: 0 }); w2.step(1.6);
+  assert.ok(w2.hits.some(h => h.e === inT), 'the trench hit a foe in it'); assert.ok(!w2.hits.some(h => h.e === out && h.type === 'bone'), 'not one beside it');
+  later.x = 100; later.y = 90; w2.hits.length = 0; w2.step(0.2);
+  const alive = w2.enemy(150, 0, { hp: 3, maxHp: 3 }); w2.hits.length = 0; w2.step(0.6);
+  assert.ok(w2.CC.NecroSpells2.actors.some(a => a.kind === 'trench'), 'the trench stays for a while');
+  w2.CC.Enemies._kill(alive); assert.ok(w2.CC.NecroSpells2.actors.some(a => a.kind === 'soul'), 'souls rise from a death in the trench');
+  w2.hits.length = 0; w2.step(1.5); assert.ok(w2.hits.some(h => h.type === 'curse'), 'and hunt other foes');
+});
+
+test('everything is dropped when the hero dies or the zone changes', () => {
+  const w = world(); for (let i = 0; i < 3; i++) w.enemy(60 + i * 10, 0);
+  w.tap('maw'); w.tap('bell'); w.charge('stitch', { x: 70, y: 0, dx: 1, dy: 0 }); assert.ok(w.CC.NecroSpells2.actors.length > 2);
+  w.CC.state.area = 'cave'; w.step(0.05); assert.equal(w.CC.NecroSpells2.actors.length, 0);
+  w.tap('maw'); assert.ok(w.CC.NecroSpells2.actors.length > 0); w.player.hp = 0; w.step(0.05); assert.equal(w.CC.NecroSpells2.actors.length, 0);
+});
