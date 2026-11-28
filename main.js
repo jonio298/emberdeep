@@ -1865,7 +1865,7 @@
       var hudWidth = Math.min(214,Math.max(150,W-8-reservedLeft));
       var hudLeft = W-8-hudWidth;
       var quickWidth = Math.min(188,hudWidth),quickGap = 5;
-      var quickX = Math.max(hudLeft,W-14-quickWidth),quickY = 116 + mpHudShift + (endless ? 94 : 0);
+      var quickX = Math.max(hudLeft,W-14-quickWidth),quickY = 116 + mpHudShift;
       var gearW = 28, strip = quickWidth-gearW-quickGap, stripX = quickX+gearW+quickGap;
       var saveWidth = Math.round((strip-quickGap*2)*.34);
       var tentWidth = Math.round((strip-quickGap*2)*.21);
