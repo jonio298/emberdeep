@@ -77,7 +77,10 @@
   /* ---------- game-feel ---------- */
   CC.fx = {
     shake: function (px) { shakeMag = Math.max(shakeMag, px || 4); },
-    hitStop: function (sec) { hitStopLeft = Math.max(hitStopLeft, Math.min(sec || 0.05, 0.25)); },
+    hitStop: function (sec) { // Survival: no freeze at all (a screen full of huge crits made it feel like lag), only a slight shake
+      if (CC.Endless && CC.Endless.active && CC.Endless.active()) { shakeMag = Math.max(shakeMag, 2); return; }
+      hitStopLeft = Math.max(hitStopLeft, Math.min(sec || 0.05, 0.25));
+    },
     text: function (x, y, str, color, size) {
       if (texts.length > 80) texts.shift();
       size = size || 11;
