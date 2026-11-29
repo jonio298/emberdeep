@@ -226,8 +226,14 @@
     var c0 = p.classId || 'swordsman', f1 = full(c0, 'spell1'), f2 = full(c0, 'spell2');
     if (!p.slots) p.slots = [f1, f2, null, null]; else if (p.slots.some(function (id) { return id && !AB[id]; })) p.slots = p.slots.map(function (id) { return id && !AB[id] ? null : id; }); // a removed spell just empties its slot
     if (!p.slotSeen) p.slotSeen = {}; p.slotSeen[f1] = 1; if (p.slots.indexOf(f2) >= 0) p.slotSeen[f2] = 1;
-    list(p.classId).forEach(function (a) { // a spell you have just learned drops into the first empty slot
-      if (S.level(p, a.id) >= 1 && !p.slotSeen[a.id]) { p.slotSeen[a.id] = 1; var i = p.slots.indexOf(null); if (i >= 0 && p.slots.indexOf(a.id) < 0) { p.slots[i] = a.id; txt(p.x, p.y - 40, a.name + ' ready!', '#9fe3ff', 12); } }
+    var auto = !(CC.Settings && CC.Settings.get && CC.Settings.get('autoAssign') === false); // Settings > Auto Assign Spells (on by default)
+    if (auto) list(p.classId).forEach(function (a) { // a spell you have just learned takes the first empty button; with all four full it replaces your weakest extra spell (the lowest unlock level) if it is newer
+      if (S.level(p, a.id) >= 1 && !p.slotSeen[a.id]) {
+        p.slotSeen[a.id] = 1; if (p.slots.indexOf(a.id) >= 0) return;
+        var i = p.slots.indexOf(null), old = null;
+        if (i < 0) p.slots.forEach(function (sid, k) { var o = sid && AB[sid]; if (o && sid !== f1 && sid !== f2 && o.lvl < a.lvl && (!old || o.lvl < old.lvl)) { old = o; i = k; } });
+        if (i >= 0) { p.slots[i] = a.id; txt(p.x, p.y - 40, a.name + (old ? ' replaces ' + old.name : ' ready!'), '#9fe3ff', 12); }
+      }
     });
   };
   S.assign = function (p, slot, id) {

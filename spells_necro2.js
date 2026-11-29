@@ -57,6 +57,7 @@
     e.x += dx; e.y += dy;
   }
   function push(e, fx, fy, power) {
+    if (guest()) return;
     const d = Math.hypot(e.x - fx, e.y - fy) || 1;
     for (let i = 0; i < 3; i++) move(e, (e.x - fx) / d * power / 3, (e.y - fy) / d * power / 3);
   }
@@ -67,6 +68,7 @@
   const burst = (x, y, c, n, v) => CC.fx?.burst?.(x, y, c, n, v || 100);
   const shake = n => CC.fx?.shake?.(n);
   const heavy = e => !!(e.boss || e.miniBoss);
+  const guest = () => !!(CC.Multiplayer && CC.Multiplayer.isGuest && CC.Multiplayer.isGuest()); // a co-op guest only sees mirrors of the host's monsters: damage and status go to the host, but a spell must never move, hide or re-state a mirror itself
   function manaUp(p, n) { if (p.maxMana) p.mana = Math.min(p.maxMana, (p.mana || 0) + n); }
   function spawn(a) {
     a.t = 0;
@@ -586,7 +588,7 @@
     const bd = Math.max(48, Math.min(big ? 96 : 74, ad * 0.6)); let B = { x: p.x + ux * bd, y: p.y + uy * bd }; if (solid(B.x, B.y)) B = { x: p.x + ux * 28, y: p.y + uy * 28 }; // the way out opens in front of you
     const data = victims.map((e, i) => ({ e, i, hx: e.x, hy: e.y, r: e.r || 8, inv: e.invuln || 0, state: 'wait', released: false, dead: false }));
     const targeted = new Set(), rings = [], shots = [];
-    function release(d, x, y) { const e = d.e; if (d.released) return; d.released = true; e.hidden = false; e.invuln = d.inv; e.x = x; e.y = y; e.state = 'stunned'; e.t = Math.max(e.t || 0, 0.5); e.stunT = Math.max(e.stunT || 0, 0.45); }
+    function release(d, x, y) { const e = d.e; if (d.released) return; d.released = true; if (guest()) return; e.hidden = false; e.invuln = d.inv; e.x = x; e.y = y; e.state = 'stunned'; e.t = Math.max(e.t || 0, 0.5); e.stunT = Math.max(e.stunT || 0, 0.45); }
     function strike(sh) {
       const d = sh.d, x = sh.x, y = sh.y; let lx = x, ly = y; if (solid(lx, ly)) { lx = B.x; ly = B.y; }
       release(d, lx, ly); const dmg = b0 * (big ? 1.5 : 2.4), tg = sh.target;
@@ -602,10 +604,10 @@
         if (!a.swiped && tt >= tSwipe) {
           a.swiped = true;
           for (const h of victims.concat(hurt)) hit(h, b0 * (big ? 1.4 : 1.9), 'fire');
-          for (const d of data) { const e = d.e; if (!living(e)) { d.dead = true; continue; } d.hx = e.x; d.hy = e.y; e.hidden = true; }
+          for (const d of data) { const e = d.e; if (!living(e)) { d.dead = true; continue; } d.hx = e.x; d.hy = e.y; if (!guest()) e.hidden = true; }
           burst(A.x, A.y, FIRE, big ? 22 : 12, 150); burst(A.x, A.y, '#2a0c08', 8, 90); shake(big ? 4 : 3);
         }
-        for (const d of data) { const e = d.e; if (a.swiped && !d.released && !d.dead && e.hidden) { e.x = d.hx; e.y = d.hy; e.state = 'stunned'; e.t = Math.max(e.t || 0, 0.3); e.stunT = Math.max(e.stunT || 0, 0.25); e.invuln = Math.max(e.invuln || 0, 0.3); } } // held inside the nether: gone, frozen, untouchable
+        for (const d of data) { const e = d.e; if (!guest() && a.swiped && !d.released && !d.dead && e.hidden) { e.x = d.hx; e.y = d.hy; e.state = 'stunned'; e.t = Math.max(e.t || 0, 0.3); e.stunT = Math.max(e.stunT || 0, 0.25); e.invuln = Math.max(e.invuln || 0, 0.3); } } // held inside the nether: gone, frozen, untouchable
         for (const d of data) {
           if (d.dead || d.released || d.state !== 'wait' || tt < tOut + d.i * gap) continue;
           const tg = nearest(B.x, B.y, 340, targeted) || nearest(B.x, B.y, 340); if (tg) targeted.add(tg);

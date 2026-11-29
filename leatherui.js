@@ -136,6 +136,7 @@
     toggleRow('book', 'Tutorial Hints', 'tutorial', true);
     toggleRow('moon', 'Reduce Darkness', 'reduceDarkness');
     toggleRow('chevrons', 'Auto Level', 'autoLevel');
+    toggleRow('chevrons', 'Auto Assign Spells', 'autoAssign', true);
     var crit = ['kills', 'all', 'short', 'off'], critName = { kills: 'Big Kills', all: 'All Hits', short: 'Short', off: 'Off' }, cm = S.get('critMode') || 'kills';
     stepRow('clapper', 'Crit Cinematics', critName[cm] || 'Big Kills', function () { S.set('critMode', cycle(crit, cm, -1)); }, function () { S.set('critMode', cycle(crit, cm, 1)); });
     var D = CC.Difficulty;

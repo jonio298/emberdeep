@@ -255,3 +255,13 @@ test('every grave art is unlocked by level 45, and test mode can put the highest
   const w = { classId: 'wizard', level: 30, slots: [], slotSeen: {} }; S.autoSlot(w);
   assert.deepEqual(Array.from(w.slots), ['arcaneward', 'orb', 'bolt', 'wizard_spell2'], 'works for every class');
 });
+
+test('co-op guest: spells never hide, move or freeze the host\'s monsters (they only send damage); the host does it all', () => {
+  const w = world(); w.CC.Multiplayer = { isGuest: () => true };
+  const a = w.enemy(90, 0, { hp: 99999, maxHp: 99999 }), b = w.enemy(100, 14, { hp: 99999, maxHp: 99999 }), c = w.enemy(100, -14, { hp: 99999, maxHp: 99999 });
+  const before = [a, b, c].map(e => [e.x, e.y, e.state, e.invuln]);
+  w.tap('rift', { x: 1, y: 0, a: 0, target: a }); for (let i = 0; i < 6; i++) { w.step(0.5); assert.ok([a, b, c].every(e => !e.hidden), 'nothing is hidden on a guest'); }
+  assert.ok(w.hits.length >= 3, 'the damage still goes out'); [a, b, c].forEach((e, i) => assert.deepEqual([e.x, e.y, e.state, e.invuln], before[i], 'not moved or re-stated'));
+  const w2 = world(); w2.CC.Multiplayer = { isGuest: () => true }; const d = w2.enemy(60, 0, { hp: 99999, maxHp: 99999 }), e2 = w2.enemy(70, 10, { hp: 99999, maxHp: 99999 });
+  w2.tap('undertaker', { x: 1, y: 0, a: 0, target: d }); w2.step(1.5); assert.equal(e2.x, 70, 'no knock-back of mirrors on a guest');
+});

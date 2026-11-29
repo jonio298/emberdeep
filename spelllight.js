@@ -11,9 +11,10 @@
 (function (root) {
   'use strict';
   var CC = root.CC = root.CC || {}, SL = CC.SpellLight = {};
-  var TUNE = SL.TUNE = { max: 70, scale: 1.7, alpha: 0.4, day: 0.34, night: 1.0, perfect: '255,211,74', minR: 7, maxR: 230 };
-  var world = [], shots = [], pending = [], colCache = {}, sprites = {}, depth = 0, orig = null, hooked = null;
+  var TUNE = SL.TUNE = { max: 70, draw: 26, scale: 1.7, alpha: 0.4, day: 0.34, night: 1.0, perfect: '255,211,74', minR: 7, maxR: 230, capR: 150, cache: 80 }; // (draw: at most this many pools are painted a frame, so a spell-heavy screen never stalls a phone)
+  var world = [], shots = [], pending = [], colCache = {}, nCol = 0, sprites = {}, nSpr = 0, depth = 0, orig = null, hooked = null;
 
+  function q32(n) { return Math.min(255, Math.round(n / 32) * 32); }
   function rgb(col) { // '#ffd34a' / '#fc0' / 'rgb(...)' / 'rgba(...)' -> '255,211,74' (null when it is not a colour)
     if (typeof col !== 'string') return null;
     if (colCache[col] !== undefined) return colCache[col];
@@ -21,6 +22,8 @@
     if ((m = /^#([0-9a-f]{6})$/i.exec(col))) out = parseInt(m[1].slice(0, 2), 16) + ',' + parseInt(m[1].slice(2, 4), 16) + ',' + parseInt(m[1].slice(4, 6), 16);
     else if ((m = /^#([0-9a-f]{3})$/i.exec(col))) out = parseInt(m[1][0] + m[1][0], 16) + ',' + parseInt(m[1][1] + m[1][1], 16) + ',' + parseInt(m[1][2] + m[1][2], 16);
     else if ((m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(col))) out = m[1] + ',' + m[2] + ',' + m[3];
+    if (out) { var a = out.split(','); out = q32(+a[0]) + ',' + q32(+a[1]) + ',' + q32(+a[2]); } // colours snap to 8 levels a channel, so a glow that shifts colour never makes thousands of sprites
+    if (nCol++ > 600) { colCache = {}; nCol = 0; }
     return (colCache[col] = out);
   }
   function alphaOf(col) { var m = /^rgba\([^)]*,\s*([0-9.]+)\s*\)$/i.exec(col); return m ? parseFloat(m[1]) : 1; }
@@ -28,6 +31,8 @@
   function mkCanvas() { return root.document && root.document.createElement ? root.document.createElement('canvas') : null; }
   function sprite(c) { // one soft round sprite per colour, blitted with drawImage
     if (sprites[c] !== undefined) return sprites[c];
+    if (nSpr >= TUNE.cache) return null; // (a full cache falls back to a plain gradient rather than making more canvases)
+    nSpr++;
     var cv = null; try { cv = mkCanvas(); if (cv) { cv.width = cv.height = 64; var g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(' + c + ',0)'); gr.addColorStop(0.22, 'rgba(' + c + ',0.06)'); gr.addColorStop(0.5, 'rgba(' + c + ',0.5)'); gr.addColorStop(0.75, 'rgba(' + c + ',0.22)'); gr.addColorStop(1, 'rgba(' + c + ',0)'); /* a halo: clear in the middle so the spell's own sprite stays visible, brightest round it, fading out */ g.fillStyle = gr; g.fillRect(0, 0, 64, 64); } } catch (e) { cv = null; }
     return (sprites[c] = cv);
   }
@@ -76,14 +81,21 @@
     for (i = 0; i < shots.length && list.length < TUNE.max * 2; i++) list.push(shots[i]); // 3. captured glows (already in pixels)
     world.length = 0; shots.length = 0;
     if (!list.length) return;
-    var M = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    for (i = 0; i < list.length; i++) {
-      p = list[i]; var sp = sprite(p.c), x = p.x, y = p.y, r = p.r;
-      if (M) { if (p.wx) ctx.setTransform(M.a, M.b, M.c, M.d, M.e, M.f); else ctx.setTransform(1, 0, 0, 1, 0, 0); } // captured glows are in canvas pixels, the rest in the world view
+    var M = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null, sc = M ? Math.hypot(M.a, M.b) : 1, W = ctx.canvas && ctx.canvas.width || 1e5, H = ctx.canvas && ctx.canvas.height || 1e5, buckets = {}, out = [];
+    for (i = 0; i < list.length; i++) { // everything to canvas pixels, drop what is off screen, merge pools that sit on each other, and keep the strongest few
+      p = list[i]; var px = p.x, py = p.y, pr = Math.min(p.r * (p.wx ? sc : 1), TUNE.capR * sc);
+      if (p.wx && M) { px = M.a * p.x + M.c * p.y + M.e; py = M.b * p.x + M.d * p.y + M.f; }
+      if (px + pr < 0 || py + pr < 0 || px - pr > W || py - pr > H || !(pr > 0)) continue;
+      var key = Math.round(px / (16 * sc)) + ',' + Math.round(py / (16 * sc)) + ',' + p.c, b = buckets[key];
+      if (b) { b.a = Math.min(0.7, b.a + p.a * 0.5); if (pr > b.r) b.r = pr; } else { b = buckets[key] = { x: px, y: py, r: pr, c: p.c, a: p.a }; out.push(b); }
+    }
+    out.sort(function (u, v) { return v.a * v.r - u.a * u.r; }); if (out.length > TUNE.draw) out.length = TUNE.draw;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; if (M) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (i = 0; i < out.length; i++) {
+      p = out[i]; var sp = sprite(p.c), x = p.x, y = p.y, r = p.r;
       ctx.globalAlpha = Math.min(0.9, p.a * k);
       if (sp) ctx.drawImage(sp, x - r, y - r, r * 2, r * 2);
-      else { var g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(' + p.c + ',1)'); g.addColorStop(1, 'rgba(' + p.c + ',0)'); ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
+      else { var g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(' + p.c + ',0)'); g.addColorStop(0.5, 'rgba(' + p.c + ',0.45)'); g.addColorStop(1, 'rgba(' + p.c + ',0)'); ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
     }
     ctx.restore();
   };
