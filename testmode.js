@@ -58,6 +58,7 @@
   }
   // MAX EVERYTHING: a fresh hero of the same class at level 99 with every spell at level 99, every passive and every class mastery at its last rank, all charge attacks open.
   // Ranks are set directly (no points are spent), and every rank's effect is applied exactly as buying it would.
+  var MAX_SPELL_POINTS = 20;
   function maxHero() {
     var s = st(), old = hero(), C = CC.Classes, T2 = CC.SkillTree, K = CC.Skills; if (!s || !old || !C || !T2 || !K) return false;
     var cls = old.classId; s.testMode = true;
@@ -65,7 +66,7 @@
     p.level = T2.MAX_LEVEL; p.xp = 0; p.xpNext = C.xpToNext(p.level); p.skills = { ranks: {}, spent: 0, v: 2 }; p.flags = p.flags || {};
     var ranks = p.skills.ranks;
     K.list(cls).forEach(function (a) { // every spell to level 99 (the class's first spell starts one level in)
-      ranks['sp:' + a.id] = K.MAXLV - (/_spell1$/.test(a.id) ? 1 : 0);
+      ranks['sp:' + a.id] = MAX_SPELL_POINTS - (/_spell1$/.test(a.id) ? 1 : 0); // 20 points in each spell (99 is the most a spell can ever reach)
       if (a.eff.id === 'legion') p.flags.legion = (p.flags.legion || 0) + K.effRank(p, a.id);
     });
     T2.nodes(cls).forEach(function (n) { // passives and masteries (the retired talents stay unowned)
@@ -216,7 +217,7 @@
     inn.appendChild(row('Level', [el('input', { id: 'tm-level', type: 'number', min: 1, max: 99, value: p ? p.level : 1 }), btn('Set', function () { setLevel(+val('tm-level')); }, 'go')]));
     inn.appendChild(el('div', { cls: 'row' }, [1, 4, 10, 20, 30, 50, 99].map(function (n) { return btn('L' + n, function () { panel.querySelector('#tm-level').value = n; setLevel(n); }); })));
 
-    inn.appendChild(el('div', { cls: 'row' }, [btn('MAX EVERYTHING: level 99 + every spell, passive & mastery', function () { maxHero(); }, 'go')]));
+    inn.appendChild(el('div', { cls: 'row' }, [btn('MAX EVERYTHING: level 99, every spell at 20, every passive & mastery', function () { maxHero(); }, 'go')]));
 
     // --- weapon
     inn.appendChild(el('h3', { text: 'WEAPON' }));

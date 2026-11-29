@@ -189,36 +189,60 @@
   TS.state = function () { return { souls: souls, circles: circles, slashes: slashes }; };
 
   /* ---------- drawing ---------- */
-  function glow(ctx, x, y, r, a, col) { var g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(' + col + ',' + a + ')'); g.addColorStop(1, 'rgba(' + col + ',0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
+  /* Drawing is kept cheap (Soul Frenzy used to lag): every soft glow is one cached sprite blitted with drawImage instead of a new radial gradient, the frenzy
+     circle's rings, runes and glow are baked once into two sprites (one turns), the wisps are plain strokes and a soul's tail is three batched paths. */
+  var spriteCache = {}, circleCache = {};
+  function mkCanvas(w, h) { var cv = root.document && root.document.createElement ? root.document.createElement('canvas') : null; if (!cv) return null; cv.width = w; cv.height = h; return cv; }
+  function glowSprite(col) {
+    if (spriteCache[col] !== undefined) return spriteCache[col];
+    var cv = null; try { cv = mkCanvas(64, 64); var g = cv && cv.getContext('2d'); if (g) { var gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(' + col + ',1)'); gr.addColorStop(1, 'rgba(' + col + ',0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); } else cv = null; } catch (e) { cv = null; }
+    return (spriteCache[col] = cv);
+  }
+  function glow(ctx, x, y, r, a, col) {
+    var sp = glowSprite(col), prev = ctx.globalAlpha;
+    if (sp) { ctx.globalAlpha = prev * a; ctx.drawImage(sp, x - r, y - r, r * 2, r * 2); ctx.globalAlpha = prev; return; }
+    var g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(' + col + ',' + a + ')'); g.addColorStop(1, 'rgba(' + col + ',0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  }
   var RUNES = ['ansuz', 'hagalaz', 'algiz', 'raido', 'othala', 'eihwaz', 'tiwaz', 'dagaz'];
+  function paintStatic(g, x, y, r, bone) { // the glow, the rings and the great central letter
+    var col = bone ? '230,240,200' : '110,255,160', line = bone ? '#e8f0cf' : '#7dff9a', hot = bone ? '#fffbe0' : '#eafff0', SSR = CC.SkillScreen && CC.SkillScreen.rune;
+    glow(g, x, y, r * 1.15, 0.35, col); glow(g, x, y, r * 0.5, 0.45, col);
+    g.strokeStyle = line; g.lineWidth = 2.2; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
+    g.lineWidth = 1.2; g.globalAlpha = 0.7; g.beginPath(); g.arc(x, y, r * 0.82, 0, TAU); g.stroke(); g.beginPath(); g.arc(x, y, r * 0.3, 0, TAU); g.stroke();
+    g.globalAlpha = 0.55; if (g.setLineDash) g.setLineDash([6, 8]); g.beginPath(); g.arc(x, y, r * 0.92, 0, TAU); g.stroke(); if (g.setLineDash) g.setLineDash([]); g.globalAlpha = 1;
+    if (SSR) SSR(g, bone ? 'tiwaz' : 'hagalaz', x, y, r * 0.2, hot, line, 2.4);
+  }
+  function paintRunes(g, x, y, r, bone) { var SSR = CC.SkillScreen && CC.SkillScreen.rune, line = bone ? '#e8f0cf' : '#7dff9a', k; if (!SSR) return; for (k = 0; k < 8; k++) { var ang = k * TAU / 8; SSR(g, RUNES[k], x + Math.cos(ang) * r * 0.67, y + Math.sin(ang) * r * 0.67, 7, line, line, 1.4); } }
+  function circleSprites(kind, r) {
+    var key = kind + ':' + Math.round(r / 4); if (circleCache[key] !== undefined) return circleCache[key];
+    var S = Math.ceil(r * 2.5), res = null;
+    try { var a = mkCanvas(S, S), b = mkCanvas(S, S), ga = a && a.getContext('2d'), gb = b && b.getContext('2d'); if (ga && gb) { var bone = kind === 'skeletons'; paintStatic(ga, S / 2, S / 2, r, bone); paintRunes(gb, S / 2, S / 2, r, bone); res = { a: a, b: b, S: S }; } } catch (e) { res = null; }
+    return (circleCache[key] = res);
+  }
   function drawCircle(ctx, cam, c, t) {
-    var age = c.max - c.t, a = Math.min(1, age / 0.35) * Math.min(1, c.t / 0.6), x = c.x - cam.x, y = c.y - cam.y, r = c.r, k, bone = c.kind === 'skeletons', col = bone ? '230,240,200' : '110,255,160', line = bone ? '#e8f0cf' : '#7dff9a', hot = bone ? '#fffbe0' : '#eafff0';
-    ctx.save(); ctx.globalAlpha = a;
-    glow(ctx, x, y, r * 1.15, 0.35, col); glow(ctx, x, y, r * 0.5, 0.35 + 0.15 * Math.sin(t * 5), col);
-    ctx.strokeStyle = line; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke();
-    ctx.lineWidth = 1.2; ctx.globalAlpha = a * 0.7; ctx.beginPath(); ctx.arc(x, y, r * 0.82, 0, TAU); ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, TAU); ctx.stroke();
-    ctx.globalAlpha = a * 0.55; if (ctx.setLineDash) ctx.setLineDash([6, 8]); ctx.lineDashOffset = -t * 30; ctx.beginPath(); ctx.arc(x, y, r * 0.92, 0, TAU); ctx.stroke(); if (ctx.setLineDash) ctx.setLineDash([]);
-    var SSR = CC.SkillScreen && CC.SkillScreen.rune; // glowing letters ring the circle, and one great letter burns in the centre
-    if (SSR) {
-      for (k = 0; k < 8; k++) { var ang = t * 0.5 + k * TAU / 8; ctx.globalAlpha = a * (0.65 + 0.35 * Math.sin(t * 4 + k)); SSR(ctx, RUNES[k], x + Math.cos(ang) * r * 0.67, y + Math.sin(ang) * r * 0.67, 7, line, line, 1.4); }
-      ctx.globalAlpha = a * (0.8 + 0.2 * Math.sin(t * 6)); SSR(ctx, bone ? 'tiwaz' : 'hagalaz', x, y, r * 0.2, hot, line, 2.4);
-    }
-    // light and wisps rising out of the earth
-    for (k = 0; k < 16; k++) {
-      var ph = (t * 0.55 + k / 16 + c.seed) % 1, ra = ((k * 0.6180339 + c.seed) % 1) * TAU, rd = r * (0.15 + 0.8 * (((k * 0.37 + 0.1) % 1))), wx = x + Math.cos(ra) * rd + Math.sin(ph * 7 + k) * 5, wy = y + Math.sin(ra) * rd * 0.8 - ph * 70;
-      ctx.globalAlpha = a * (1 - ph) * 0.8; ctx.strokeStyle = bone ? '#f0f6d8' : '#b9ffcf'; ctx.lineWidth = 3 * (1 - ph) + 0.6; ctx.beginPath(); ctx.moveTo(wx - 3, wy + 9); ctx.quadraticCurveTo(wx + Math.sin(ph * 6 + k) * 6, wy, wx + 3, wy - 9); ctx.stroke();
-      if (age < 0.7) { var lg = ctx.createLinearGradient(0, y + Math.sin(ra) * rd * 0.8, 0, y + Math.sin(ra) * rd * 0.8 - 90); lg.addColorStop(0, 'rgba(' + col + ',' + 0.5 * (1 - age / 0.7) + ')'); lg.addColorStop(1, 'rgba(' + col + ',0)'); ctx.globalAlpha = a; ctx.fillStyle = lg; ctx.fillRect(x + Math.cos(ra) * rd - 1.5, y + Math.sin(ra) * rd * 0.8 - 90, 3, 90); } // the first flash: pillars of light
+    var age = c.max - c.t, al = Math.min(1, age / 0.35) * Math.min(1, c.t / 0.6), x = c.x - cam.x, y = c.y - cam.y, r = c.r, k, bone = c.kind === 'skeletons', col = bone ? '230,240,200' : '110,255,160', sp = circleSprites(c.kind, r);
+    ctx.save(); ctx.globalAlpha = al * (0.9 + 0.1 * Math.sin(t * 5));
+    if (sp) { ctx.drawImage(sp.a, x - sp.S / 2, y - sp.S / 2); ctx.save(); ctx.translate(x, y); ctx.rotate(t * 0.5); ctx.globalAlpha = al * (0.7 + 0.3 * Math.sin(t * 4)); ctx.drawImage(sp.b, -sp.S / 2, -sp.S / 2); ctx.restore(); }
+    else { paintStatic(ctx, x, y, r, bone); ctx.save(); ctx.translate(x, y); ctx.rotate(t * 0.5); paintRunes(ctx, 0, 0, r, bone); ctx.restore(); } // (no canvas to bake on: draw live)
+    ctx.globalAlpha = al; ctx.lineWidth = 3; ctx.strokeStyle = bone ? '#f0f6d8' : '#b9ffcf';
+    for (k = 0; k < 8; k++) { // light and wisps rising out of the earth
+      var ph = (t * 0.55 + k / 8 + c.seed) % 1, ra = ((k * 0.6180339 + c.seed) % 1) * TAU, rd = r * (0.15 + 0.8 * ((k * 0.37 + 0.1) % 1)), wx = x + Math.cos(ra) * rd + Math.sin(ph * 7 + k) * 5, wy = y + Math.sin(ra) * rd * 0.8 - ph * 70;
+      ctx.globalAlpha = al * (1 - ph) * 0.8; ctx.lineWidth = 3 * (1 - ph) + 0.6; ctx.beginPath(); ctx.moveTo(wx - 3, wy + 9); ctx.quadraticCurveTo(wx + Math.sin(ph * 6 + k) * 6, wy, wx + 3, wy - 9); ctx.stroke();
+      if (age < 0.7) { ctx.globalAlpha = al * 0.5 * (1 - age / 0.7); ctx.fillStyle = 'rgba(' + col + ',0.6)'; ctx.fillRect(x + Math.cos(ra) * rd - 1.5, y + Math.sin(ra) * rd * 0.8 - 90, 3, 90); } // the first flash: pillars of light
     }
     ctx.restore();
   }
+  function trailPath(ctx, cam, tr, from, to, w, col, al) { ctx.globalAlpha = al; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); for (var k = from; k < to && k < tr.length; k++) { var px = tr[k].x - cam.x, py = tr[k].y - cam.y; k === from ? ctx.moveTo(px, py) : ctx.lineTo(px, py); } ctx.stroke(); }
   function drawSoul(ctx, cam, s, t) {
     var x = s.x - cam.x, y = s.y - s.z - cam.y, n = s.trail.length, k, fren = s.mode === 'frenzy', al = Math.min(1, s.age / 0.3 + 0.2), sz = s.passive ? 0.9 : 1;
-    for (k = n - 1; k > 0; k--) { var A = s.trail[k], B = s.trail[k - 1], u = 1 - k / n; ctx.globalAlpha = al * u * (fren ? 0.85 : 0.55); ctx.strokeStyle = k % 2 ? '#7dff9a' : '#d6ffe2'; ctx.lineWidth = (fren ? 2 : 1) + (fren ? 9 : 6) * u; ctx.beginPath(); ctx.moveTo(A.x - cam.x + Math.sin(t * 9 + k) * 1.5, A.y - (fren ? 0 : 0) - cam.y); ctx.lineTo(B.x - cam.x, B.y - cam.y); ctx.stroke(); }
+    if (n > 1) { // the tail: three batched paths, thick near the head and thin at the end
+      var a = n / 3 | 0; trailPath(ctx, cam, s.trail, 0, a + 2, fren ? 9 : 6, '#d6ffe2', al * (fren ? 0.8 : 0.5)); trailPath(ctx, cam, s.trail, a, 2 * a + 2, fren ? 5 : 3.5, '#7dff9a', al * (fren ? 0.7 : 0.45)); trailPath(ctx, cam, s.trail, 2 * a, n, fren ? 2.5 : 1.6, '#7dff9a', al * 0.4);
+    }
     ctx.globalAlpha = al; glow(ctx, x, y + 6, fren ? 78 : 59, fren ? 0.17 : 0.12, '90,255,150'); // a wide pool of green light, bright even by day
     ctx.globalAlpha = al; glow(ctx, x, y, (fren ? 20 : 15) * sz + 6 * s.flash, fren ? 0.56 : 0.42, '90,255,150');
     ctx.globalAlpha = al; ctx.fillStyle = '#f2fff6'; ctx.beginPath(); ctx.ellipse(x, y, 5.5 * sz, 7 * sz, 0, 0, TAU); ctx.fill();
     ctx.fillStyle = 'rgba(12,60,30,0.9)'; ctx.beginPath(); ctx.arc(x - 2, y - 1.5, 1.4, 0, TAU); ctx.arc(x + 2, y - 1.5, 1.4, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(x, y + 2.5, 1.3, 1.9, 0, 0, TAU); ctx.fill();
-    for (k = 0; k < 3; k++) { ctx.strokeStyle = '#9bffb4'; ctx.lineWidth = 2; ctx.globalAlpha = al * 0.55; ctx.beginPath(); ctx.moveTo(x - 3 + k * 3, y + 5); ctx.quadraticCurveTo(x - 4 + k * 4 + Math.sin(t * 8 + k) * 3, y + 12, x - 2 + k * 2 + Math.sin(t * 6 + k * 2) * 4, y + 18); ctx.stroke(); }
+    ctx.strokeStyle = '#9bffb4'; ctx.lineWidth = 2; ctx.globalAlpha = al * 0.55; ctx.beginPath(); for (k = 0; k < 3; k++) { ctx.moveTo(x - 3 + k * 3, y + 5); ctx.quadraticCurveTo(x - 4 + k * 4 + Math.sin(t * 8 + k) * 3, y + 12, x - 2 + k * 2 + Math.sin(t * 6 + k * 2) * 4, y + 18); } ctx.stroke(); // wisp-tails, one path
     if (s.flash > 0.05) { ctx.globalAlpha = s.flash * al; ctx.strokeStyle = '#eafff0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 8 + (1 - s.flash) * 26, 0, TAU); ctx.stroke(); }
   }
   function bar(ctx, x, y, w, f) { // health bars are drawn normally (not additive)

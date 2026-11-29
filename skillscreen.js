@@ -568,12 +568,13 @@
     return h + 6;
   }
 
+  function label(c, str, x, y, px, col) { c.save(); c.font = 'bold ' + px + 'px ' + FONT; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 3.4; c.strokeStyle = 'rgba(8,3,2,0.92)'; c.strokeText(str, x, y); c.fillStyle = col; c.fillText(str, x, y); c.restore(); }
   var TREE_ZOOM = 0.7, TREE_ZOOM_MIN = 0.5; // the spell tree is drawn smaller than full size and shrinks only as far as it must to fit the window without scrolling
   function treePane(c, hit, U, x, y, w, h, p, padBottom) {
     var Sk = SK(), AB = Sk.AB, TR = Sk.TREE[p.classId] || {}, ids = Object.keys(TR), t = now();
     var cols = 1, rows = 1; ids.forEach(function (id) { cols = Math.max(cols, TR[id].c + 1); rows = Math.max(rows, TR[id].r + 1); });
     pane(c, hit, U, 'tree', x, y, w, h, function (env, px, py, pw) {
-      var Z = clamp((h - 18 - (padBottom || 0)) / (rows * 122), TREE_ZOOM_MIN, TREE_ZOOM), base = clamp((pw - 12) / cols, 66, 124), cellW = base, rowH = 122 * Z, R = (base < 82 ? 20 : 24) * Z, ox = px + Math.max(6, (pw - cols * cellW) / 2), fs = Math.max(9, 11.5 * Z + 2), lh = fs + 2;
+      var Z = clamp((h - 18 - (padBottom || 0)) / (rows * 122), TREE_ZOOM_MIN, TREE_ZOOM), base = clamp((pw - 12) / cols, 66, 124), cellW = base, rowH = 122 * Z, R = (base < 82 ? 20 : 24) * Z, ox = px + Math.max(6, (pw - cols * cellW) / 2), fs = Math.max(11, 12 * Z + 4), lh = fs + 2.5;
       function pos(id) { var n = TR[id]; return { x: ox + (n.c + 0.5) * cellW, y: py + 10 + n.r * rowH + R + 6 }; }
       ids.forEach(function (id) { TR[id].req.forEach(function (q) { arrow(c, pos(q), pos(id), R, Sk.level(p, q) > 0); }); }); // the arrows first, so icons sit on top
       ids.forEach(function (id) {
@@ -585,12 +586,12 @@
         flashRing(c, 'n' + id, ps.x, ps.y, R);
         if (slot >= 0) { c.save(); c.fillStyle = '#1b130c'; c.beginPath(); c.arc(ps.x - R, ps.y - R + 2, 7.5, 0, TAU); c.fill(); c.lineWidth = 1.2; c.strokeStyle = GOLD2; c.stroke(); c.restore(); carve(c, String(slot + 1), ps.x - R, ps.y - R + 2.5, 10, GOLD2, 'center', 'bold', 0); }
         var nl = wrap(c, a.name, cellW - 2, fs, 'bold'); if (nl.length > 2) nl = [fit(c, nl[0], cellW - 2, fs), fit(c, nl.slice(1).join(' '), cellW - 2, fs)];
-        nl.forEach(function (ln, i) { carve(c, ln, ps.x, ps.y + R + 11 + i * lh, fs, L > 0 ? TEXT : '#a89c88', 'center', 'bold', 0); });
-        var ly = ps.y + R + 11 + nl.length * lh + 3;
-        if (L > 0) carve(c, 'LV ' + L, ps.x, ly, fs + 1.5, GOLD2, 'center', 'bold', 0.2);
-        else if (can.ok) carve(c, 'LEARN', ps.x, ly, fs, GOOD, 'center', 'bold', 0.3);
-        else if (lk) carve(c, 'LV ' + a.lvl, ps.x, ly, fs, '#d98a6a', 'center', 'bold', 0);
-        else carve(c, 'LOCKED', ps.x, ly, fs, '#d98a6a', 'center', 'bold', 0.2);
+        nl.forEach(function (ln, i) { label(c, ln, ps.x, ps.y + R + 12 + i * lh, fs, L > 0 ? '#fff6e0' : '#e6dcc6'); });
+        var ly = ps.y + R + 12 + nl.length * lh + 4;
+        if (L > 0) label(c, 'LV ' + L, ps.x, ly, fs + 1, '#ffd98a');
+        else if (can.ok) label(c, 'LEARN', ps.x, ly, fs, '#9be36b');
+        else if (lk) label(c, 'LV ' + a.lvl, ps.x, ly, fs, '#ff9f86');
+        else label(c, 'LOCKED', ps.x, ly, fs, '#ff9f86');
         env.tap(cx, cy, cellW - 2, rowH - 4, function () { st.ab = id; st.picked = true; st.view = 'tree'; if (st.sc.detail) st.sc.detail.v = 0; }, L >= 1 && !lk ? { drag: { id: id, from: -1 } } : null); // hold, then drag a learned spell onto a button 1-4 at the top
         if (can.ok) { // the Diablo-style + on the icon: one click, one level
           var qx = ps.x + R - 1, qy = ps.y - R + 2;
@@ -664,9 +665,10 @@
     yy += rqH + 8;
     return yy;
   }
+  var BAR_H = 106; // the bottom bar: the name row plus two lines (what it is, and the numbers or the unlock level)
   function vchev(c, x, y, sz, up, col) { c.save(); c.strokeStyle = col; c.lineWidth = Math.max(2, sz * 0.22); c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(x - sz * 0.5, y + (up ? 1 : -1) * sz * 0.25); c.lineTo(x, y - (up ? 1 : -1) * sz * 0.25); c.lineTo(x + sz * 0.5, y + (up ? 1 : -1) * sz * 0.25); c.stroke(); c.restore(); }
   function detailPane(c, hit, U, x, y, w, h, p, o) { // o.sheet: the bottom bar / slide-up page of the stacked layout
-    var Sk = SK(), a = Sk.AB[st.ab], env = fixedEnv(hit, U), L = Sk.level(p, a.id), can = Sk.canBuy(p, a.id), lk = lv(p) < a.lvl, slot = p.slots.indexOf(a.id), t = now(), hh = 66;
+    var Sk = SK(), a = Sk.AB[st.ab], env = fixedEnv(hit, U), L = Sk.level(p, a.id), can = Sk.canBuy(p, a.id), lk = lv(p) < a.lvl, slot = p.slots.indexOf(a.id), t = now(), hh = o && o.sheet ? BAR_H : 66;
     slab(c, x, y, w, hh, 8, 'raised', hex(a.col, 0.1));
     iconBadge(c, x + 32, y + 33, 20, a, lk || L < 1 ? (can.ok ? 'avail' : 'lock') : 'own', false, t);
     var bw = o && o.sheet ? 98 : 112, tgW = o && o.sheet ? 80 : 0, nameW = w - 60 - bw - 18 - (tgW ? tgW + 6 : 0);
@@ -678,6 +680,16 @@
       var tx0 = x + w - bw - 8 - tgW - 6, openNow = st.sheet === 1;
       button(c, env, tx0, y + 9, tgW, 48, '', function () { st.sheet = openNow ? 0 : 1; }, { on: true });
       vchev(c, tx0 + tgW / 2, y + 22, 12, !openNow, GOLD2); carve(c, 'DETAILS', tx0 + tgW / 2, y + 41, 11.5, GOLD2, 'center', 'bold', 0.4);
+    }
+    if (o && o.sheet) { // two neat lines under the name: what the spell is, then its numbers - or when it unlocks
+      var inf0 = SC() && SC().abilityInfo ? SC().abilityInfo(p, a.id) : null, desc0 = (inf0 && inf0.tapDesc) || a.desc, lw0 = w - 28;
+      carve(c, fit(c, desc0, lw0, 12.5), x + 14, y + 76, 12.5, TEXT, 'left', 'normal', 0);
+      if (lk) { lockIcon(c, x + 20, y + 94, 11, '#d98a6a'); plain(c, fit(c, 'Unlocks at character level ' + a.lvl + '  (you are level ' + lv(p) + ')', lw0 - 24, 12.5, 'bold'), x + 36, y + 94, 12.5, '#e0a890', 'left', 'bold'); }
+      else {
+        var bits = ['Damage ×' + Sk.dmgMul(p, a.id).toFixed(2)]; if (inf0 && inf0.tap.mana != null) bits.push('Mana ' + f1(inf0.tap.mana)); if (inf0 && inf0.tap.cd != null) bits.push('Cooldown ' + f1(inf0.tap.cd) + 's');
+        if (L < 1 && !can.ok) bits = [can.reason]; else if (a.id === 'necromancer_spell2' && CC.TamedSouls && CC.TamedSouls.facts) bits = ['3 souls', 'Health ' + CC.TamedSouls.facts(p)[1][1], 'Cooldown ' + f1(inf0.tap.cd) + 's'];
+        plain(c, fit(c, bits.join('   ·   '), lw0, 12.5, 'bold'), x + 14, y + 94, 12.5, L < 1 && !can.ok ? '#e0a890' : '#8fe07a', 'left', 'bold');
+      }
     }
     if (h - hh - 6 > 40) pane(c, hit, U, 'detail', x, y + hh + 6, w, h - hh - 6, function (env2, px, py, pw) { return detailBody(c, env2, px, py, pw, p, a) + 4; });
   }
@@ -731,7 +743,7 @@
       if (st.view === 'charge') chargePane(c, hit, U, x + lw + gap, by, w - lw - gap, bh, p); else detailPane(c, hit, U, x + lw + gap, by, w - lw - gap, bh, p);
     } else if (st.view === 'charge') chargePane(c, hit, U, x, by, w, bh, p);
     else {
-      var barH = 66, tgt = st.picked && st.sheet ? 1 : 0, tn = now(), dt = Math.min(0.1, tn - (st.sheetAt || tn));
+      var barH = BAR_H, tgt = st.picked && st.sheet ? 1 : 0, tn = now(), dt = Math.min(0.1, tn - (st.sheetAt || tn));
       st.sheetAt = tn; st.sheetT += (tgt - st.sheetT) * Math.min(1, dt * 14); if (Math.abs(tgt - st.sheetT) < 0.01) st.sheetT = tgt;
       treePane(c, hit, U, x, by, w, bh, p, st.picked ? barH + 12 : 6);
       if (st.picked) {
@@ -831,7 +843,7 @@
   function ptreePane(c, hit, U, x, y, w, h, p, M, mode, padBottom) {
     var t = now(), cc = classColor(p), cols = 1, rows = 1; M.nodes.forEach(function (n) { cols = Math.max(cols, n.c + 1); rows = Math.max(rows, n.r + 1); });
     pane(c, hit, U, 'ptree-' + mode, x, y, w, h, function (env, px, py, pw) {
-      var headH = 22, Z = clamp((h - 18 - headH - (padBottom || 0)) / (rows * 122), TREE_ZOOM_MIN, TREE_ZOOM), base = clamp((pw - 12) / cols, 66, 124), cellW = base, rowH = 122 * Z, R = (base < 82 ? 20 : 24) * Z, ox = px + Math.max(6, (pw - cols * cellW) / 2), fs = Math.max(9, 11.5 * Z + 2), lh = fs + 2;
+      var headH = 22, Z = clamp((h - 18 - headH - (padBottom || 0)) / (rows * 122), TREE_ZOOM_MIN, TREE_ZOOM), base = clamp((pw - 12) / cols, 66, 124), cellW = base, rowH = 122 * Z, R = (base < 82 ? 20 : 24) * Z, ox = px + Math.max(6, (pw - cols * cellW) / 2), fs = Math.max(11, 12 * Z + 4), lh = fs + 2.5;
       function pos(n) { return { x: ox + (n.c + 0.5) * cellW, y: py + headH + 8 + n.r * rowH + R + 6 }; }
       M.heads.forEach(function (hd) { var x0 = ox + hd.c0 * cellW + 4, x1 = ox + (hd.c1 + 1) * cellW - 4; slab(c, x0, py + 2, x1 - x0, 18, 6, 'flat'); carve(c, hd.label, (x0 + x1) / 2, py + 11.5, 11, GOLD2, 'center', 'bold', 1); });
       M.nodes.forEach(function (n) { n.req.forEach(function (rk) { var q = M.byKey[rk]; if (q) arrow(c, pos(q), pos(n), R, q.info.rank > 0); }); });
@@ -843,9 +855,9 @@
         medal(c, ps.x, ps.y, R, { state: state, rune: o.rune, col: cc, shape: o.shape, sel: sel, t: t });
         flashRing(c, o.key, ps.x, ps.y, R);
         var nl = wrap(c, o.name, cellW - 2, fs, 'bold'); if (nl.length > 2) nl = [fit(c, nl[0], cellW - 2, fs), fit(c, nl.slice(1).join(' '), cellW - 2, fs)];
-        nl.forEach(function (ln, i) { carve(c, ln, ps.x, ps.y + R + 11 + i * lh, fs, o.rank > 0 ? TEXT : '#a89c88', 'center', 'bold', 0); });
-        var ly = ps.y + R + 11 + nl.length * lh + 3;
-        carve(c, maxed ? 'MAX' : o.rank + ' / ' + (n.it.kind === 'train' ? o.cap : o.max), ps.x, ly, fs + 1.5, o.rank > 0 ? GOLD2 : (o.cb.ok ? GOOD : '#8a7c6c'), 'center', 'bold', 0.2);
+        nl.forEach(function (ln, i) { label(c, ln, ps.x, ps.y + R + 12 + i * lh, fs, o.rank > 0 ? '#fff6e0' : '#e6dcc6'); });
+        var ly = ps.y + R + 12 + nl.length * lh + 4;
+        label(c, maxed ? 'MAX' : o.rank + ' / ' + (n.it.kind === 'train' ? o.cap : o.max), ps.x, ly, fs + 1, o.rank > 0 ? '#ffd98a' : (o.cb.ok ? '#9be36b' : '#c9bda4'));
         env.tap(cx, cy, cellW - 2, rowH - 4, function () { st.psel[mode] = n.key; st.picked = true; if (st.sc.pdetail) st.sc.pdetail.v = 0; });
         if (o.cb.ok) { // the + on the icon: one click, one rank
           var qx = ps.x + R - 1, qy = ps.y - R + 2;
@@ -858,13 +870,20 @@
     }, function () { st.picked = false; st.sheet = 0; });
   }
   function pDetailPane(c, hit, U, x, y, w, h, p, o, sheet) { // the passive's page: bar (name, rank, button) and below it what it does and what it needs
-    var env = fixedEnv(hit, U), cc = classColor(p), hh = 66, maxed = o.rank >= o.max, bw = sheet ? 98 : 112, tgW = sheet ? 80 : 0, nameW = w - 60 - bw - 18 - (tgW ? tgW + 6 : 0), t = now();
+    var env = fixedEnv(hit, U), cc = classColor(p), hh = sheet ? BAR_H : 66, maxed = o.rank >= o.max, bw = sheet ? 98 : 112, tgW = sheet ? 80 : 0, nameW = w - 60 - bw - 18 - (tgW ? tgW + 6 : 0), t = now();
     slab(c, x, y, w, hh, 8, 'raised', hex(cc, 0.1));
     medal(c, x + 32, y + 33, 20, { state: maxed ? 'max' : o.rank > 0 ? 'own' : o.cb.ok ? 'avail' : 'lock', rune: o.rune, col: cc, shape: o.shape, t: t });
     carve(c, fit(c, o.name, nameW, 17), x + 60, y + 22, 17, o.rank > 0 ? GOLD2 : TEXT, 'left', 'bold', 0.3);
     plain(c, 'RANK ' + o.rank + ' / ' + (o.it.kind === 'train' ? o.cap : o.max) + (o.it.kind === 'train' && o.cap < o.max ? '  (max ' + o.max + ')' : ''), x + 60, y + 46, 13, o.rank > 0 ? GOLD2 : DIM, 'left', 'bold');
     button(c, env, x + w - bw - 8, y + 9, bw, 48, maxed ? 'MAX' : o.rank < 1 ? 'LEARN' : 'UPGRADE', o.buy, { on: o.cb.ok, px: 14, tint: o.cb.ok ? GOOD : null, col: o.cb.ok ? '#d6ffbe' : GOLD2, sub: o.cb.ok ? '+1 · 1 point' : null });
     if (tgW) { var tx0 = x + w - bw - 8 - tgW - 6, open = st.sheet === 1; button(c, env, tx0, y + 9, tgW, 48, '', function () { st.sheet = open ? 0 : 1; }, { on: true }); vchev(c, tx0 + tgW / 2, y + 22, 12, !open, GOLD2); carve(c, 'DETAILS', tx0 + tgW / 2, y + 41, 11.5, GOLD2, 'center', 'bold', 0.4); }
+    if (sheet) { // under the name: the description, then what you have now in green, or why it is locked
+      var why0 = !o.retired && o.rank < o.max && !o.cb.ok ? o.cb.reason + '.' : '', lock0 = why0 && /level/i.test(why0);
+      carve(c, fit(c, o.desc, w - 28, 12.5), x + 14, y + 76, 12.5, TEXT, 'left', 'normal', 0);
+      if (lock0) { lockIcon(c, x + 20, y + 94, 11, '#d98a6a'); plain(c, fit(c, why0, w - 52, 12.5, 'bold'), x + 36, y + 94, 12.5, '#e0a890', 'left', 'bold'); }
+      else if (o.current) plain(c, fit(c, o.current, w - 28, 12.5, 'bold'), x + 14, y + 94, 12.5, '#8fe07a', 'left', 'bold');
+      else if (why0) plain(c, fit(c, why0, w - 28, 12.5, 'bold'), x + 14, y + 94, 12.5, '#e0a890', 'left', 'bold');
+    }
     if (h - hh - 6 > 40) pane(c, hit, U, 'pdetail', x, y + hh + 6, w, h - hh - 6, function (env2, px, py, pw) { // just the details: what it does, then what you have now (green), and why it is locked if it is
       var iw = pw - 8, yy = py + 2, why = !o.retired && o.rank < o.max && !o.cb.ok ? o.cb.reason + '.' : '';
       var dh = blockH(c, o.desc, iw - 24, 14, 20), ch = o.current ? blockH(c, o.current, iw - 24, 14, 20) + 6 : 0, wh = why ? blockH(c, why, iw - 24, 12.5, 17) + 8 : 0, bh = 16 + dh + ch + wh + 10;
@@ -885,7 +904,7 @@
       ptreePane(c, hit, U, x, y, lw, h, p, M, mode, 0); pDetailPane(c, hit, U, x + lw + gap, y, w - lw - gap, h, p, o, false);
       return;
     }
-    var barH = 66, tgt = st.picked && st.sheet ? 1 : 0, tn = now(), dt = Math.min(0.1, tn - (st.sheetAt || tn));
+    var barH = BAR_H, tgt = st.picked && st.sheet ? 1 : 0, tn = now(), dt = Math.min(0.1, tn - (st.sheetAt || tn));
     st.sheetAt = tn; st.sheetT += (tgt - st.sheetT) * Math.min(1, dt * 14); if (Math.abs(tgt - st.sheetT) < 0.01) st.sheetT = tgt;
     ptreePane(c, hit, U, x, y, w, h, p, M, mode, st.picked ? barH + 12 : 6);
     if (st.picked) {

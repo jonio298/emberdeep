@@ -12,13 +12,13 @@ function boot(cls) {
   return { CC };
 }
 
-test('the MAX button: level 99, every spell at 99, every passive and mastery maxed, effects applied, charge attacks open', () => {
+test('the MAX button: level 99, every spell at 20, every passive and mastery maxed, effects applied, charge attacks open', () => {
   for (const cls of ['swordsman', 'wizard', 'necromancer', 'thief']) {
     const { CC } = boot(cls), before = CC.state.player;
     assert.equal(CC.TestMode.maxHero(), true);
     const p = CC.state.player, Sk = CC.Skills, T = CC.SkillTree;
     assert.notEqual(p, before, 'a fresh hero'); assert.equal(p.classId, cls); assert.equal(p.level, 99); assert.equal(p.x, 40); assert.equal(CC.state.testMode, true);
-    for (const a of Sk.list(cls)) assert.equal(Sk.level(p, a.id), 99, a.id + ' is level 99');
+    for (const a of Sk.list(cls)) assert.equal(Sk.level(p, a.id), 20, a.id + ' is level 20');
     for (const n of T.nodes(cls)) assert.equal(T.rank(p, n.id), n.retired ? 0 : n.max, n.id);
     for (const t of Sk.TRAIN) assert.equal(p.skills.ranks['t:' + t.id], t.max, t.id);
     assert.equal(p.chargeSel, 3); assert.equal(T.chargeUnlocked(p, 3), true);
