@@ -45,20 +45,23 @@
   /* ---------- deploying ---------- */
   function deploy(p, o) {
     o = o || {}; if (!p) return null; if (!sprites) sprites = makeSprites();
-    var charged = !!o.charged, st = stats(p, charged), x = Number.isFinite(o.x) ? o.x : p.x, y = Number.isFinite(o.y) ? o.y : p.y, i;
+    var charged = !!o.charged, st = o.remote ? { rad:o.rad,dur:o.dur,crit:0 } : stats(p, charged), x = Number.isFinite(o.x) ? o.x : p.x, y = Number.isFinite(o.y) ? o.y : p.y, i;
     var z = { x: x, y: y, r: st.rad, life: st.dur, max: st.dur, t: 0, charged: charged, crit: st.crit, seed: Math.random() * 100, puffs: [], wisps: [], glints: [] };
     for (i = 0; i < 40; i++) z.puffs.push({ a: rnd(0, TAU), d: Math.sqrt(Math.random()), sz: rnd(0.3, 0.55), spd: rnd(0.25, 0.8) * (i % 2 ? 1 : -1), h: rnd(0, 1), ph: rnd(0, TAU), layer: i < 16 ? 0 : i < 30 ? 1 : 2, v: i % 3 });
     for (i = 0; i < 7; i++) z.wisps.push({ a: rnd(0, TAU), spd: rnd(0.4, 0.9) * (i % 2 ? 1 : -1), ph: rnd(0, TAU), len: rnd(0.7, 1.15) });
     for (i = 0; i < 16; i++) z.glints.push({ a: rnd(0, TAU), d: rnd(0.2, 0.95), ph: rnd(0, TAU), spd: rnd(0.5, 1.4) });
-    zones.push(z); if (zones.length > 4) zones.shift();
+    z.remote=!!o.remote;
+    zones.push(z); if (zones.length > (CC.Multiplayer?.active ? 8 : 4)) zones.shift();
     if (CC.fx) { if (CC.fx.shake) CC.fx.shake(charged ? 5 : 3); if (CC.fx.burst) CC.fx.burst(x, y, '#8a7ec0', charged ? 22 : 14, 110); }
     if (charged) { // the burst in the middle and three knives flying out in different directions
-      var c = CC.Classes, base = rnd(0, TAU), L = foes();
+      var c = CC.Classes, base = o.remote ? o.angle : rnd(0, TAU), L = o.remote ? [] : foes();
       for (i = 0; i < L.length; i++) { var e = L[i]; if (!alive(e) || e.asleep) continue; var d = Math.hypot(e.x - x, e.y - y); if (d <= st.rad * 0.62 + (e.r || 8) && c && c.hitEnemy) { c.hitEnemy(e, Math.max(1, p.stats.dmg * 1.9 * st.dmg), 'blast', { noCrit: true, attackKind: 'spell', splash: true }); if (!immune(e)) { var dx = e.x - x, dy = e.y - y, dl = Math.hypot(dx, dy) || 1; if (CC.Dungeon && CC.Dungeon.moveWithCollision) CC.Dungeon.moveWithCollision(e, dx / dl * 14, dy / dl * 14); } } }
-      for (i = 0; i < 3; i++) knives.push({ x: x, y: y, a: base + i * TAU / 3 + rnd(-0.12, 0.12), spd: 330, life: 0.6, max: 0.6, dmg: p.stats.dmg * 1.3 * st.dmg, spin: rnd(0, TAU), hit: [] });
+      var angles = o.remote ? o.angles || [] : Array.from({length:3},function(_,j){return base+j*TAU/3+rnd(-0.12,0.12);});
+      for (i = 0; i < angles.length; i++) knives.push({ x: x, y: y, a: angles[i], spd: 330, life: 0.6, max: 0.6, dmg: o.remote ? 0 : p.stats.dmg * 1.3 * st.dmg, spin: rnd(0, TAU), hit: [] });
       if (CC.Audio && CC.Audio.fx) CC.Audio.fx('crunch', { vol: 0.6, gap: 0 });
     }
     if (CC.Audio && CC.Audio.fx) CC.Audio.fx('whoosh', { vol: 0.5, gap: 40 });
+    if(!o.remote)CC.Multiplayer?.sendFx?.('sm',{x:x,y:y,rad:z.r,dur:z.max,charged:charged,angles:angles});
     return z;
   }
   function inZone(z, x, y, pad) { var k = ease(z.t / 0.5); return Math.hypot(x - z.x, y - z.y) <= z.r * (0.35 + 0.65 * k) * 0.97 + (pad || 0); }
@@ -71,18 +74,19 @@
     if (p && p.smokeT > 0) p.smokeT = Math.max(0, p.smokeT - dt);
     for (i = zones.length - 1; i >= 0; i--) {
       var z = zones[i]; z.t += dt; if (z.t >= z.max + 0.9) { zones.splice(i, 1); continue; }
-      if (z.t >= z.max) continue; // dissolving: no more effects
+      if (z.t >= z.max || (z.remote && !CC.Multiplayer?.isHost?.())) continue;
       var L = foes();
       for (j = 0; j < L.length; j++) {
         var e = L[j]; if (!alive(e) || e.asleep || !inZone(z, e.x, e.y, e.r || 0)) continue;
         if (!immune(e)) { e.confuseT = 0.5; e.blindT = 0.5; }
-        if (CC.Classes && CC.Classes.status) CC.Classes.status(e, 'slow', 0.5, immune(e) ? 0.8 : 0.55);
+        if (CC.Classes && CC.Classes.status) CC.Classes.status(e, 'slow', 0.5, immune(e) ? 0.8 : 0.55, true);
       }
-      if (p && inZone(z, p.x, p.y, 0)) { p.smokeT = 0.25; p.smokeCrit = Math.max(p.smokeCrit || 0, z.crit); }
+      if (!z.remote && p && inZone(z, p.x, p.y, 0)) { p.smokeT = 0.25; p.smokeCrit = Math.max(p.smokeCrit || 0, z.crit); }
     }
     for (i = knives.length - 1; i >= 0; i--) {
       var k = knives[i]; k.life -= dt; k.x += Math.cos(k.a) * k.spd * dt; k.y += Math.sin(k.a) * k.spd * dt; k.spin += dt * 22;
       if (k.life <= 0 || (CC.Dungeon && CC.Dungeon.isSolid && CC.Dungeon.isSolid(k.x, k.y))) { knives.splice(i, 1); continue; }
+      if (!k.dmg) continue;
       var F = foes();
       for (j = 0; j < F.length; j++) { var f = F[j]; if (!alive(f) || f.asleep || k.hit.indexOf(f) >= 0) continue; if (Math.hypot(f.x - k.x, f.y - k.y) <= (f.r || 8) + 4) { k.hit.push(f); if (CC.Classes && CC.Classes.hitEnemy) CC.Classes.hitEnemy(f, Math.max(1, k.dmg), 'knife', { attackKind: 'projectile', angle: k.a, color: '#dfe6f2' }); if (CC.fx && CC.fx.burst) CC.fx.burst(k.x, k.y, '#dfe6f2', 5, 70); } }
     }
@@ -183,5 +187,11 @@
     c.restore();
   }
   function clear() { zones.length = 0; knives.length = 0; }
-  CC.SmokeBomb = { deploy: deploy, update: update, drawBack: drawBack, drawFront: drawFront, inSmoke: inSmoke, clear: clear, zones: function () { return zones; }, stats: stats };
+  CC.SmokeBomb = { deploy: deploy, update: update, drawBack: drawBack, drawFront: drawFront, inSmoke: inSmoke, clear: clear, zones: function () { return zones; }, stats: stats,
+    addRemote: function (d) {
+      if (d && Number.isFinite(d.x) && Number.isFinite(d.y) && d.rad>0 && d.rad<=500 && d.dur>0 && d.dur<=45) {
+        var angles = Array.isArray(d.angles) ? d.angles.slice(0,3).filter(Number.isFinite) : [];
+        deploy(d, Object.assign({},d,{remote:true,angles:angles}));
+      }
+    } };
 })(window);

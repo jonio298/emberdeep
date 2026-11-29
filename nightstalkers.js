@@ -180,6 +180,10 @@
   function mv(e, dx, dy, fly) { if (fly) { e.x += dx; e.y += dy; return false; } var Dg = CC.Dungeon, r = Dg && Dg.moveWithCollision ? Dg.moveWithCollision(e, dx, dy) : (e.x += dx, e.y += dy, null); return !!(r && (r.hitX || r.hitY)); }
   function hurt(p, e, amt) {
     if (!p || p.hp <= 0 || p.invuln > 0) return 0;
+    if (CC.Hordes?.powerupActive?.('shield', p)) return 0;
+    if (CC.Multiplayer?.isHost?.() && p === CC.Multiplayer.remote) {
+      p.invuln = 0.45; CC.Multiplayer.onGuestDamage(amt); return amt;
+    }
     var dmg = Math.max(1, Math.round(amt * 100 / (100 + (p.armor || 0))));
     p.hp -= dmg; p.invuln = 0.4; p.hurtFlash = 0.2;
     if (CC.fx) { if (CC.fx.shake) CC.fx.shake(4); if (CC.fx.text) CC.fx.text(p.x, p.y - 14, '-' + dmg, '#ff7a6a', 13); if (CC.fx.blood) CC.fx.blood(p.x, p.y, 6); }
@@ -197,6 +201,7 @@
     if (!p || p.hp <= 0 || !inShape(p, e, h, ang)) return;
     var dealt = hurt(p, e, e.dmg * h.dmg);
     if (!dealt) return;
+    if (p === CC.Multiplayer?.remote) return; // the guest owns their hero's movement
     var away = Math.atan2(p.y - e.y, p.x - e.x);
     if (h.kb) mv(p, Math.cos(away) * h.kb, Math.sin(away) * h.kb);
     if (h.pull) mv(p, -Math.cos(away) * h.pull, -Math.sin(away) * h.pull);

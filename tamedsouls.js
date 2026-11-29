@@ -243,24 +243,35 @@
     ctx.strokeStyle = '#9bffb4'; ctx.lineWidth = 2; ctx.globalAlpha = al * 0.55; ctx.beginPath(); for (k = 0; k < 3; k++) { ctx.moveTo(x - 3 + k * 3, y + 5); ctx.quadraticCurveTo(x - 4 + k * 4 + Math.sin(t * 8 + k) * 3, y + 12, x - 2 + k * 2 + Math.sin(t * 6 + k * 2) * 4, y + 18); } ctx.stroke(); // wisp-tails, one path
     if (s.flash > 0.05) { ctx.globalAlpha = s.flash * al; ctx.strokeStyle = '#eafff0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 8 + (1 - s.flash) * 26, 0, TAU); ctx.stroke(); }
   }
+  TS.visualState = function () {
+    return {
+      souls: souls.map(function (s) { return { x:s.x,y:s.y,z:s.z,life:s.life,age:s.age,mode:s.mode,passive:s.passive,flash:s.flash,trail:s.trail }; }),
+      circles: circles,
+      slashes: slashes
+    };
+  };
   TS.draw = function (ctx, cam) {
+    var remote = CC.Multiplayer?.spellView?.('TamedSouls');
+    var paintedSouls = remote ? souls.concat(remote.data.souls) : souls;
+    var paintedCircles = remote ? circles.concat(remote.data.circles) : circles;
+    var paintedSlashes = remote ? slashes.concat(remote.data.slashes) : slashes;
     var ms = CC.Classes && CC.Classes.minions || [], frenzied = ms.filter(function (m) { return m.frenzy; });
-    if (!souls.length && !circles.length && !slashes.length && !frenzied.length) return;
+    if (!paintedSouls.length && !paintedCircles.length && !paintedSlashes.length && !frenzied.length) return;
     var t = Date.now() / 1000, i, k;
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.globalCompositeOperation = 'screen';
-    for (i = 0; i < circles.length; i++) drawCircle(ctx, cam, circles[i], t);
+    for (i = 0; i < paintedCircles.length; i++) drawCircle(ctx, cam, paintedCircles[i], t);
     for (i = 0; i < frenzied.length; i++) { // a streak behind each frenzied skeleton
       var f = frenzied[i].frenzy, tr = f.trail, m = frenzied[i];
       for (k = tr.length - 1; k > 0; k--) { ctx.globalAlpha = (1 - k / tr.length) * 0.7; ctx.strokeStyle = '#e8f0cf'; ctx.lineWidth = 1 + 5 * (1 - k / tr.length); ctx.beginPath(); ctx.moveTo(tr[k].x - cam.x, tr[k].y - cam.y - 4); ctx.lineTo(tr[k - 1].x - cam.x, tr[k - 1].y - cam.y - 4); ctx.stroke(); }
       glow(ctx, m.x - cam.x, m.y - cam.y - 4, 18, 0.45, '230,245,200');
     }
-    for (i = 0; i < slashes.length; i++) { // sword slashes: bright crescents
-      var sl = slashes[i], u = 1 - sl.t / sl.max, sx = sl.x - cam.x, sy = sl.y - cam.y;
+    for (i = 0; i < paintedSlashes.length; i++) { // sword slashes: bright crescents
+      var sl = paintedSlashes[i], u = 1 - sl.t / sl.max, sx = sl.x - cam.x, sy = sl.y - cam.y;
       ctx.globalAlpha = 1 - u; ctx.strokeStyle = '#f4ffe0'; ctx.lineWidth = 3 * (1 - u) + 1; ctx.beginPath(); ctx.arc(sx, sy, sl.r * (0.7 + 0.5 * u), sl.a - 1.1, sl.a + 1.1); ctx.stroke();
       ctx.strokeStyle = '#9bffb4'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sy, sl.r * (0.5 + 0.5 * u), sl.a - 0.9, sl.a + 0.9); ctx.stroke();
     }
-    for (i = 0; i < souls.length; i++) drawSoul(ctx, cam, souls[i], t);
+    for (i = 0; i < paintedSouls.length; i++) drawSoul(ctx, cam, paintedSouls[i], t);
     ctx.restore();
   };
 

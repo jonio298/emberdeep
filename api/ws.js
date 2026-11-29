@@ -35,6 +35,8 @@ const roomKey = (code) => PREFIX + 'room:' + code;
 const packet = (type, fields = {}) => ({ type, ...fields });
 const safeText = (s, max = 80) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 const validHero = (s) => ['swordsman', 'wizard', 'necromancer', 'thief'].includes(s) ? s : 'swordsman';
+const validMode = (mode) => ['plains', 'defense'].includes(mode) ? mode : 'cave';
+const validRunId = (id) => typeof id === 'string' && /^[A-Za-z0-9:-]{1,64}$/.test(id) ? id : undefined;
 
 async function readRoom(code) {
   if (redis) {
@@ -113,7 +115,7 @@ async function publish(code, data) {
 }
 function publicRoom(r) {
   return {
-    code: r.code, title: r.title, private: r.private, mode: r.mode === 'defense' ? 'defense' : 'cave',
+    code: r.code, title: r.title, private: r.private, mode: validMode(r.mode),
     host: { name: r.host.name, hero: r.host.hero },
     guest: r.guest ? { name: r.guest.name, hero: r.guest.hero } : null,
     players: r.guest ? 2 : 1, capacity: 2,
@@ -165,7 +167,7 @@ async function create(ws, data) {
   if (duplicate) return fail(ws, 'Unable to create game; retry');
   const secret = token(), now = Date.now(), room = {
     code, created: now, updated: now, title: safeText(data.title, 42) || name + "'s Adventure",
-    private: !!data.private, mode: data.mode === 'defense' ? 'defense' : 'cave',
+    private: !!data.private, mode: validMode(data.mode),
     host: { name, hero: validHero(data.hero), hash: digest(secret) },
     guest: null
   };
@@ -216,18 +218,18 @@ async function resume(ws, data) {
   await attach(ws, room, role, secret);
 }
 // Keep only plain numbers, booleans, short strings, small arrays and shallow objects.
-function cleanFx(v, depth) {
+function cleanFx(v, depth, actors = false) {
   if (typeof v === 'number') return Number.isFinite(v) ? Math.max(-30000, Math.min(30000, v)) : undefined;
   if (typeof v === 'boolean') return v;
   if (typeof v === 'string') return v.slice(0, 32);
-  if (depth > 3 || !v || typeof v !== 'object') return undefined;
+  if (depth > (actors ? 5 : 3) || !v || typeof v !== 'object') return undefined;
   if (Array.isArray(v)) {
-    return v.slice(0, 12).map((x) => cleanFx(x, depth + 1)).filter((x) => x !== undefined);
+    return v.slice(0, actors ? 60 : 12).map((x) => cleanFx(x, depth + 1, actors)).filter((x) => x !== undefined);
   }
   const out = {};
   for (const k of Object.keys(v).slice(0, 40)) {
-    if (!/^[A-Za-z0-9_]{1,16}$/.test(k)) continue;
-    const c = cleanFx(v[k], depth + 1);
+    if (k === '__proto__' || !/^[A-Za-z0-9_]{1,20}$/.test(k)) continue;
+    const c = cleanFx(v[k], depth + 1, actors);
     if (c !== undefined) out[k] = c;
   }
   return out;
@@ -238,6 +240,7 @@ async function relay(ws, data) {
   const room = await readRoom(info.code);
   if (!room || room[info.role]?.hash !== digest(info.secret)) return fail(ws, 'Room expired');
   const code = info.code, role = info.role;
+  const plains = room.mode === 'plains', runId = plains ? validRunId(data.runId) : undefined;
   if (data.type === 'leave') {
     if (role === 'host') {
       await publish(code, packet('closed', { message: 'Host ended the game' }));
@@ -263,24 +266,28 @@ async function relay(ws, data) {
     const p = data.player || {};
     const clean = {};
     for (const k of ['x','y','hp','maxHp','mana','maxMana','level','face','anim','atkAnim','swingAng',
-                     'swingSign','castFlash','whirlT','dashT','pwb','sc','pta','ptx','pty','ptr','ptf','ptt','cpa','cpx','cpy','cpf','cpt']) {
+                     'swingSign','castFlash','whirlT','dashT','pwb','sc','pta','ptx','pty','ptr','ptf','ptt','cpa','cpx','cpy','cpf','cpt','vx','vy','dmg','smokeT','magnet','wideMagnet']) {
       if (Number.isFinite(p[k])) clean[k] = Math.max(-20000, Math.min(20000, p[k]));
     }
     clean.classId = room[role].hero;
     clean.moving = !!p.moving;
-    await publish(code, packet('position', { from: role, player: clean }));
+    await publish(code, packet('position', { from: role, player: clean, runId }));
     return;
   }
   if (data.type === 'fx') {
     // Visual-only combat effects (slashes, spells, projectiles, minions) mirrored to the partner.
-    if (!rate(ws, 'fx', 70)) return;
-    if (!['fx', 'pr', 'sc', 'mn', 'df', 'tb', 'tc', 'opt', 'ch', 'qs', 'qe', 'vf', 'gp', 'pg', 'po', 'rq'].includes(data.k)) return;
+    if (!rate(ws, 'fx', plains ? 105 : 70)) return;
+    if (!['fx', 'pr', 'sc', 'mn', 'df', 'tb', 'tc', 'opt', 'ch', 'qs', 'qe', 'vf', 'gp', 'pg', 'po', 'rq', 'er', 'et', 'ev', 'sm', 'sv'].includes(data.k)) return;
+    if ((data.k === 'er' && !runId) || (data.k === 'et' && (!runId || role !== 'guest')) ||
+        (data.k === 'ev' && (!runId || role !== 'host'))) return;
     if (data.k === 'rq' && role !== 'guest') return;
     if ((data.k === 'df' || data.k === 'tb' || data.k === 'opt' || data.k === 'ch' || data.k === 'qs' || data.k === 'qe' || data.k === 'gp') && role !== 'host') return; // wave state and crossbow fire come from the host
     if (data.k === 'tc' && role !== 'guest') return; // crossbow requests come from the guest
-    const d = cleanFx(data.d, 0);
-    if (d === undefined || JSON.stringify(d).length > 2500) return;
-    await publish(code, packet('fx', { from: role, k: data.k, d }));
+    const actors = plains && data.k === 'sv';
+    if (data.k === 'sv' && !actors) return;
+    const d = cleanFx(data.d, 0, actors);
+    if (d === undefined || JSON.stringify(d).length > (actors ? 16000 : 2500)) return;
+    await publish(code, packet('fx', { from: role, k: data.k, d, runId }));
     return;
   }
   if (data.type === 'kill' && role === 'host') {
@@ -293,8 +300,8 @@ async function relay(ws, data) {
   if (data.type === 'damage_guest' && role === 'host') {
     if (!rate(ws, 'damage_guest', 18)) return;
     const amount = Number(data.damage);
-    if (Number.isFinite(amount) && amount > 0 && amount <= 250)
-      await publish(code, packet('damage_guest', { to: 'guest', damage: amount }));
+    if (Number.isFinite(amount) && amount > 0 && amount <= (plains ? 1000000 : 250))
+      await publish(code, packet('damage_guest', { to: 'guest', damage: amount, runId }));
     return;
   }
   if (data.type === 'hit' && role === 'guest') {
@@ -304,26 +311,45 @@ async function relay(ws, data) {
     await publish(code, packet('hit', { from: role, id, damage, kind: safeText(data.kind, 24) }));
     return;
   }
+  if (data.type === 'hit_batch' && role === 'guest' && runId) {
+    if (!rate(ws, 'hit_batch', 24) || !Array.isArray(data.hits) || data.hits.length > 512) return;
+    const hits = data.hits.flatMap(hit => {
+      if (!Number.isInteger(hit?.id)) return [];
+      const { id, damage, t, mul } = hit, kind = safeText(hit.kind, 24);
+      if (Number.isFinite(damage) && damage > 0 && damage <= 1000000) return [{ id, damage, kind }];
+      if (!['stun','slow'].includes(kind) || !Number.isFinite(t) || t <= 0 || t > 30) return [];
+      return [{ id, kind, t, mul: Number.isFinite(mul) ? Math.max(0, Math.min(1, mul)) : 0.5 }];
+    });
+    if (hits.length) await publish(code, packet('hit_batch', { hits, runId }));
+    return;
+  }
   if (data.type === 'drop_item' && role === 'guest') {
     if (!rate(ws, 'drop', 5, 5000)) return;
     const item = data.item;
     if (!item || typeof item !== 'object' || Array.isArray(item)) return;
     const js = JSON.stringify(item);
     if (js.length > 3000) return;
-    await publish(code, packet('drop_item', { from: role, item: JSON.parse(js) }));
+    await publish(code, packet('drop_item', { from: role, item: JSON.parse(js), runId }));
     return;
   }
   if (data.type === 'pickup_request' && role === 'guest') {
-    if (!rate(ws, 'pickup', 8)) return;
+    if (!rate(ws, 'pickup', plains ? 32 : 8)) return;
     const id = safeText(data.id, 50);
-    if (id) await publish(code, packet('pickup_request', { from: role, id }));
+    if (id) await publish(code, packet('pickup_request', { from: role, id, runId }));
     return;
   }
   if (data.type === 'pickup_grant' && role === 'host') {
-    if (!rate(ws, 'pickup_grant', 10)) return;
+    if (!rate(ws, 'pickup_grant', plains ? 36 : 10)) return;
     const reward = data.reward;
     if (reward && ['item','gold','potion','mpotion','hp','mana'].includes(reward.kind) && JSON.stringify(reward).length <= 5000)
-      await publish(code, packet('pickup_grant', { to: 'guest', id: safeText(data.id, 50), reward }));
+      await publish(code, packet('pickup_grant', { to: 'guest', id: safeText(data.id, 50), reward, runId }));
+    return;
+  }
+  if (data.type === 'pickup_batch' && role === 'host' && runId) {
+    if (!rate(ws, 'pickup_batch', 30) || !Array.isArray(data.grants) || data.grants.length > 24) return;
+    const grants = data.grants.filter(grant => typeof grant?.id === 'string' &&
+      ['item','gold','potion','mpotion','hp','mana'].includes(grant.reward?.kind) && JSON.stringify(grant.reward).length <= 5000);
+    if (grants.length) await publish(code, packet('pickup_batch', { grants, runId }));
     return;
   }
   if (data.type === 'scene' && role === 'host') {
@@ -332,6 +358,10 @@ async function relay(ws, data) {
     if (!['cave', 'defense', 'forest', 'tree-tunnel', 'plains', 'tree-ascent', 'rocky-pass', 'village', 'village-cellar'].includes(scene.area) || !Number.isFinite(scene.seed) ||
         !Number.isInteger(scene.floor) || scene.floor < 1 || scene.floor > 200) return;
     const clean = { area: scene.area, seed: scene.seed, floor: scene.floor };
+    if (plains) {
+      clean.runId = validRunId(scene.runId);
+      if (!clean.runId || scene.area !== 'plains') return;
+    }
     if (Number.isInteger(scene.tf) && scene.tf >= 1 && scene.tf <= 5) clean.tf = scene.tf;
     if (Number.isFinite(scene.px) && Number.isFinite(scene.py)) { clean.px = Math.max(-20000, Math.min(20000, scene.px)); clean.py = Math.max(-20000, Math.min(20000, scene.py)); }
     await put('scene:' + code, clean);
@@ -339,13 +369,12 @@ async function relay(ws, data) {
     return;
   }
   if (data.type === 'snapshot' && role === 'host') {
-    if (!rate(ws, 'snapshot', 13)) return;
     const snapshot = data.snapshot;
-    if (!snapshot || !Array.isArray(snapshot.enemies) || snapshot.enemies.length > 150 ||
-        JSON.stringify(snapshot).length > 105000) return;
-    if (!info.lastSnapshot || Date.now() - info.lastSnapshot > 900) {
+    if (!rate(ws, snapshot?.full ? 'key_snapshot' : 'snapshot', snapshot?.full ? 6 : 13)) return;
+    if (!snapshot || !Array.isArray(snapshot.enemies) || snapshot.enemies.length > (plains ? 380 : 150) ||
+        JSON.stringify(snapshot).length > (plains ? 140000 : 105000)) return;
+    if (!snapshot.d) {
       await put('snapshot:' + code, snapshot);
-      info.lastSnapshot = Date.now();
     }
     await publish(code, packet('snapshot', { snapshot }));
     return;
@@ -395,7 +424,7 @@ wss.on('connection', (ws) => {
   let pending = Promise.resolve();
   ws.on('message', (raw) => {
     pending = pending.then(async () => {
-      if (!rate(ws, 'frames', 100)) return;
+      if (!rate(ws, 'frames', 200)) return;
       let data;
       try { data = JSON.parse(raw.toString()); } catch { return fail(ws, 'Invalid message'); }
       if (!data || typeof data !== 'object') return;

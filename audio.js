@@ -44,11 +44,16 @@
   function awake(on) { if (!ctx) return; if (on) { if (ctx.state === 'suspended') ctx.resume(); } else if (ctx.state === 'running') ctx.suspend(); }
   if (root.document && root.document.addEventListener) root.document.addEventListener('visibilitychange', function () { awake(!root.document.hidden); });
   if (root.addEventListener) { root.addEventListener('blur', function () { awake(false); }); root.addEventListener('focus', function () { awake(true); }); }
+  function decode(ab) {
+    return new Promise(function (resolve, reject) {
+      var pending = ctx.decodeAudioData(ab, resolve, reject);
+      if (pending) pending.catch(reject);
+    });
+  }
   function load(n) {
     if (bufs[n] || loading[n] || !ctx) return; loading[n] = true;
-    fetch('assets/sfx/' + n + '.mp3').then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
-      return new Promise(function (res, rej) { ctx.decodeAudioData(ab, res, rej); });
-    }).then(function (b) { bufs[n] = b; }).catch(function () { loading[n] = false; });
+    fetch('assets/sfx/' + n + '.mp3').then(function (r) { return r.arrayBuffer(); })
+      .then(decode).then(function (b) { bufs[n] = b; }).catch(function () { loading[n] = false; });
   }
   A.setMaster = function (v) { vol.master = clamp(v, 0, 1); if (master) master.gain.value = vol.master; save(); };
   A.setMusic = function (v) { vol.music = clamp(v, 0, 1); applyVol(); save(); };
@@ -350,7 +355,7 @@
     if (musBufs[name] !== undefined) return cb(musBufs[name]);
     if (musWait[name]) { musWait[name].push(cb); return; } musWait[name] = [cb];
     fetch('assets/music/' + name + '.mp3').then(function (r) { if (!r.ok) throw new Error('missing'); return r.arrayBuffer(); })
-      .then(function (ab) { return new Promise(function (res, rej) { ctx.decodeAudioData(ab, res, rej); }); })
+      .then(decode)
       .then(function (b) { musBufs[name] = b; }).catch(function () { musBufs[name] = false; })
       .then(function () { var l = musWait[name]; delete musWait[name]; l.forEach(function (f) { f(musBufs[name]); }); });
   }
@@ -438,8 +443,8 @@
       case 'drawbridge': A.fx('drawbridge', { vol: 1 }); A.play('door_slam', { vol: 0.45, delay: 1.6, dur: 0.9 }); break;
       case 'levelup': A.play('levelup', { vol: 1, gap: 0, vary: 0 }); A.play('levelupvoice', { vol: 1, gap: 0, vary: 0, delay: 1.55 }); break;
       case 'newquest': A.play('newquest', { vol: 1, gap: 0, vary: 0 }); break;
-      case 'pickup': A.play('item_pickup_gen', { vol: 0.24, x: d.x, y: d.y }); break;
-      case 'gold': A.fx('coin', { x: d.x, y: d.y, vol: 0.6, gap: 70 }); break;
+      case 'pickup': A.play('item_pickup_gen', { vol: 0.12, x: d.x, y: d.y }); break;
+      case 'gold': A.fx('coin', { x: d.x, y: d.y, vol: 0.3, gap: 70 }); break;
       case 'rare': A.play('special_item', { vol: 0.9 }); break;
       case 'legendary': A.play('legendary', { vol: 1, gap: 0, vary: 0 }); break; // picking up a legendary item
       case 'powerup': A.play('powerup', { vol: 0.9, gap: 0, vary: 0 }); break; // picking up a power-up

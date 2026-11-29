@@ -505,6 +505,16 @@
     H.state.powerups.draw(canvas, cam);
   }
 
+  H.snapshot = function () {
+    return { banner: H.state.banner, powerups: H.state.powerups.snapshot() };
+  };
+
+  H.syncGuest = function (data) {
+    if (!data) return;
+    H.state.banner = data.banner;
+    H.state.powerups.syncGuest(data.powerups);
+  };
+
   function clock(seconds) {
     const s = Math.max(0, Math.ceil(seconds));
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -515,7 +525,8 @@
     state.powerups.drawHud(canvas, width, CC.state.player);
     canvas.save();
     // a thin line under the timer: when the next night comes, or when this one ends
-    const next = info.night ? 'NIGHT ENDS ' + clock(TUNING.night.length - info.t) : 'NIGHT IN ' + clock((info.level + 1) * TUNING.cycle - time);
+    const next = CC.Multiplayer?.waitingForPartner?.() ? 'WAITING FOR PARTNER' :
+      info.night ? 'NIGHT ENDS ' + clock(TUNING.night.length - info.t) : 'NIGHT IN ' + clock((info.level + 1) * TUNING.cycle - time);
     canvas.font = 'bold 10px sans-serif'; canvas.textAlign = 'center';
     const w = Math.max(70, canvas.measureText ? canvas.measureText(next).width + 18 : 96);
     canvas.fillStyle = info.night ? 'rgba(48,18,70,0.9)' : 'rgba(13,8,23,0.8)';

@@ -279,7 +279,7 @@ function wipeHooks(){ // modules drop their own projectiles/timers/attached visu
  for(var id in PAIRS){var f=PAIRS[id].clear;if(typeof f==='function'){try{f();}catch(e){if(root.console)console.error(e);}}}
 }
 function wipe(){effects.length=0;wipeHooks();}
-function clear(){active=null;wipe();}
+function clear(){active=null;wipe();lastArea=CC.state?.area??null;}
 function isActive(){return !!active;}
 function landingRadius(p){
  var ST=CC.SkillTree,f=ST&&ST.rank?ST.rank(p,'focus'):0,
@@ -323,7 +323,7 @@ function addRemote(d,owner){
  var o={kind:d.kind,t:0,life:1,interval:.12,pulse:0,hits:0,visual:true};
  for(var k in d)if(k!=='own'&&k!=='kind')o[k]=d[k];
  if(d.own&&owner)o.owner=owner;
- if(!(o.life>0&&o.life<5))o.life=1;
+ if(!(o.life>0&&o.life<=20))o.life=1;
  effects.push(o);
 }
 function doCone(p,a,range,half,base,type,slow){
@@ -526,10 +526,14 @@ function release(slot){
 }
 function combatTick(dt){
  var p=hero();
- if(!p){cancel();effects.length=0;if(!wiped){wiped=true;wipeHooks();}return;}
- wiped=false;
- tickTeleport(p,dt);
- if(p.cdC){for(var ck in p.cdC)if(p.cdC[ck]>0)p.cdC[ck]=Math.max(0,p.cdC[ck]-dt);}
+ if(!p){
+   cancel();
+   if(!CC.Multiplayer?.active){effects.length=0;if(!wiped){wiped=true;wipeHooks();}return;}
+ }else{
+   wiped=false;
+   tickTeleport(p,dt);
+   if(p.cdC){for(var ck in p.cdC)if(p.cdC[ck]>0)p.cdC[ck]=Math.max(0,p.cdC[ck]-dt);}
+ }
  if(active){
    active.time+=dt;
    if(active.time>=ARM&&!active.charged){active.charged=true;var p=active.hero,d=slotDefinition(p,active.slot);
@@ -538,6 +542,7 @@ function combatTick(dt){
  for(var i=effects.length-1;i>=0;i--){
    var e=effects[i];e.t+=dt;e.pulse-=dt;
    if(e.t>=e.life){effects.splice(i,1);continue;}
+   if(!p&&!e.visual)continue;
    if(e.pulse>0)continue;
    e.pulse=e.interval;
    var j,foe,affected,px=e.owner?e.owner.x:e.x,py=e.owner?e.owner.y:e.y;

@@ -345,7 +345,7 @@
       return best;
     },
 
-    damage: function (e, amount, type) {
+    damage: function (e, amount, type, attacker) {
       if (!e || e.dead || amount <= 0) return 0;
       if(CC.Multiplayer&&CC.Multiplayer.isGuest&&CC.Multiplayer.isGuest()){
         CC.Multiplayer.sendHit(e.id,amount,type);
@@ -353,7 +353,7 @@
       }
       if (e.boss && e.invuln > 0) return 0;
       if (e.collapsed) return 0; // a collapsed skeleton is just a pile of bones until it reassembles
-      if (CC.Hordes?.powerupActive?.('damage', playerOf())) amount *= 2;
+      if (CC.Hordes?.powerupActive?.('damage', attacker || playerOf())) amount *= 2;
       type = type || 'melee';
       if (e.fireproof && type === 'fire') amount *= 0.3;
       if (e.ghost && e.eth && type === 'melee') amount *= 0.35; // faded ghosts barely feel steel
@@ -366,7 +366,8 @@
       e.hp -= amount;
       this._hitGore(e, dealt, type);
       if (type === 'frost') e.slow = 2;
-      if (type === 'fire') e.burn = 3, e.burnDps = Math.max(1, dealt * 0.2);
+      var guestHit = !!(CC.Endless?.active() && attacker && attacker === CC.Multiplayer?.remote);
+      if (type === 'fire') { e.burn = 3; e.burnDps = Math.max(1, dealt * 0.2); e.burnGuest = guestHit; }
       if (CC.fx && CC.fx.text) CC.fx.text(e.x, e.y - e.r - 6, String(dealt), type === 'fire' ? '#ff9a3a' : type === 'frost' ? '#8ad8ff' : type === 'necro' ? '#a8ff9a' : '#ffffff', 11);
       if (e.group) for (var i = 0; i < this.list.length; i++) if (this.list[i].group === e.group) this.list[i].asleep = false;
       if (e.boss && e.phase === 1 && e.hp <= e.maxHp * 0.5 && e.hp > 0) this._phase2(e);
@@ -377,7 +378,7 @@
             !(e.missing && e.missing.head) &&
             (type === 'slash' || type === 'melee' || type === 'physical') &&
             R() < (e.type === 'bear' ? .72 : .60)) this._detach(e,'head');
-        this._kill(e);
+        this._kill(e, guestHit);
       } else this._dismember(e);
       return dealt;
     },
@@ -400,7 +401,7 @@
       if (CC.fx) { if (CC.fx.shake) CC.fx.shake(8); if (CC.fx.text) CC.fx.text(e.x, e.y - 40, 'ENRAGED!', '#ff5a3a', 16); }
     },
 
-    _kill: function (e) {
+    _kill: function (e, guestKill) {
       if (e.dead) return;
       if (!clearingForBomb && e.type === 'skeleton' && !e.rose) { // first death: collapse into bones, rise again at 40% HP
         e.rose = true; e.collapsed = true; e.state = 'collapsed'; e.t = 1.6; e.hp = Math.ceil(e.maxHp * 0.4); e.burn = 0; e.tele = null; e.shield = 0;
@@ -408,7 +409,7 @@
         if (CC.fx && CC.fx.burst) CC.fx.burst(e.x, e.y, BONE, 12, 90);
         return;
       }
-      e.dead = true; e.hp = 0; e.deadT = 0;
+      e.dead = true; e.hp = 0; e.deadT = 0; e.guestKill = !!guestKill;
       if (CC.Defense && CC.Defense.onKill) CC.Defense.onKill(e); // Town Defense: monsters can drop power-ups
       if (!clearingForBomb) {
         this._remains(e); this._goreBurst(e, false);
@@ -421,7 +422,7 @@
         CC.Multiplayer.broadcastKill(xp);
       var p = playerOf();
       if (xp && p && CC.Classes && CC.Classes.gainXp) CC.Classes.gainXp(xp);
-      if (p && CC.Classes && CC.Classes.onKill) CC.Classes.onKill(e, clearingForBomb);
+      if (p && !guestKill && CC.Classes && CC.Classes.onKill) CC.Classes.onKill(e, clearingForBomb);
       if (e.boss) this._bossDeath(e);
       else if (CC.Loot && CC.Loot.roll) CC.Loot.roll(e, e.floor, 0);
       if (!clearingForBomb && e.type === 'slime' && e.size > 0) {
@@ -738,12 +739,19 @@
       this.projectiles.push({ x: e.x, y: e.y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, r: kind === 'arrow' ? 4 : 5, dmg: dmg, life: life || 2.5, color: color, kind: kind || 'orb', hostile: true });
     },
 
+    advanceRemains: function (dt) {
+      for (var i = this.remains.length - 1; i >= 0; i--) {
+        var remain = this.remains[i];
+        if (remain.life && (remain.t += dt) > remain.life) this.remains.splice(i, 1);
+      }
+    },
+
     // ---------- update ----------
     update: function (dt) {
       this._time += dt;
       var p = playerOf(), D = CC.Dungeon, i;
       this._updateZones(dt); this._updateGore(dt); this._updatePiles(dt);
-      for (i = this.remains.length - 1; i >= 0; i--) { var rm = this.remains[i]; if (rm.life && (rm.t += dt) > rm.life) this.remains.splice(i, 1); }
+      this.advanceRemains(dt);
       var bs = this.boss;
       if (bs && !bs.dead) { // health bar data for any UI (CC.Enemies.bossBar), refreshed every frame
         bs.bar.pct = clamp(bs.hp / bs.maxHp, 0, 1); bs.bar.phase = bs.phase; bs.bar.intro = Math.max(0, (bs.bar.intro || 0) - dt);
@@ -770,8 +778,10 @@
         this._bleed(e, dt);
         this._bleedNubs(e, dt);
         if (e.invuln > 0) e.invuln -= dt;
-        if (e.burn > 0) { e.burn -= dt; e.hp -= (e.burnDps || 1) * dt; if (e.hp <= 0) { this._kill(e); continue; } this._dismember(e); }
+        if (e.burn > 0) { e.burn -= dt; e.hp -= (e.burnDps || 1) * dt; if (e.hp <= 0) { this._kill(e, e.burnGuest); continue; } this._dismember(e); }
         var slowF = e.slow > 0 ? 0.5 : 1; if (e.slow > 0) e.slow -= dt;
+        if (e.slowT > 0) { e.slowT -= dt; slowF = Math.min(slowF, e.slowMul ?? 1); }
+        if (e.stunT > 0) { e.stunT -= dt; if (!e.boss && !e.collapsed) continue; }
         var guest=CC.Multiplayer&&CC.Multiplayer.remotePlayerForAI&&CC.Multiplayer.remotePlayerForAI();
         var defending=CC.Defense&&CC.Defense.active&&CC.Defense.active();
         if (!defending&&(!p || p.hp<=0)&&(!guest||guest.hp<=0))continue;

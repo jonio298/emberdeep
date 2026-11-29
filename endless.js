@@ -174,10 +174,10 @@
   };
 
   function canPresent(flags) {
-    return E.active() && !E.state.retiring &&
-      !flags.paused && !flags.inventory && !flags.perk && !flags.chest &&
-      !flags.transition && !flags.disconnect && !CC.state.player?.perkOpen &&
-      !CC.UI?.isOpen?.() && (E.state.role === 'solo' || !network?.blocked?.());
+    if (!E.active() || flags.transition || flags.disconnect) return false;
+    if (E.state.role !== 'solo') return !network?.blocked?.();
+    return !E.state.retiring && !flags.paused && !flags.inventory && !flags.perk &&
+      !flags.chest && !CC.state.player?.perkOpen && !CC.UI?.isOpen?.();
   }
 
   E.canUpdate = function (flags = {}) {
@@ -335,13 +335,13 @@
     return E.start(options);
   };
 
-  E.exit = function () {
-    if (!session || E.state.reward?.pending) return false;
+  E.exit = function (roomClosed = false) {
+    if (!session || (!roomClosed && E.state.reward?.pending)) return false;
     const previous = session.previous;
     const role = session.options.role;
     try {
       if (E.active()) cleanup();
-      if (role !== 'solo') network?.exit?.();
+      if (role !== 'solo' && !roomClosed) network?.exit?.();
     } finally {
       session = null;
       E.state = null;
@@ -454,7 +454,7 @@
         if (!CC.beginSolo?.(classId, { area: 'defense', floor: 1 }, saved)) s.error = 'Could not start Town Defense.';
       } else if (!directors.has(s.mode)) s.error = 'This mode is unavailable.';
       else if (s.players === 'coop') {
-        if (!network?.openLobby?.(options)) s.error = 'Endless co-op over the internet is not built yet.';
+        if (!network?.openLobby?.(options)) s.error = 'Co-op is unavailable for this mode.';
       } else if (!E.start(options)) s.error = 'Could not start this hero.';
     });
     y += line;
@@ -476,5 +476,7 @@
     if (reward?.draw?.(ctx, W, H, button)) return;
     button(mid - 118, y + 156, 112, 40, 'Retry', '#725432', E.retry);
     button(mid + 6, y + 156, 112, 40, 'Exit', '#4a3a6a', E.exit);
+    const retryStatus = session.options.role === 'solo' ? '' : network?.retryStatus?.();
+    if (retryStatus) text(ctx, retryStatus, mid, y + 214, 13);
   };
 })(window);

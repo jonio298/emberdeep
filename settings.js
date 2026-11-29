@@ -31,11 +31,7 @@
     if (p.perkOpen && C && C.choosePerk) C.choosePerk(0, p);
     if (!ST || !ST.points || !p) return;
     var SKL = CC.Skills;
-    while (SKL && SKL.points && SKL.points(p) > 0 && guard++ < 120) { // skill points: level the equipped spells in turn, learning a new one when nothing else will take a point
-      var ids = (p.slots || []).filter(Boolean).concat((SKL.list(p.classId) || []).map(function (a) { return a.id; })), done = false;
-      for (i = 0; i < ids.length; i++) { if (SKL.canBuy(p, ids[i]).ok && SKL.buy(p, ids[i])) { done = true; break; } }
-      if (!done) break;
-    }
+    if (SKL && SKL.autoSpend) SKL.autoSpend(p); // skill points: learn every spell that can be learned first, then put each point where it helps most (abilities.js)
     guard = 0;
     while (ST.points(p) > 0 && guard++ < 40) { // training points: the first affordable talent, then repeatable training
       var list = ST.nodes(p.classId) || [], bought = false;

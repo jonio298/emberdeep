@@ -103,6 +103,7 @@
     }
 
     function updateGuardian(guardian, hero, dt) {
+      const damage = hero.stats?.dmg ?? hero.dmg ?? 1;
       const drift = run.seconds * 1.65;
       const offset = { x: hero.x + Math.cos(drift) * 22, y: hero.y + Math.sin(drift) * 15 };
       const follow = Math.min(1, dt * 10);
@@ -122,12 +123,37 @@
         const center = { x: target.x, y: target.y };
         guardian.nextSpell = run.seconds + 3.2;
         guardian.nextBolt = run.seconds + 0.45;
-        for (const { enemy } of targets(center, 42)) hit(enemy, hero.stats.dmg * 0.7, 'frost');
+        for (const { enemy } of targets(center, 42)) hit(enemy, damage * 0.7, 'frost');
         visuals.push({ ...center, radius: 40, color: '#9ee9ff', duration: 0.35, expires: run.seconds + 0.35 });
       } else {
         guardian.nextBolt = run.seconds + 0.65;
-        fire(guardian, target, hero.stats.dmg * 0.65, 'arcane', POWERS.guardian.color, 14);
+        fire(guardian, target, damage * 0.65, 'arcane', POWERS.guardian.color, 14);
       }
+    }
+
+    function snapshot() {
+      return { pickups, visuals, host: effects.get(CC.state.player), guest: effects.get(CC.Multiplayer?.remote) };
+    }
+
+    function syncGuest(data) {
+      if (!data) return;
+      pickups.splice(0, pickups.length, ...data.pickups);
+      visuals.splice(0, visuals.length, ...data.visuals);
+      const hero = CC.state.player;
+      const previous = effects.get(hero);
+      effects.clear();
+      if (data.host && CC.Multiplayer.remote) effects.set(CC.Multiplayer.remote, data.host);
+      if (data.guest) {
+        effects.set(hero, data.guest);
+        for (const [kind, timer] of Object.entries(data.guest)) {
+          if ((previous?.[kind]?.expires ?? 0) >= timer.expires) continue;
+          CC.fx?.text?.(hero.x, hero.y - 28, POWERS[kind].name, POWERS[kind].color, 12);
+          CC.Audio?.event?.('powerup');
+          if (kind === 'shield') { hero._poison = null; hero.wound = null; }
+        }
+      }
+      hero.pw = hero.pw || { rapid: 0, explode: 0, shield: 0, shieldBase: 0 };
+      hero.pw.rapid = Math.max(0, (data.guest?.rapid?.expires ?? 0) - run.seconds);
     }
 
     function update(dt, heroes) {
@@ -196,7 +222,8 @@
         canvas.fillStyle = color;
         canvas.fillText(icon, x, y + 0.5);
       }
-      for (const [hero, powers] of effects) {
+      for (const [owner, powers] of effects) {
+        const hero = owner === CC.Multiplayer?.remote ? CC.Multiplayer.view || owner : owner;
         if (powers.guardian) drawGuardian(canvas, powers.guardian, cam);
         if (powers.rapid) { // the same golden ground ring as in Town Defense
           canvas.globalAlpha = 0.5; canvas.strokeStyle = '#ffd84a'; canvas.lineWidth = 1.6; canvas.beginPath();
@@ -246,7 +273,7 @@
       }
       canvas.restore();
     }
-    return { active, onKill, update, draw, drawHud };
+    return { active, onKill, update, draw, drawHud, snapshot, syncGuest };
   }
 
   CC.PlainsPowerups = { create };

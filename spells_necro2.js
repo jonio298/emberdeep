@@ -94,15 +94,18 @@
 
   /* ---------- death hook: corpses for the cannon, and actors that care when a foe dies ---------- */
   const E = CC.Enemies;
+  function recordCorpse(enemy) {
+    if (!enemy?.dead || enemy._d2 || !sync()) return;
+    enemy._d2 = true;
+    if (!enemy.boss && (enemy.r || 8) < 26 && corpses.length < 24)
+      corpses.push({ x: enemy.x, y: enemy.y, r: enemy.r || 8, t: 14 });
+    for (const actor of actors.slice()) if (actor.onDeath) { try { actor.onDeath(enemy); } catch (_) { /* never break a kill */ } }
+  }
   if (E && typeof E._kill === 'function' && !E._deathHook2) {
     const kill = E._kill;
     E._kill = function (enemy) {
       const result = kill.apply(this, arguments);
-      if (enemy && enemy.dead && !enemy._d2 && sync()) {
-        enemy._d2 = true;
-        if (!enemy.boss && (enemy.r || 8) < 26 && corpses.length < 24) corpses.push({ x: enemy.x, y: enemy.y, r: enemy.r || 8, t: 14 });
-        for (const a of actors.slice()) if (a.onDeath) { try { a.onDeath(enemy); } catch (_) { /* never break a kill */ } }
-      }
+      recordCorpse(enemy);
       return result;
     };
     E._deathHook2 = true;
@@ -1099,7 +1102,7 @@
     shell._necro2 = true;
   }
 
-  CC.NecroSpells2 = { tuning, register, tap, charge, update, draw, drawGround, clear, ids: DEFS.map(d => d[0]),
+  CC.NecroSpells2 = { tuning, register, tap, charge, update, draw, drawGround, clear, recordCorpse, ids: DEFS.map(d => d[0]),
     get actors() { return actors.slice(); }, get corpses() { return corpses.slice(); }, get links() { return links.slice(); }, get marks() { return [...marks]; } };
   register();
 })(typeof window !== 'undefined' ? window : globalThis);

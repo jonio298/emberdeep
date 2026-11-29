@@ -301,6 +301,16 @@
 
   /* ---------- drawing ---------- */
   function draw(ctx, cam) {
+    const remote = CC.Multiplayer?.spellView?.('ThiefSpells');
+    const knives = remote ? [...localVisuals.knives, ...remote.data.knives.map(k => ({
+      ...k, x: k.x + k.dx * k.speed * remote.age, y: k.y + k.dy * k.speed * remote.age,
+      spin: k.spin + remote.age * 30
+    }))] : localVisuals.knives;
+    const flasks = visualList('flasks', remote);
+    const pools = visualList('pools', remote);
+    const wires = visualList('wires', remote);
+    const bombs = visualList('bombs', remote);
+    const fx = visualList('fx', remote);
     if (!knives.length && !flasks.length && !pools.length && !wires.length && !bombs.length && !fx.length) return;
     const t = CC.Enemies?._time || 0;
     ctx.save();
@@ -361,6 +371,20 @@
     ctx.restore();
   }
 
+  const localVisuals = { knives, flasks, pools, wires, bombs, fx };
+  function visualList(name, remote) {
+    if (!remote) return localVisuals[name];
+    return [...localVisuals[name], ...remote.data[name].map(item => ({
+      ...item, t: Math.min(item.life ?? 10, item.t + remote.age)
+    }))];
+  }
+  function visualState() {
+    return Object.fromEntries(Object.entries(localVisuals).map(([name, list]) => [name, list.map(item => {
+      const { damage, hits, hitSet, enemy, ...visual } = item;
+      return visual;
+    })]));
+  }
+
   /* ---------- registration ---------- */
   function register(registry = CC.SpellPairs) {
     if (!registry?.register) return;
@@ -403,7 +427,7 @@
     shell.draw = function (ctx, camera) { paint.call(this, ctx, camera); draw(ctx, camera); };
   }
 
-  CC.ThiefSpells = { register, update, draw, clear, onAttack, get bombs() { return bombs.slice(); },
+  CC.ThiefSpells = { register, update, draw, clear, onAttack, visualState, get bombs() { return bombs.slice(); },
     get knives() { return knives.slice(); }, get wires() { return wires.slice(); }, get pools() { return pools.slice(); }, get flasks() { return flasks.slice(); } };
   register();
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1170,6 +1170,10 @@
     var campOpen = !!(CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen());
     var coopLive = !!(s.coop && CC.Multiplayer && CC.Multiplayer.active), menuOpen = uiWas || (p && p.perkOpen) || campOpen;
     if (endless) {
+      if (coopLive) {
+        call('Multiplayer', 'tick', dt);
+        menuOpen = menuOpen || paused || CC.Endless.state.retiring;
+      }
       var endlessFlags = { paused: paused, transition: !!tunnel || !!call('CriticalScene', 'isActive') };
       if (!CC.Endless.canUpdate(endlessFlags)) {
         CC.Endless.updateBlocked(dt, endlessFlags);
@@ -1241,14 +1245,14 @@
           if (!CC.Endless.active()) return;
         }
         var endlessGuest = endless && CC.Endless.isGuest();
-        if (!endless || !playerDead()) call('Classes', 'update', dt);
+        if (!endless || coopLive || !playerDead()) call('Classes', 'update', dt);
         if(!endlessGuest && !(CC.Multiplayer&&CC.Multiplayer.isGuest()))call('Enemies', 'update', dt);
-        if (!endless || !playerDead()) call('SpellCharge','update',dt);
+        if (!endless || coopLive || !playerDead()) call('SpellCharge','update',dt);
         call('Vfx','update',dt);
         if (!endless || !playerDead()) call('Charge', 'update', dt, !!(keys.Space || held.attack > 0) && !(s.area === 'defense' && CC.Defense && CC.Defense.operatingNow && CC.Defense.operatingNow())); // hold attack to charge; a tap is the normal attack
         if(!endlessGuest && !(CC.Multiplayer&&CC.Multiplayer.isGuest()))call('Loot', 'update', dt);
         if(!endlessGuest && !(CC.Multiplayer&&CC.Multiplayer.isGuest()))call('Breakables','update',dt);
-        call('Multiplayer','tick',dt);
+        if (!endless) call('Multiplayer','tick',dt);
         if (s.area === 'defense') call('Defense','update',dt);
         var isGuestNow = !!(CC.Multiplayer && CC.Multiplayer.isGuest && CC.Multiplayer.isGuest());
         if (s.area === 'tree-tunnel' && !isGuestNow) call('TreeTunnel', 'update', dt);
@@ -2012,6 +2016,7 @@
     call('Vfx', 'clear', true);
     ['Classes', 'Wounds', 'LevelBurst', 'HeroBlood', 'DrainChain', 'SmokeBomb', 'SpellCharge'].forEach(function (name) { call(name, 'clear'); });
   };
+  CC.Multiplayer?.attachEndless();
   CC.setPaused = function (v) { paused = !!v; resetInputHeld(); }; // used by the beta notepad (betanotes.js) to hold the game while it is open
   function frame(now) {
     var dt = Math.min(0.1, (now - last) / 1000 || 0), realDt = dt;

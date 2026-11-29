@@ -129,6 +129,38 @@
     var L = S.level(p, ab); txt(p.x, p.y - 22, a.name + ' ' + (L === 1 ? 'learned' : 'level ' + L), '#9be36b', 11);
     S.ensure(p); return true;
   };
+  /* Auto level: spend every free skill point the best way the numbers allow.
+   *   1. LEARN FIRST: every spell you can learn right now (level reached, the spells before it learned) gets its first point, earliest unlock first,
+   *      so the tree keeps opening up.
+   *   2. THEN the best next level, point by point: each candidate is scored for what one more level really buys and the best one gets it, so the points
+   *      swing back and forth between spells (diminishing returns) instead of piling into one:
+   *        - a level adds damage, and reach / haste until those cap (reach at level 21, haste at 26), but less and less the higher the spell already is;
+   *        - the Effect rune ranks up every 10 levels (to 50), so a spell closing in on its next multiple of ten is worth more, and finishing it most of all;
+   *        - synergy: every learned spell this one is the partner of gets +5% per level (more if that spell is on your buttons);
+   *        - a spell on a button is worth far more than one you never cast; a spell at level 50+ is worth about half.
+   * Returns how many points were spent. */
+  S.autoScore = function (p, id) {
+    var L = S.level(p, id), score = 1 / (1 + L / 7), i, a, q;
+    score += (L < 21 ? 0.12 : 0) + (L < 26 ? 0.08 : 0); // reach and haste are still growing
+    if (L < 50) { var into = L % 10; score += 0.07 * (into + 1) + (into === 9 ? 0.9 : 0); } // heading for the next Effect rank
+    var slots = p.slots || [], list2 = list(p.classId);
+    for (i = 0; i < list2.length; i++) { q = list2[i]; if (q.syn === id && S.level(p, q.id) >= 1) score += slots.indexOf(q.id) >= 0 ? 0.3 : 0.1; } // spells that grow with this one
+    a = AB[id]; if (slots.indexOf(id) >= 0) score *= 1.5; else score *= 0.8;
+    if (L >= 50) score *= 0.5;
+    return score;
+  };
+  S.autoSpend = function (p) {
+    if (!p) return 0; S.ensure(p);
+    var spent = 0, guard = 0, i, ids, best, bs, sc;
+    while (S.points(p) > 0 && guard++ < 400) {
+      ids = list(p.classId).filter(function (a) { return S.level(p, a.id) < 1 && S.canBuy(p, a.id).ok; }); // learn what can be learned, the earliest unlock first
+      if (ids.length) { ids.sort(function (x, y) { return x.lvl - y.lvl; }); if (!S.buy(p, ids[0].id)) break; spent++; continue; }
+      best = null; bs = -1;
+      list(p.classId).forEach(function (a) { if (S.level(p, a.id) >= 1 && S.canBuy(p, a.id).ok) { sc = S.autoScore(p, a.id); if (sc > bs) { bs = sc; best = a.id; } } });
+      if (!best || !S.buy(p, best)) break; spent++;
+    }
+    return spent;
+  };
   // Training: class-independent repeatable passives; the number of ranks you may own grows with level, so damage cannot be piled up early
   var TRAIN = [
     { id: 'might', name: 'Might', desc: '+3% damage per rank', start: 6, step: 4, max: 24, apply: function (m) { m.dmgPct += 0.03; } },

@@ -57,12 +57,15 @@
 
   /* ---------- corpse tokens: a dead foe leaves a short-lived marker, so a corpse can never be hit twice or kept alive by a stale reference ---------- */
   const E = CC.Enemies;
+  function recordCorpse(enemy) {
+    if (enemy && enemy.dead && !enemy.boss && (enemy.r || 8) < 26 && corpses.length < 24 && sync())
+      corpses.push({ x: enemy.x, y: enemy.y, r: enemy.r || 8, t: 14 });
+  }
   if (E && typeof E._kill === 'function' && !E._corpseHooked) {
     const kill = E._kill;
     E._kill = function (enemy) {
       const result = kill.apply(this, arguments);
-      if (enemy && enemy.dead && !enemy.boss && (enemy.r || 8) < 26 && corpses.length < 24 && sync())
-        corpses.push({ x: enemy.x, y: enemy.y, r: enemy.r || 8, t: 14 });
+      recordCorpse(enemy);
       return result;
     };
     E._corpseHooked = true;
@@ -212,6 +215,11 @@
 
   /* ---------- drawing (world space, above the ground fx) ---------- */
   function draw(ctx, cam) {
+    const remote = CC.Multiplayer?.spellView?.('NecromancerSpells');
+    const siphons = localVisuals.siphons.concat(remote?.data.siphons || []);
+    const hexes = localVisuals.hexes.concat(remote?.data.hexes || []);
+    const blasts = localVisuals.blasts.concat(remote?.data.blasts || []);
+    const fx = localVisuals.fx.concat(remote?.data.fx || []);
     if (!siphons.length && !fx.length && !hexes.length && !blasts.length) return;
     const t = (CC.Enemies?._time || 0);
     ctx.save();
@@ -255,6 +263,17 @@
     ctx.restore();
   }
 
+  const localVisuals = { siphons, hexes, blasts, fx };
+  const point = ({x,y,r}) => ({x,y,r});
+  function visualState() {
+    return {
+      siphons: siphons.map(s => ({ player: point(s.player), primary: point(s.primary), branches: s.branches.map(point) })),
+      hexes: hexes.map(h => ({ enemy: point(h.enemy), t: h.t })),
+      blasts: blasts.map(({x,y,fromX,fromY,wait}) => ({x,y,fromX,fromY,wait})),
+      fx
+    };
+  }
+
   /* ---------- registration ---------- */
   function register(registry = CC.SpellPairs) {
     if (!registry?.register) return;
@@ -290,7 +309,7 @@
     shell.draw = function (ctx, camera) { paint.call(this, ctx, camera); draw(ctx, camera); };
   }
 
-  CC.NecromancerSpells = { register, update, draw, clear,
+  CC.NecromancerSpells = { register, update, draw, clear, visualState, recordCorpse,
     get corpses() { return corpses.slice(); },
     get siphons() { return siphons.slice(); }, get hexes() { return hexes.slice(); } };
   register();

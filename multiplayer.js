@@ -1,4 +1,4 @@
-/* Emberdeep co-op: two-player cave adventure, hosted simulation + guest controller.
+/* Emberdeep co-op: hosted simulation and guest controls for two players.
  * Solo save is never loaded or overwritten by a multiplayer room.
  */
 (function(root){
@@ -10,6 +10,24 @@ var ws=null,session=null,reconnectDelay=800,pending=null,opened=false,playing=fa
 var NET={bytesOut:0,bytesIn:0,rateOut:0,rateIn:0,rateAt:0,lastOut:0,lastIn:0,snapAt:0,needInit:true,keyClock:0,known:new Map(),dropSig:'',dropAt:0,
  pingClock:0,buf:90000,resyncAt:0,bid:'',peerBid:'',warned:false,show:false,needFull:true,rqAt:0,snapKind:'',snapBytes:0,drops:0};
 MP.net=NET;
+var endlessChoice=null,runResult=null,partnerSeen=false,queuedHits=[],sharedXp=0,guestXpSeen=null;
+var revive=null,reviveGrace=0;
+var localRetry=false,remoteRetry=false;
+var spellViews={},sentSpellView=false;
+var dropPositions=new Map();
+var queuedGrants=[];
+function survival(){return MP.room&&MP.room.mode==='plains';}
+function run(){return CC.Endless&&CC.Endless.state;}
+function runId(){return run()?.id||run()?.result?.id;}
+function clearRunSync(){
+ MP.remote=null;MP.view=null;samples=[];remoteMinions=[];MP._sentMinions=false;
+ NET.needInit=NET.needFull=true;NET.known.clear();NET.dropSig='';NET.rqAt=0;
+ dropPositions.clear();
+ pendingPickups={};queuedHits=[];queuedGrants=[];runResult=null;lastScene='';
+ sharedXp=0;guestXpSeen=null;revive=null;reviveGrace=0;
+ spellViews={};sentSpellView=false;
+ localRetry=false;remoteRetry=false;
+}
 try{NET.show=/[?&]net=1/.test(location.search);}catch(_){}
 function wsend(s){NET.bytesOut+=s.length;ws.send(s);}
 // a congested link must not queue stale positions and world updates behind each other (that is what turns a slow link into a laggy one): skip them, send the newest later
@@ -25,17 +43,20 @@ var colors={wizard:'#75caff',necromancer:'#b98eff',thief:'#e6809f',swordsman:'#f
 var el=function(id){return document.getElementById(id);};
 // The game page and the room server are normally the same host. To point a page hosted
 // elsewhere (e.g. static Vercel) at a separate server, open it once with ?server=your-host.onrender.com
-var URL=function(){
+function serverAddress(){
  var custom='';
  try{
   var q=(location.search.match(/[?&]server=([^&]+)/)||[])[1];
   if(q)localStorage.setItem('emberdeep-server',decodeURIComponent(q));
   custom=localStorage.getItem('emberdeep-server')||'';
  }catch(_){}
- custom=custom.replace(/^(https?|wss?):\/\//,'').replace(/\/.*$/,'');
+ return custom.replace(/^(https?|wss?):\/\//,'').replace(/\/.*$/,'');
+}
+function serverURL(){
+ var custom=serverAddress();
  if(custom){var secure=location.protocol==='https:'||!/^(localhost|127\.|192\.168\.|10\.)/.test(custom);return (secure?'wss:':'ws:')+'//'+custom+'/api/ws';}
  return (location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/ws';
-};
+}
 var ready=function(){return ws&&ws.readyState===1;};
 function send(o){if(ready()){wsend(JSON.stringify(o));return true;}return false;}
 function message(t){if(el('mp-status'))el('mp-status').textContent=t;}
@@ -60,7 +81,7 @@ function connect(){
  try{
   if(linkKind==='p2p-host')ws=new CC.P2P.HostTransport();
   else if(linkKind==='p2p-join')ws=new CC.P2P.GuestTransport(joinCode);
-  else ws=new WebSocket(URL());
+  else ws=new WebSocket(serverURL());
  }catch(e){setError('Unable to connect: '+e.message);return;}
  var mine=ws,kind=linkKind;
  message(kind==='ws'?'Connecting to server...':kind==='p2p-host'?'Opening your room...':'Finding the host...');
@@ -77,6 +98,7 @@ function connect(){
  mine.onclose=function(){
   if(ws!==mine)return;
   ws=null;MP.connected=false;
+  if(survival()){NET.needFull=true;MP.remote=null;MP.view=null;samples=[];spellViews={};}
   if(kind==='p2p-host')return; // the host's room lives in this page; there is nothing to reconnect to
   if(kind==='p2p-join'){
    if(!session||!MP.active)return; // a failed first attempt just reports its error
@@ -131,6 +153,11 @@ function pickCharacter(done){
 }
 function netChoice(){return el('mp-net')&&el('mp-net').value==='server'?'server':'direct';}
 function startRoom(isPrivate,chosen){
+ if(!chosen&&endlessChoice&&el('mp-mode').value==='plains'){
+  MP.character=endlessChoice.slot?CC.SaveGame.getCharacter(endlessChoice.slot):
+   {hero:endlessChoice.classId,name:CC.Classes.DEFS[endlessChoice.classId].name};
+  if(MP.character)return startRoom(isPrivate,true);
+ }
  if(!chosen)return pickCharacter(function(){startRoom(isPrivate,true);});
  var i=identity();
  if(netChoice()==='direct'){
@@ -161,10 +188,10 @@ function rooms(items){
  items.forEach(function(room){
   var row=document.createElement('div');row.className='mp-room';
   var left=document.createElement('div'),h=document.createElement('strong'),s=document.createElement('small');
-  h.textContent=(room.mode==='defense'?'🛡 ':'')+room.title;s.textContent=(room.mode==='defense'?'Town Defense · ':'Explore · ')+room.host.name+' · '+room.host.hero+' · 1 / 2 players';
+  h.textContent=(room.mode==='defense'?'🛡 ':'')+room.title;s.textContent=(room.mode==='plains'?'Plains Survival · ':room.mode==='defense'?'Town Defense · ':'Explore · ')+room.host.name+' · '+room.host.hero+' · 1 / 2 players';
   left.appendChild(h);left.appendChild(s);row.appendChild(left);
   var button=document.createElement('button');button.textContent='JOIN';
-  button.onclick=function(){useLink('ws');joinRoom(room.code);};row.appendChild(button);box.appendChild(row);
+  button.onclick=function(){el('mp-net').value='server';useLink('ws');joinRoom(room.code);};row.appendChild(button);box.appendChild(row);
  });
 }
 function hud(){
@@ -179,30 +206,44 @@ function start(scene){
  if(playing)return;
  var player=MP.role==='host'?MP.room.host:MP.room.guest;
  if(!player||!CC.beginCoop)return setError('Game not ready');
- // Joining never loads the owner's local save; the game creates a fresh hero.
+ if(survival()){
+  if(MP.role==='guest'&&!scene?.runId)return;
+  clearRunSync();
+  if(!CC.Endless.start({mode:'plains',role:MP.role,slot:MP.character?.slot,
+   classId:player.hero,runId:scene?.runId,seed:scene?.seed}))return setError('Could not start Plains Survival');
+ }
  playing=true;
  if(!scene&&MP.room)scene=MP.room.mode==='defense'?{area:'defense',floor:1}:{area:'forest',floor:1}; // Explore starts in the Giant Forest
- CC.beginCoop(player.hero,scene,MP.character);
+ if(!survival())CC.beginCoop(player.hero,scene,MP.character);
  el('mp-lobby').classList.add('mp-hidden');
  el('mp-hud').classList.remove('mp-hidden');
  opened=false;hud();
  if(MP.role==='host')broadcastScene();
 }
 function awayNow(){var s=CC.state;return !!s&&(s.mode==='town'||!!(CC.Camp&&CC.Camp.isInside&&CC.Camp.isInside()));}
-function sceneKey(sc){return sc.area+':'+sc.floor+':'+(sc.tf||1)+':'+sc.seed;}
+function sceneKey(sc){return sc.area+':'+sc.floor+':'+(sc.tf||1)+':'+sc.seed+(sc.runId?':'+sc.runId:'');}
 function broadcastScene(){
  if(!MP.active||MP.role!=='host'||!CC.state||SCENES.indexOf(CC.state.area)<0)return;
  var s=CC.state,d=CC.Dungeon;
  if(!d||!Number.isFinite(d.seed))return;
  if(s.player&&!awayNow())hostPos={x:s.player.x,y:s.player.y};
  var scene={area:s.area,floor:s.floor,seed:d.seed,tf:s.treeFloor||1};
+ if(survival())scene.runId=runId();
  if(hostPos){scene.px=Math.round(hostPos.x);scene.py=Math.round(hostPos.y);}
  lastScene=sceneKey(scene);MP.scene=scene;
  send({type:'scene',scene:scene});
- var data=snapshot('init');if(data){send({type:'snapshot',snapshot:data});NET.needInit=false;NET.keyClock=0;}
+ var data=snapshot('init');if(data&&send({type:'snapshot',snapshot:data})){NET.needInit=false;NET.keyClock=0;}
 }
 function incomingScene(scene){
  if(!scene||SCENES.indexOf(scene.area)<0||MP.role!=='guest')return;
+ if(survival()){
+  if(scene.area!=='plains'||!scene.runId)return;
+  if(scene.runId!==runId()){
+   if(playing&&CC.Endless.active())CC.Endless.finishGuest(CC.Endless.progress(),'disconnect');
+   playing=false;start(scene);
+  }
+  MP.scene=scene;lastScene=sceneKey(scene);return;
+ }
  var key=sceneKey(scene);
  MP.scene=scene;
  if(!playing){start(scene);lastScene=key;return;}
@@ -230,14 +271,16 @@ var enemyFields=['id','type','name','x','y','r','hp','maxHp','dmg','spd','state'
  'dangerous','tele','ang','atk','invuln','flash','burn','color','floor',
  'ghost','eth','look','size','horrorParts','bloodTime','collapsed','weaselMove',
  'weaselPhase','weaselGlow','weaselElapsed','weaselFx','weaselTarget','weaselAngle',
- 'heartPhase','introDone','rage','poison','fireproof','mkGrip','mkFx','orbs','trail','enraged','mkSt','lostN'];
+ 'heartPhase','introDone','rage','poison','fireproof','mkGrip','mkFx','orbs','trail','enraged','mkSt','lostN',
+ 'hidden','missing','armored','nightStalker','ns','number','deadT','telRad','airborne','flyH','slowT','slowMul','confuseT','blindT','guestKill'];
 function fields(v,names){
  var o={};if(!v)return o;
  names.forEach(function(n){if(v[n]!==undefined&&typeof v[n]!=='function')o[n]=r1(v[n]);});return o;
 }
 function r1(v){return typeof v==='number'&&isFinite(v)?Math.round(v*10)/10:v;}
 // Fields that change while a monster lives. A snapshot sends only the ones that changed since the last one (delta); the rest of an enemy is sent once, when the partner first meets it.
-var FAST=['x','y','hp','state','t','face','tele','dangerous','invuln','stunT','slow','burn','shield','ang','atk','phase','collapsed','asleep','boss','weaselMove','weaselPhase','weaselGlow','weaselElapsed','weaselFx','weaselTarget','weaselAngle','heartPhase','introDone','rage','enraged','mkSt','mkGrip','mkFx','orbs','trail','lostN','bar','look','horrorParts','eth','def','poison','contact','flash'];
+var FAST=['x','y','hp','state','t','face','tele','dangerous','invuln','stunT','slow','burn','shield','ang','atk','phase','collapsed','asleep','boss','weaselMove','weaselPhase','weaselGlow','weaselElapsed','weaselFx','weaselTarget','weaselAngle','heartPhase','introDone','rage','enraged','mkSt','mkGrip','mkFx','orbs','trail','lostN','bar','look','horrorParts','eth','def','poison','contact','flash',
+ 'hidden','missing','dead','deadT','ns','maxHp','airborne','flyH','slowT','slowMul','confuseT','blindT','guestKill'];
 function sig(v){return v!==null&&typeof v==='object'?JSON.stringify(v):v;}
 function baseline(e){var o={};for(var i=0;i<FAST.length;i++){var v=e[FAST[i]];if(v!==undefined&&typeof v!=='function')o[FAST[i]]=sig(r1(v));}return o;}
 function delta(e,b){
@@ -252,12 +295,13 @@ function delta(e,b){
 }
 function heroList(){var h=[],p=CC.state&&CC.state.player;if(p&&!awayNow())h.push(p);if(MP.remote)h.push(MP.remote);return h;}
 function nearHero(e,h,r){for(var i=0;i<h.length;i++)if(Math.abs(e.x-h[i].x)<r&&Math.abs(e.y-h[i].y)<r)return true;return false;}
-function curSceneKey(){var s=CC.state;return sceneKey({area:s.area,floor:s.floor,tf:s.treeFloor||1,seed:CC.Dungeon&&CC.Dungeon.seed});}
+function curSceneKey(){var s=CC.state;return sceneKey({area:s.area,floor:s.floor,tf:s.treeFloor||1,seed:CC.Dungeon&&CC.Dungeon.seed,runId:survival()?runId():null});}
 // A fingerprint of the world generators and monster tables: if the two phones disagree, they are running different versions of the game.
 function buildId(){
  if(NET.bid)return NET.bid;
  var s='',E=CC.Enemies;
  ['Forest','Plains','Dungeon','RockPass','AbandonedVillage','TreeTunnel','Defense','TreeAscent'].forEach(function(k){var o=CC[k];if(o&&typeof o.generate==='function')s+=o.generate.toString();});
+ if(CC.Plains?.generateSurvival)s+=CC.Plains.generateSurvival.toString()+snapshot.toString();
  if(E){if(E.spawnForFloor)s+=E.spawnForFloor.toString();if(E.TYPES)s+=Object.keys(E.TYPES).join(',');}
  var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;
  return NET.bid=(h>>>0).toString(36);
@@ -274,36 +318,65 @@ function snapshot(kind){
  var E=CC.Enemies,L=CC.Loot;
  if(!E)return null;
  kind=kind||'init';
- var heroes=heroList(),alive=[],aliveSet=new Set(),out=[],rm=[],i;
- for(i=0;i<E.list.length;i++){var q=E.list[i];if(!q.dead){alive.push(q);aliveSet.add(q.id);}}
- if(alive.length>150)alive.length=150;
+ var plains=survival(),heroes=heroList(),alive=[],aliveSet=new Set(),out=[],rm=[],i;
+ for(i=0;i<E.list.length;i++){
+  var q=E.list[i];
+  if(plains?(nearHero(q,heroes,1100)||q.boss):!q.dead){alive.push(q);aliveSet.add(q.id);}
+ }
+ // Survival's co-op population cap is higher than the adventure snapshot limit.
+ if(!plains&&alive.length>150)alive.length=150;
  if(kind==='init')NET.known.clear();
  for(i=0;i<alive.length;i++){
   var e=alive[i],b=NET.known.get(e.id);
   if(!b){out.push(fields(e,enemyFields));NET.known.set(e.id,baseline(e));continue;} // new to the partner: send all of it
   var near=nearHero(e,heroes,e.asleep?520:900)||e.boss||e.miniBoss||e.stitched;
-  if(!near)continue; // far away and asleep (or far away): nothing the partner could see changed
+  if(!plains&&!near)continue;
   if(kind==='key'){out.push(fields(e,enemyFields));NET.known.set(e.id,baseline(e));continue;}
   var d=delta(e,b);if(d){d.id=e.id;out.push(d);}
  }
  NET.known.forEach(function(v,id){if(!aliveSet.has(id)){rm.push(id);NET.known.delete(id);}});
- var snap={enemies:out,
-  projectiles:E.projectiles.slice(0,120).map(function(p){return fields(p,['x','y','vx','vy','r','life','ring','color','fx','kind','hostile','ghost','dmg']);}),
+ var snap={full:kind==='init'?1:undefined,enemies:out,
+  projectiles:E.projectiles.slice(0,120).map(function(p){return fields(p,['x','y','vx','vy','r','life','ring','color','fx','kind','hostile','ghost','dmg','tracer','angle','seed']);}),
   zones:E.zones.slice(0,24).map(function(z){return fields(z,['x','y','rad','t','max','dmg','kind']);}),
   chests:(CC.Dungeon&&CC.Dungeon.chests||[]).map(function(c){return c.opened?1:0;}).join(''),
   bossId:E.boss&&E.boss.id,at:Date.now(),sk:curSceneKey(),bid:buildId()};
- if(kind==='init')snap.full=1;else snap.d=1;
+ if(plains){
+  snap.progress=CC.Endless.progress();
+  snap.survival=CC.Hordes.snapshot();
+  snap.xp=sharedXp;
+  snap.revive=revive;
+  snap.chestList=CC.Dungeon.chests.map(function(c){return fields(c,['x','y','opened','tier']);});
+ }
+ if(kind!=='init')snap.d=1;
  if(rm.length)snap.rm=rm;
- var drops=(L&&L.drops||[]).slice(0,80),dsig=drops.map(function(d){return d.mpId||'';}).join(','),now=Date.now(),fresh=drops.some(function(d){return !d.mpId;});
- if(fresh||kind==='init'||dsig!==NET.dropSig||now-NET.dropAt>3000){ // loot changes rarely: send it when it does (and now and then, for safety)
+ var drops=L&&L.drops||[];
+ drops=plains?drops.filter(function(d){return nearHero(d,heroes,900);}):drops.slice(0,80);
+ var dsig=drops.map(function(d){return d.mpId||'';}).join(','),now=Date.now(),fresh=drops.some(function(d){return !d.mpId;});
+ if(fresh||kind==='init'||dsig!==NET.dropSig||now-NET.dropAt>(plains?600:3000)){
+  if(plains)dropPositions.clear();
   snap.drops=drops.map(function(d){
-   if(!d.mpId)d.mpId='d'+Math.random().toString(36).slice(2,11);
-   return fields(d,['mpId','kind','x','y','z','age','amount','item','rarity','color','seed']);
+   identifyDrop(d);
+   if(plains)dropPositions.set(d.mpId,dropMotion(d).slice(1,4).join(','));
+   return fields(d,['mpId','kind','x','y','z','vx','vy','vz','age','amount','item','rarity','color','seed']);
   });
   NET.dropSig=drops.map(function(d){return d.mpId;}).join(',');NET.dropAt=now;
+ }else if(plains){
+  var motion=[];
+  for(var drop of drops){
+   var next=dropMotion(drop),sig=next.slice(1,4).join(',');
+   if(dropPositions.get(drop.mpId)!==sig){dropPositions.set(drop.mpId,sig);motion.push(next);}
+  }
+  if(motion.length)snap.dropMotion=motion;
  }
  NET.snapKind=kind;
  return snap;
+}
+function identifyDrop(d){
+ if(!d.mpId)d.mpId='d'+Math.random().toString(36).slice(2,11);
+ return d.mpId;
+}
+function dropMotion(d){
+ return [d.mpId,r1(d.x),r1(d.y),r1(d.z),r1(d.age),r1(d.vx),r1(d.vy),r1(d.vz)];
 }
 function sameWorld(sk){return sk===curSceneKey();}
 function resyncTo(sk){
@@ -316,17 +389,30 @@ function resyncTo(sk){
 }
 function applySnapshot(data){
  if(MP.role!=='guest'||!playing||!data||!Array.isArray(data.enemies)||awayNow())return;
+ if(survival()){
+  if(data.progress?.id!==runId()||!CC.Endless.active())return;
+  if(Number.isFinite(data.xp)){
+   if(guestXpSeen!==null&&data.xp>guestXpSeen)CC.Classes.gainXp(data.xp-guestXpSeen,undefined,true);
+   guestXpSeen=Math.max(guestXpSeen||0,data.xp);
+  }
+  if(data.reason){CC.Endless.finishGuest(data.progress,data.reason);return;}
+  if(!CC.Endless.sync(data.progress))return;
+  CC.Hordes.syncGuest(data.survival);
+  revive=data.revive||null;
+ }
  var E=CC.Enemies,L=CC.Loot;
  if(!E)return;
  NET.snapAt=performance.now();
  if(data.bid){NET.peerBid=data.bid;checkBuild();}
- if(data.sk&&!sameWorld(data.sk)){resyncTo(data.sk);return;} // we are standing in a different world from the host: go to theirs
+ if(data.sk&&!sameWorld(data.sk)){if(!survival())resyncTo(data.sk);return;}
  if(!data.d){ // a full snapshot (the first one, a new scene, or an older host): replace the monster list
   NET.needFull=false;
   var old=new Map(E.list.map(function(e){return [e.id,e];}));
   E.list=data.enemies.map(function(net){
    var e=old.get(net.id)||{},oldX=e.x,oldY=e.y;
+   var died=survival()&&net.dead&&e.dead===false;
    Object.assign(e,net);
+   if(died)showDeath(E,e);
    if(Number.isFinite(oldX)&&Number.isFinite(oldY)){
     e.tx=e.x;e.ty=e.y;e.x=oldX;e.y=oldY;
    }else{e.tx=e.x;e.ty=e.y;}
@@ -338,7 +424,9 @@ function applySnapshot(data){
    var e=byId.get(net.id);
    if(!e){if(net.type===undefined)return;e=Object.assign({},net);e.tx=e.x;e.ty=e.y;E.list.push(e);byId.set(net.id,e);return;}
    var ox=e.x,oy=e.y;
+   var died=survival()&&net.dead&&!e.dead;
    Object.assign(e,net);
+   if(died)showDeath(E,e);
    if(net.x!==undefined){e.tx=net.x;if(Number.isFinite(ox))e.x=ox;}
    if(net.y!==undefined){e.ty=net.y;if(Number.isFinite(oy))e.y=oy;}
    if(Number.isFinite(e.tx)&&Number.isFinite(e.ty)&&Math.hypot(e.tx-e.x,e.ty-e.y)>160){e.x=e.tx;e.y=e.ty;} // a teleport is a jump, not a glide
@@ -353,7 +441,21 @@ function applySnapshot(data){
  if(Array.isArray(data.projectiles))E.projectiles=data.projectiles;
  if(Array.isArray(data.zones))E.zones=data.zones;
  if(L&&Array.isArray(data.drops))L.drops=data.drops;
+ if(L&&Array.isArray(data.dropMotion)){
+  var byDrop=new Map(L.drops.map(function(d){return [d.mpId,d];}));
+  for(var [id,x,y,z,age,vx,vy,vz] of data.dropMotion){
+   var drop=byDrop.get(id);
+   if(drop)Object.assign(drop,{x:x,y:y,z:z,age:age,vx:vx,vy:vy,vz:vz});
+  }
+ }
+ if(survival()&&Array.isArray(data.chestList))CC.Dungeon.chests.splice(0,CC.Dungeon.chests.length,...data.chestList);
  if(typeof data.chests==='string'&&CC.Dungeon&&CC.Dungeon.chests)data.chests.split('').forEach(function(f,i){var c=CC.Dungeon.chests[i];if(c&&f==='1'&&!c.opened)CC.Dungeon.openChest(c);});
+}
+function showDeath(E,e){
+ E._remains?.(e);
+ if(e.guestKill)CC.Classes?.onKill?.(e);
+ CC.NecromancerSpells?.recordCorpse?.(e);
+ CC.NecroSpells2?.recordCorpse?.(e);
 }
 function chatItem(m){
  chat.push(m);if(chat.length>60)chat.shift();
@@ -386,13 +488,23 @@ function reward(r){
  else if(r.kind==='mana')p.mana=Math.min(p.maxMana,p.mana+(r.amount||0));
 }
 function guestPickup(id){
- if(MP.role!=='host'||!MP.remote||!CC.Loot)return;
+ if(MP.role!=='host'||!MP.remote||MP.remote.hp<=0||!sameScene()||!CC.Loot)return;
  var arr=CC.Loot.drops,idx=arr.findIndex(function(d){return d.mpId===id;});
  if(idx<0)return;
  var d=arr[idx];
- if(Math.hypot(d.x-MP.remote.x,d.y-MP.remote.y)>35)return;
- arr.splice(idx,1);send({type:'pickup_grant',id,reward:{kind:d.kind,amount:d.amount,item:d.item}});
+ if(d.age<0.5||Math.hypot(d.x-MP.remote.x,d.y-MP.remote.y)>35)return;
+ if(grantGuestDrop(d))arr.splice(idx,1);
 }
+function grantGuestDrop(d){
+ var grant={id:identifyDrop(d),reward:{kind:d.kind,amount:d.amount,item:d.item}};
+ if(!survival())return send(Object.assign({type:'pickup_grant'},grant));
+ if(!ready())return false;
+ queuedGrants.push(grant);return true;
+}
+MP.guestForLoot=function(){
+ return survival()&&MP.isHost()&&ready()&&MP.remote?.hp>0?MP.remote:null;
+};
+MP.grantGuestDrop=grantGuestDrop;
 function offer(){
  if(!MP.room||!MP.room.guest)return tradeStatus('Wait for your partner before trading');
  var items=CC.state.inventory||[],idx=Number(el('mp-trade-items').value),it=items[idx];
@@ -434,21 +546,34 @@ function handle(m){
  if(m.type==='rooms'){rooms(m.rooms);return;}
  if(m.type==='error'){setError(m.message||'Server error');if(/expired|invalid/i.test(m.message||''))sessionClear();return;}
  if(m.type==='welcome'){
-  session={code:m.code,token:m.token,role:m.role};sessionSave();
+  var wasPlaying=playing;
+  if(!MP.character&&session?.slot)MP.character=CC.SaveGame.getCharacter(session.slot);
+  session={code:m.code,token:m.token,role:m.role,slot:MP.character?.slot||0};sessionSave();
   MP.active=true;MP.role=m.role;MP.code=m.code;MP.room=m.room;MP.connected=true;
-  if(m.role==='host'){if(!playing)start();}
+  if(m.role==='host'){if(!playing)start();else if(survival()&&runResult)sendRunResult();}
   else if(m.scene)incomingScene(m.scene);
   else message('Joined. Waiting for host to start the world...');
-  if(m.snapshot)applySnapshot(m.snapshot);
+  if(m.snapshot&&(!survival()||m.snapshot.reason||!wasPlaying))applySnapshot(m.snapshot);
+  if(survival()&&localRetry)sendFx('er',{});
   if(m.trade)onTrade(Object.assign({type:'trade_offer'},m.trade));
   hud();return;
  }
  if(!MP.active)return;
- if(m.type==='players'){MP.room=m.room;if(MP.role==='host'&&m.room&&m.room.guest)NET.needInit=true;hud();return;}
+ if(m.type==='players'){
+  MP.room=m.room;
+  if(MP.role==='host'&&m.room?.guest){NET.needInit=true;if(survival()&&runResult)sendRunResult();}
+  if(!m.room?.guest&&MP.role==='host'){MP.remote=null;MP.view=null;samples=[];remoteRetry=false;queuedGrants=[];}
+  hud();return;
+ }
+ if(survival()&&['position','fx','hit_batch','pickup_request','pickup_grant','pickup_batch','kill','damage_guest','drop_item'].includes(m.type)){
+  if(m.runId!==runId()||(m.k!=='er'&&!CC.Endless.active()))return;
+ }
  if(m.type==='position'){
   if(m.from===MP.role||!m.player)return;
   var hero=m.player,prev=MP.remote;
+  if(survival()&&MP.role==='host'&&reviveGrace>performance.now()&&hero.hp<=0)hero.hp=prev?.hp||1;
   MP.remote=Object.assign(prev||{r:8},hero);
+  if(survival())partnerSeen=true;
   MP.remote.color=colors[MP.remote.classId]||'#ddd';
   lastRemote=Date.now();
   if(Number.isFinite(hero.x)&&Number.isFinite(hero.y)){
@@ -463,6 +588,11 @@ function handle(m){
   if(m.k==='fx'&&C&&C.addRemoteFx)C.addRemoteFx(d);
   else if(m.k==='pr'&&C&&C.addRemoteProjectile)C.addRemoteProjectile(d);
   else if(m.k==='sc'&&CC.SpellCharge&&CC.SpellCharge.addRemote){updateView(performance.now());CC.SpellCharge.addRemote(d,MP.view);}
+  else if(m.k==='sm'&&sameScene())CC.SmokeBomb?.addRemote(d);
+  else if(m.k==='sv'&&survival()&&d){
+   spellViews=d;
+   spellViews.received=performance.now();
+  }
   else if(m.k==='df'&&CC.Defense&&CC.Defense.applyState&&MP.role==='guest')CC.Defense.applyState(d);
   else if(m.k==='tb'&&CC.Defense&&CC.Defense.applyBolt&&MP.role==='guest')CC.Defense.applyBolt(d);
   else if(m.k==='opt'&&MP.role==='guest'&&d){
@@ -484,9 +614,16 @@ function handle(m){
   else if(m.k==='pg'&&d){NET.peerBid=typeof d.b==='string'?d.b:NET.peerBid;checkBuild();sendFx('po',{t:d.t});}
   else if(m.k==='po'&&d&&Number.isFinite(d.t)){MP.rtt=(Math.round(performance.now())%20000-d.t+20000)%20000;}
   else if(m.k==='rq'&&MP.role==='host'){NET.needInit=true;}
+  else if(m.k==='er'&&survival()&&run()?.phase==='summary'){
+   remoteRetry=true;
+   if(MP.isHost()&&localRetry)retrySurvival();
+  }
+  else if(m.k==='et'&&MP.role==='host'&&survival())CC.Endless.end('retire');
+  else if(m.k==='ev'&&MP.role==='guest'&&survival()&&CC.state.player.hp<=0)revivePlayer(CC.state.player);
   else if(m.k==='mn'&&d&&Array.isArray(d.l)){
-   remoteMinions=d.l.map(function(q,i){var old=remoteMinions[i]||{};
-    return {x:q.x,y:q.y,face:q.f>=0?1:-1,hp:q.h,maxHp:q.m||1,life:9,anim:old.anim||0,spawn:0,atkCd:0,charged:!!q.c};});
+   remoteMinions=d.l.map(function(q,i){var old=remoteMinions[i],smooth=old&&Math.hypot(q.x-old.x,q.y-old.y)<80;
+    return {x:smooth?old.x:q.x,y:smooth?old.y:q.y,tx:q.x,ty:q.y,face:q.f>=0?1:-1,hp:q.h,maxHp:q.m||1,
+     life:q.l??9,anim:old?.anim||0,spawn:q.s||0,atkCd:q.a||0,charged:!!q.c};});
    remoteMinionsAt=performance.now();
   }
   return;
@@ -499,9 +636,20 @@ function handle(m){
   return;
  }
  if(m.type==='hit'&&MP.role==='host'){
+  if(survival())return;
   var E=CC.Enemies,e=E&&E.list.find(function(item){return item.id===m.id&&!item.dead;});
   if(e&&MP.remote&&Math.hypot(e.x-MP.remote.x,e.y-MP.remote.y)<380)
    E.damage(e,Math.min(450,m.damage),m.kind||'slash');
+  return;
+ }
+ if(m.type==='hit_batch'&&MP.role==='host'&&survival()&&MP.remote?.hp>0){
+  var enemies=new Map(CC.Enemies.list.map(function(e){return [e.id,e];}));
+  for(var hit of m.hits){
+   var target=enemies.get(hit.id);
+   if(!target||target.dead||Math.hypot(target.x-MP.remote.x,target.y-MP.remote.y)>620)continue;
+   if(hit.damage>0)CC.Endless.onHit(CC.Enemies.damage(target,hit.damage,hit.kind,MP.remote));
+   else if(!target.collapsed&&!(target.boss&&target.invuln>0))CC.Classes.status(target,hit.kind,hit.t,hit.mul,true);
+  }
   return;
  }
  if(m.type==='drop_item'&&MP.role==='host'&&m.item&&MP.remote&&CC.Loot&&CC.Loot._spawn){
@@ -509,7 +657,8 @@ function handle(m){
   dd.age=-2.5;dd.vx=(MP.remote.face||1)*40;dd.vy=10;CC.Loot.drops.push(dd);return;
  }
  if(m.type==='pickup_request'&&MP.role==='host'){guestPickup(m.id);return;}
- if(m.type==='pickup_grant'&&m.to===MP.role){reward(m.reward);delete pendingPickups[m.id];return;}
+ if(m.type==='pickup_grant'&&m.to===MP.role){takePickup(m);return;}
+ if(m.type==='pickup_batch'&&MP.isGuest()){m.grants.forEach(takePickup);return;}
  if(m.type==='damage_guest'&&MP.role==='guest'){
   if(MP.options.guestInvuln)return;
   if(CC.state.player&&CC.Classes&&CC.Classes.damage)CC.Classes.damage(CC.state.player,m.damage);
@@ -517,19 +666,32 @@ function handle(m){
  }
  if(m.type==='trade_offer'||m.type==='trade_commit'||m.type==='trade_decline'){onTrade(m);return;}
  if(m.type==='presence'&&m.online===false&&m.from!==MP.role){
+  MP.remote=null;MP.view=null;samples=[];remoteMinions=[];spellViews={};
   chatItem({name:'System',text:'Partner disconnected; reconnecting is allowed.'});return;
  }
  if(m.type==='closed'||m.type==='left'){stop(false);setError(m.message||'Room closed.');}
 }
-function stop(notify){
- try{if(CC.SaveGame&&CC.state&&CC.state.coop)CC.SaveGame.saveCharacter();}catch(_){}
+function takePickup(grant){
+ if(CC.Loot?.collect)CC.Loot.collect(CC.state.player,grant.reward,CC.state.player.x,CC.state.player.y);
+ else reward(grant.reward);
+ if(CC.Loot)CC.Loot.drops=CC.Loot.drops.filter(function(d){return d.mpId!==grant.id;});
+ delete pendingPickups[grant.id];
+}
+function sendGrants(){
+ if(ready()&&queuedGrants.length)send({type:'pickup_batch',grants:queuedGrants.splice(0,24),runId:runId()});
+}
+function stop(notify,fromEndless){
+ var plains=survival();
+ if(plains&&!fromEndless&&CC.Endless?.inSession())CC.Endless.exit(true);
+ try{if(!plains&&CC.SaveGame&&CC.state&&CC.state.coop)CC.SaveGame.saveCharacter();}catch(_){}
  if(notify)send({type:'leave'});
  MP.active=false;MP.connected=false;MP.role=null;MP.code=null;MP.room=null;MP.remote=null;MP.view=null;samples=[];remoteMinions=[];MP.options.guestInvuln=false;
  playing=false;opened=false;lastScene='';trade=null;pendingPickups={};MP.scene=null;hostPos=null;sessionClear();
+ clearRunSync();partnerSeen=false;endlessChoice=null;
  el('mp-lobby').classList.add('mp-hidden');el('mp-hud').classList.add('mp-hidden');
  el('mp-chat').classList.add('mp-hidden');el('mp-trade').classList.add('mp-hidden');el('mp-menu').classList.add('mp-hidden');
  if(ws){ws.onclose=null;ws.close();ws=null;}
- if(CC.state)CC.state.mode='title';
+ if(CC.state&&!fromEndless)CC.state.mode='title';
 }
 // 0 = out in the shared world, 1 = in town, 10..13 = inside a camp (owner and tent/outside); partners only see each other in the same place
 function myScene(){var C=CC.Camp;if(C&&C.isInside&&C.isInside())return C.tag();return CC.state&&CC.state.mode==='town'?1:0;}
@@ -542,7 +704,11 @@ function posData(ext){
   moving:!!p.moving,atkAnim:p.atkAnim||0,swingAng:p.swingAng||0,swingSign:p.swingSign||1,
   castFlash:p.castFlash||0,whirlT:p.whirlT||0,dashT:p.dashT||0,
   pwb:p.pw?((p.pw.rapid>0?1:0)|(p.pw.explode>0?2:0)|(p.pw.shield>0?4:0)):0,sc:myScene()};
- for(var pk in o)if(typeof o[pk]==='number')o[pk]=r1(o[pk]);
+ if(survival()){
+  o.vx=CC.input?.moveX||0;o.vy=CC.input?.moveY||0;o.dmg=p.stats?.dmg||1;o.smokeT=p.smokeT||0;
+  o.magnet=p.magnet||0;o.wideMagnet=p.wideMagnet?1:0;
+ }
+ for(var pk in o)if(typeof o[pk]==='number')o[pk]=Math.round(o[pk]*100)/100;
  if(ext){ // our portal and camp, a couple of times a second
   var pt=CC.Portal&&CC.Portal.share?CC.Portal.share():{a:0};
   o.pta=pt.a;if(pt.a){o.ptx=pt.x;o.pty=pt.y;o.ptr=pt.r;o.ptf=pt.f;o.ptt=pt.t;}
@@ -568,53 +734,113 @@ function netTick(dt){
 function tick(dt){
  if(!playing||!MP.active||(CC.state.mode!=='dungeon'&&CC.state.mode!=='town'&&!(CC.state.mode==='dead'&&CC.state.area==='defense')))return;
  var away=awayNow();
+ var plains=survival(),rid=plains?runId():undefined;
  positionClock+=dt;snapshotClock+=dt;roomClock+=dt;pickupClock+=dt;extClock+=dt;qsClock+=dt;
  if(MP.role==='host'&&MP.remote&&MP.remote.invuln>0)
   MP.remote.invuln=Math.max(0,MP.remote.invuln-dt);
  if(MP.role==='guest'&&!away){
-  var pj=CC.Enemies&&CC.Enemies.projectiles||[];for(var pi=0;pi<pj.length;pi++){var pq=pj[pi];if(Number.isFinite(pq.vx)&&Number.isFinite(pq.vy)){pq.x+=pq.vx*dt;pq.y+=pq.vy*dt;}} // shots keep flying between snapshots
+  var E=CC.Enemies,L=CC.Loot;
+  if(plains&&E){E._time=(E._time||0)+dt;E.advanceRemains(dt);}
+  if(plains&&L)L.advanceDrops(dt);
+  var pj=E&&E.projectiles||[];for(var pi=pj.length-1;pi>=0;pi--){var pq=pj[pi];
+   if(Number.isFinite(pq.vx)&&Number.isFinite(pq.vy)){pq.x+=pq.vx*dt;pq.y+=pq.vy*dt;}
+   if(plains&&(pq.life-=dt)<=0)pj.splice(pi,1);
+  }
+  if(plains&&E)for(var zi=E.zones.length-1;zi>=0;zi--)if((E.zones[zi].t-=dt)<=0)E.zones.splice(zi,1);
   if(NET.needFull&&performance.now()-NET.rqAt>1500){NET.rqAt=performance.now();sendFx('rq',{});} // ask the host for the whole world until we have it
   (CC.Enemies&&CC.Enemies.list||[]).forEach(function(e){
    e.anim=(e.anim||0)+dt;
+   if(plains&&e.dead)e.deadT=Math.min(.6,(e.deadT||0)+dt);
    if(Number.isFinite(e.tx)){
     e.x+=(e.tx-e.x)*Math.min(1,dt*16);e.y+=(e.ty-e.y)*Math.min(1,dt*16);
    }
   });
  }
- if(!ready())return;
+ if(!ready()){queuedHits=[];return;}
  netTick(dt);
- if(positionClock>.05){positionClock=0;var wantExt=extClock>.5;if(wantExt)extClock=0;if(!congested())send({type:'position',player:posData(wantExt)});else NET.drops++;}
+ if(positionClock>.05){
+  positionClock=0;var wantExt=!plains&&extClock>.5;if(wantExt)extClock=0;
+  if(!congested())send({type:'position',player:posData(wantExt),runId:rid});else NET.drops++;
+  if(queuedHits.length)send({type:'hit_batch',hits:queuedHits.splice(0,512),runId:rid});
+  sendGrants();
+ }
  optClock+=dt;
  if(MP.role==='host'&&optClock>2){optClock=0;if(MP.room&&MP.room.guest)sendFx('opt',{gi:MP.options.guestInvuln?1:0});}
  minionClock+=dt;
- if(minionClock>.12){minionClock=0;
+ for(var minion of remoteMinions){
+  minion.x+=(minion.tx-minion.x)*Math.min(1,dt*18);
+  minion.y+=(minion.ty-minion.y)*Math.min(1,dt*18);
+ }
+ if(minionClock>.08){minionClock=0;
   var mm=(CC.Classes&&CC.Classes.minions)||[];
   if(mm.length||MP._sentMinions){MP._sentMinions=mm.length>0;
    sendFx('mn',{l:mm.slice(0,8).map(function(q){return {x:Math.round(q.x*10)/10,y:Math.round(q.y*10)/10,f:q.face||1,
-    h:Math.round(q.hp),m:Math.round(q.maxHp),c:q.charged?1:0};})});}
+    h:Math.round(q.hp),m:Math.round(q.maxHp),c:q.charged?1:0,l:r1(q.life),s:r1(q.spawn),a:r1(q.atkCd)};})});}
+  if(plains&&!congested())sendSpellView();
  }
  if(MP.role==='host'){
+  if(plains)updateRevive(dt);
   if(!away&&CC.state.player)hostPos={x:CC.state.player.x,y:CC.state.player.y};
   if(roomClock>.5){roomClock=0;
-   var sk=sceneKey({area:CC.state.area,floor:CC.state.floor,tf:CC.state.treeFloor||1,seed:CC.Dungeon&&CC.Dungeon.seed});
+   var sk=curSceneKey();
    if(sk!==lastScene)broadcastScene();
   }
-  if(qsClock>3){qsClock=0;if(MP.room&&MP.room.guest&&CC.EggQuest&&CC.EggQuest.stage)sendFx('qs',{s:CC.EggQuest.stage()});} // everyone follows the leader's quest
+  if(!plains&&qsClock>3){qsClock=0;if(MP.room&&MP.room.guest&&CC.EggQuest&&CC.EggQuest.stage)sendFx('qs',{s:CC.EggQuest.stage()});}
   if(snapshotClock>.1){snapshotClock=0;NET.keyClock+=.1;
    var kind=NET.needInit?'init':NET.keyClock>4?'key':'delta';
-   if(kind==='delta'&&congested())NET.drops++; // the link is behind: skip this one, the next carries the newest
+   if(congested())NET.drops++; // the link is behind: skip this one, the next carries the newest
    else{var snap=snapshot(kind);if(snap){send({type:'snapshot',snapshot:snap});if(kind!=='delta')NET.keyClock=0;if(kind==='init')NET.needInit=false;}}
   }
  }else if(pickupClock>.23&&!away){
   pickupClock=0;var L=CC.Loot,p=CC.state.player;
-  if(L&&p)(L.drops||[]).forEach(function(d){
-   if(d.mpId&&d.age>.5&&Math.hypot(p.x-d.x,p.y-d.y)<25){
+  if(L&&p&&p.hp>0)(L.drops||[]).forEach(function(d){
+   if(d.mpId&&d.age>=.5&&Math.hypot(p.x-d.x,p.y-d.y)<25){
     if(pendingPickups[d.mpId]&&Date.now()-pendingPickups[d.mpId]<1700)return;
-    pendingPickups[d.mpId]=Date.now();send({type:'pickup_request',id:d.mpId});
+    pendingPickups[d.mpId]=Date.now();send({type:'pickup_request',id:d.mpId,runId:rid});
    }
   });
  }
  if(MP.remote&&Date.now()-lastRemote>8000){MP.remote=null;MP.view=null;samples=[];}
+}
+var spellGroups={
+ ThiefSpells:['knives','flasks','pools','wires','bombs','fx'],
+ NecromancerSpells:['siphons','hexes','blasts','fx'],
+ TamedSouls:['souls','circles','slashes']
+};
+function sendSpellView(){
+ var frame={};
+ for(var name in spellGroups){
+  var data=CC[name]?.visualState?.();
+  if(data&&spellGroups[name].some(function(key){return data[key].length;})){
+   for(var key of spellGroups[name])data[key]=data[key].map(function(item){return fields(item,Object.keys(item));});
+   frame[name]=data;
+  }
+ }
+ var present=Object.keys(frame).length>0;
+ if(present||sentSpellView)sendFx('sv',frame);
+ sentSpellView=present;
+}
+MP.spellView=function(name){
+ var data=spellViews[name],age=(performance.now()-spellViews.received)/1000;
+ if(!data||age>.4||!spellGroups[name]?.every(function(key){return Array.isArray(data[key]);}))return null;
+ return {data:data,age:Math.min(age,.12)};
+};
+function revivePlayer(hero){
+ hero.hp=Math.max(1,Math.round(hero.maxHp*.4));hero.invuln=1.5;
+}
+function updateRevive(dt){
+ var p=CC.state.player,g=MP.remote;
+ if(!g||((p.hp>0)===(g.hp>0))){revive=null;return;}
+ var down=p.hp<=0?p:g,helper=down===p?g:p,role=down===p?'host':'guest';
+ if(!revive||revive.role!==role)revive={role:role,age:0,time:0,hp:helper.hp};
+ revive.age+=dt;
+ if(revive.age>25||Math.hypot(down.x-helper.x,down.y-helper.y)>38||helper.hp<revive.hp)revive.time=0;
+ else revive.time+=dt;
+ revive.hp=helper.hp;
+ if(revive.time<3)return;
+ revivePlayer(down);
+ if(down===g){reviveGrace=performance.now()+1000;sendFx('ev',{});}
+ revive=null;
 }
 // Smoothed view of the partner (also used as the owner of their following spells).
 function updateView(now){
@@ -690,6 +916,16 @@ function drawWorld(c,cam){
 }
 // An arrow at the edge of the screen pointing to your partner whenever they are out of view.
 function drawScreen(c,W,H){
+ if(survival()&&revive&&revive.age<=25){
+  var down=revive.role===MP.role?CC.state.player:MP.view;
+  if(down){
+   var camera=CC.getCamera(),dx=(down.x-camera.x)*camera.zoom,dy=(down.y-camera.y)*camera.zoom;
+   c.save();c.strokeStyle='#9fe3ff';c.lineWidth=3;c.beginPath();
+   c.arc(dx,dy,20,0,Math.PI*2*Math.max(.04,revive.time/3));c.stroke();
+   c.fillStyle='#e8fdff';c.textAlign='center';c.font='bold 11px Georgia';
+   c.fillText(revive.role===MP.role?'DOWNED':'STAY CLOSE TO REVIVE',dx,dy+36);c.restore();
+  }
+ }
  var v=MP.view;
  if(!playing||!MP.active||!v||!CC.getCamera||!CC.state.player||!sameScene())return;
  var cam=CC.getCamera(),z=cam.zoom,me=CC.state.player;
@@ -714,7 +950,7 @@ function drawScreen(c,W,H){
 MP.drawScreen=drawScreen;
 function hostOpenChest(i){
  var D=CC.Dungeon,g=MP.remote,c=D&&D.chests&&D.chests[i];
- if(!c||c.opened||!g||Math.hypot(g.x-c.x,g.y-c.y)>80)return;
+ if(!c||c.opened||!g||g.hp<=0||!sameScene()||Math.hypot(g.x-c.x,g.y-c.y)>(survival()?48:80))return;
  if(D.openChest(c)&&CC.Loot&&CC.Loot.roll)CC.Loot.roll(c,CC.state.floor,0);
  sendFx('ch',{i:i});
 }
@@ -733,10 +969,51 @@ function hostTree(){
 MP.requestTree=function(){sendFx('tc',{ta:1});};
 MP.questEvent=function(d){if(MP.isHost())sendFx('qe',d);};
 MP.requestChest=function(i){sendFx('tc',{ch:i});};
-MP.requestDrop=function(item){if(ready())wsend(JSON.stringify({type:'drop_item',item:item}));};
+MP.requestDrop=function(item){send({type:'drop_item',item:item,runId:survival()?runId():undefined});};
 MP.requestDescend=function(){sendFx('tc',{dn:1});};
-function sendFx(k,d){if(playing&&MP.active&&ready())wsend(JSON.stringify({type:'fx',k:k,d:d}));}
+function sendFx(k,d){if(playing&&MP.active)send({type:'fx',k:k,d:d,runId:survival()?runId():undefined});}
 MP.sendFx=sendFx;
+function sendRunResult(){
+ if(runResult)send({type:'snapshot',snapshot:runResult});
+}
+function retrySurvival(){
+ if(!MP.isHost()||!runResult||!ready()||!MP.room?.guest||!localRetry||!remoteRetry)return false;
+ playing=false;partnerSeen=false;start();return playing;
+}
+MP.attachEndless=function(){
+ CC.Endless.setNetworkAdapter({
+  openLobby: function(options){
+   if(options.mode!=='plains')return false;
+   MP.openLobby(undefined,'plains');endlessChoice=options;return true;
+  },
+  heroes: function(){var p=MP.isGuest()?MP.view||MP.remote:MP.remotePlayerForAI();return p?[p]:[];},
+  blocked: function(){return MP.isHost()?!partnerSeen:!ready()||NET.needFull;},
+  interact: function(){
+   var p=CC.state.player,chests=CC.Dungeon.chests;
+   var i=chests.findIndex(function(c){return !c.opened&&Math.hypot(p.x-c.x,p.y-c.y)<=36;});
+   if(i<0||p.hp<=0)return false;
+   MP.requestChest(i);return true;
+  },
+  send: function(event,data){
+   if(event==='retireRequested')sendFx('et',{});
+   if(event==='ended'){
+    while(ready()&&queuedGrants.length)sendGrants();
+    runResult={full:1,enemies:[],progress:data.progress,reason:data.reason,sk:lastScene,xp:sharedXp};
+    sendRunResult();
+   }
+  },
+  retry: function(){
+   if(!ready())return false;
+   localRetry=true;sendFx('er',{});
+   if(MP.isHost())retrySurvival();
+   return true;
+  },
+  retryStatus: function(){
+   return localRetry?'Waiting for your partner to retry':remoteRetry?'Your partner is ready to retry':'';
+  },
+  exit: function(){stop(true,true);}
+ });
+};
 function initialize(){
  var div=document.createElement('div');div.id='emberdeep-mp';
  div.innerHTML=String.raw`
@@ -746,6 +1023,7 @@ function initialize(){
       <button id="mp-back" class="mp-quiet">BACK</button></header>
     <p>Form a party of two. Explore caves together, chat and exchange items.</p>
     <div class="mp-line"><label>Game mode<select id="mp-mode"><option value="defense">Town Defense (waves)</option>
+        <option value="plains">Plains Survival</option>
         <option value="cave">Explore: forest, tunnel, plains, caves</option></select></label>
       <label>Connection<select id="mp-net"><option value="direct">Direct (no server)</option>
         <option value="server">Game server</option></select></label></div>
@@ -809,7 +1087,9 @@ function initialize(){
   var m=el('mp-menu');if(m&&!m.classList.contains('mp-hidden')&&!el('mp-hud').contains(e.target))menu(false);
  },true);
  el('mp-invite').onclick=function(){
-  var url=location.origin+location.pathname+'?join='+(MP.code||''),text='Join my Emberdeep game! Code: '+(MP.code||'')+'  '+url,b=el('mp-invite');
+  var address=direct()?'':serverAddress();
+  var url=location.origin+location.pathname+'?join='+(MP.code||'')+(direct()?'':'&net=server')+(address?'&server='+encodeURIComponent(address):''),
+   text='Join my Emberdeep game! Code: '+(MP.code||'')+'  '+url,b=el('mp-invite');
   function copied(){b.textContent='LINK COPIED';setTimeout(function(){b.textContent='INVITE A FRIEND';},1800);}
   if(navigator.share){navigator.share({title:'Emberdeep',text:'Join my Emberdeep game! Code: '+MP.code,url:url}).catch(function(){});return;}
   if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(copied,function(){window.prompt('Copy this invite:',text);});}
@@ -840,10 +1120,11 @@ function initialize(){
  try{var raw=sessionStorage.getItem('emberdeep-room');if(raw){session=JSON.parse(raw);if(session&&session.code)message('Previous room found. Open Multiplayer to reconnect.');}}
  catch(_){}
 }
-MP.openLobby=function(code,mode){ // mode: 'cave' (adventure) or 'defense' (Town Defense) preselects the game type
+MP.openLobby=function(code,mode){
+ endlessChoice=null;
  el('mp-lobby').classList.remove('mp-hidden');
- if((mode==='cave'||mode==='defense')&&el('mp-mode'))el('mp-mode').value=mode;
- if(typeof code==='string'&&/^[0-9A-Fa-f]{6}$/.test(code)){el('mp-join-code').value=code.toUpperCase();el('mp-net').value='direct';}
+ if((mode==='cave'||mode==='defense'||mode==='plains')&&el('mp-mode'))el('mp-mode').value=mode;
+ if(typeof code==='string'&&/^[0-9A-Fa-f]{6}$/.test(code)){el('mp-join-code').value=code.toUpperCase();el('mp-net').value=/[?&]net=server(?:&|$)/.test(location.search)?'server':'direct';}
  syncNet();
 };
 // Direct mode has no room browser (friends join by code); Game server mode lists open games as before.
@@ -876,14 +1157,22 @@ MP.setGuestInvuln=function(on){
  return true;
 };
 MP.guestInvulnerable=function(){return !!MP.options.guestInvuln;};
+MP.waitingForPartner=function(){return survival()&&MP.isHost()&&!partnerSeen;};
 MP.onGuestDamage=function(amount){if(MP.isHost()&&amount>0&&!MP.options.guestInvuln)
- send({type:'damage_guest',damage:Math.min(250,amount)});};
+ send({type:'damage_guest',damage:Math.min(survival()?1000000:250,amount),runId:survival()?runId():undefined});};
 MP.sendHit=function(id,amount,kind){
- if(MP.isGuest()&&Number.isFinite(amount)&&amount>0)
-  send({type:'hit',id:id,damage:Math.min(450,amount),kind:kind||'melee'});
+ if(!MP.isGuest()||!Number.isFinite(amount)||amount<=0)return;
+ if(survival())queuedHits.push({id:id,damage:Math.min(1000000,amount),kind:kind||'melee'});
+ else send({type:'hit',id:id,damage:Math.min(450,amount),kind:kind||'melee'});
+};
+MP.sendStatus=function(id,kind,t,mul){
+ if(MP.isGuest()&&survival())queuedHits.push({id:id,kind:kind,t:t,mul:mul});
 };
 MP.broadcastKill=function(xp){
- if(MP.isHost()&&xp>0)send({type:'kill',xp:Math.min(4999,xp)});
+ if(MP.isHost()&&xp>0){
+  if(survival()&&MP.remote)sharedXp+=xp*(CC.Hordes.powerupActive('xp',MP.remote)?2:1);
+  else send({type:'kill',xp:Math.min(4999,xp)});
+ }
 };
 MP.status=function(){return {active:MP.active,role:MP.role,code:MP.code,connected:MP.connected,playing};};
 MP.pauseSimulation=function(){return MP.isGuest();};

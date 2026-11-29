@@ -539,8 +539,15 @@
 
     update: function (dt) {
       var s = CC.state, p = s && s.player;
-      this._t += dt;
       if (s && s.floor !== this._floor) { this._floor = s.floor; this.drops.length = 0; }
+      this.advanceDrops(dt);
+      var guest = CC.Multiplayer?.guestForLoot?.(), local = p && !(p.hp <= 0) ? p : null;
+      if (local) this.pickupNear(local, dt, guest);
+      if (guest) this.pickupNear(guest, dt, local, CC.Multiplayer.grantGuestDrop);
+    },
+
+    advanceDrops: function (dt) {
+      this._t += dt;
       var D = CC.Dungeon, hasD = D && D.isSolid;
       for (var i = 0; i < this.drops.length; i++) {
         var d = this.drops[i];
@@ -554,48 +561,53 @@
           var f = Math.max(0, 1 - 2.2 * dt); d.vx *= f; d.vy *= f;
         }
       }
-      if (p) this.pickupNear(p, dt);
     },
 
-    pickupNear: function (player, dt) {
-      var got = [], s = CC.state || {}, pr = player.r || player.radius || 10;
+    pickupNear: function (player, dt, partner, grant) {
+      var got = [], pr = player.r || player.radius || 10;
       var mag = 90 + (player.magnet || 0) * (player.wideMagnet ? 2 : 1) * 1.5;
       for (var i = this.drops.length - 1; i >= 0; i--) {
         var d = this.drops[i], dx = player.x - d.x, dy = player.y - d.y, dist = Math.sqrt(dx * dx + dy * dy);
         if (d.age < 0.5) continue;
+        if (partner && Math.hypot(partner.x - d.x, partner.y - d.y) < dist) continue;
         if (d.kind !== 'item' && dist < mag && dist > 1) { // magnet pull
           var sp = (180 + (mag - dist) * 5) * (dt || 0.016);
           d.x += dx / dist * sp; d.y += dy / dist * sp; d.z = 0; d.vz = 0; dist -= sp;
         }
         if (dist < pr + (d.kind === 'item' ? 16 : 8)) {
+          if (grant && !grant(d)) continue;
           this.drops.splice(i, 1);
-          if (d.kind === 'gold') {
-            var g = Math.round(d.amount * (1 + (player.goldFind || 0) / 100)); s.gold = (s.gold || 0) + g; this._text(d.x, d.y, '+' + g, '#ffd24a'); if (CC.Audio) CC.Audio.event('gold', { x: d.x, y: d.y });
-          } else if (d.kind === 'hp') {
-            player.hp = Math.min(player.maxHp || player.hp + d.amount, player.hp + d.amount); this._text(d.x, d.y, '+' + d.amount + ' HP', '#ff6a78');
-          } else if (d.kind === 'mana') {
-            player.mana = Math.min(player.maxMana || player.mana + d.amount, player.mana + d.amount); this._text(d.x, d.y, '+' + d.amount + ' MP', '#6ab8ff');
-          } else if (d.kind === 'potion') {
-            s.potions = (s.potions || 0) + 1; this._text(d.x, d.y, 'Health Potion', '#ff9ae0');
-          } else if (d.kind === 'mpotion') {
-            s.manaPotions = (s.manaPotions || 0) + 1; this._text(d.x, d.y, 'Mana Potion', '#7ec2ff');
-          } else if (d.kind === 'item') {
-            s.inventory = s.inventory || [];
-            if (CC.DropTables && CC.DropTables.found(d.item)) this._text(d.x, d.y - 14, 'NEW LEGENDARY: Codex', '#ffa21f', 11);
-            if (this.autoEquip(player, d.item)) { this._text(d.x, d.y, 'Equipped ' + d.item.name, d.item.color, 11); }
-            else {
-              var st = this.stash(d.item, player);
-              if (st.action === 'swapped') this._text(d.x, d.y, 'Swapped for ' + d.item.name + '  (sold ' + st.sold.name + ' +' + st.gold + ')', d.item.color, 10);
-              else if (st.action === 'sold') this._text(d.x, d.y, 'Sold +' + d.item.value, '#ffd24a');
-              else this._text(d.x, d.y, d.item.name, d.item.color, d.item.rarity >= 3 ? 12 : 10);
-            }
-            if (CC.fx && CC.fx.burst) CC.fx.burst(d.x, d.y, d.item.color, 6 + d.item.rarity * 3, 80);
-            if (CC.Audio) CC.Audio.event(d.item.rarity >= 4 ? 'legendary' : d.item.rarity >= 2 ? 'rare' : 'pickup', { x: d.x, y: d.y });
-          }
+          if (!grant) this.collect(player, d, d.x, d.y);
           got.push(d);
         }
       }
       return got;
+    },
+    collect: function (player, d, x, y) {
+      var s = CC.state || {};
+      if (d.kind === 'gold') {
+        var g = Math.round(d.amount * (1 + (player.goldFind || 0) / 100)); s.gold = (s.gold || 0) + g; this._text(x, y, '+' + g, '#ffd24a'); if (CC.Audio) CC.Audio.event('gold', { x: x, y: y });
+      } else if (d.kind === 'hp') {
+        player.hp = Math.min(player.maxHp || player.hp + d.amount, player.hp + d.amount); this._text(x, y, '+' + d.amount + ' HP', '#ff6a78');
+      } else if (d.kind === 'mana') {
+        player.mana = Math.min(player.maxMana || player.mana + d.amount, player.mana + d.amount); this._text(x, y, '+' + d.amount + ' MP', '#6ab8ff');
+      } else if (d.kind === 'potion') {
+        s.potions = (s.potions || 0) + 1; this._text(x, y, 'Health Potion', '#ff9ae0');
+      } else if (d.kind === 'mpotion') {
+        s.manaPotions = (s.manaPotions || 0) + 1; this._text(x, y, 'Mana Potion', '#7ec2ff');
+      } else if (d.kind === 'item') {
+        s.inventory = s.inventory || [];
+        if (CC.DropTables && CC.DropTables.found(d.item)) this._text(x, y - 14, 'NEW LEGENDARY: Codex', '#ffa21f', 11);
+        if (this.autoEquip(player, d.item)) { this._text(x, y, 'Equipped ' + d.item.name, d.item.color, 11); }
+        else {
+          var st = this.stash(d.item, player);
+          if (st.action === 'swapped') this._text(x, y, 'Swapped for ' + d.item.name + '  (sold ' + st.sold.name + ' +' + st.gold + ')', d.item.color, 10);
+          else if (st.action === 'sold') this._text(x, y, 'Sold +' + d.item.value, '#ffd24a');
+          else this._text(x, y, d.item.name, d.item.color, d.item.rarity >= 3 ? 12 : 10);
+        }
+        if (CC.fx && CC.fx.burst) CC.fx.burst(x, y, d.item.color, 6 + d.item.rarity * 3, 80);
+        if (CC.Audio) CC.Audio.event(d.item.rarity >= 4 ? 'legendary' : d.item.rarity >= 2 ? 'rare' : 'pickup', { x: x, y: y });
+      }
     },
     _text: function (x, y, str, color, size) { if (CC.fx && CC.fx.text) CC.fx.text(x, y - 8, str, color, size || 10); },
 

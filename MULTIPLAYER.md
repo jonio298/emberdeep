@@ -1,6 +1,12 @@
-# Emberdeep — two-player cave co-op
+# Emberdeep — two-player co-op
 
 This update adds a multiplayer lobby, public room browser, six-character private invite codes, two-player movement, host-controlled enemy state, shared cave generation, chat, XP notifications, item pickup requests, and voluntary single-item transfers. Solo mode and its saved game remain separate.
+
+## Plains Survival
+
+The host opens **Co-op → Survival**, selects a hero, and creates a room. The second player joins using the room code or the invite link in **Session**. Both players use the same connection option. The run begins when both heroes are present.
+
+The host runs the shared hordes, clock, chests, and pickups. Stand beside a downed partner for three seconds to revive them. Taking damage interrupts the revive. Both players can collect their rewards at the end, then select **Retry** to start another run together.
 
 ## Direct play (default): one link, no server, no install
 
@@ -57,7 +63,7 @@ Sessions use reconnect tokens kept in browser sessionStorage, and rooms expire a
 
 ## Current release limitations
 
-* This initial multiplayer game mode covers cave co-op, not synchronized town and forest quests, cross-region NPC interactions, or PvP.
+* Some campaign quests and NPC interactions require solo play. Co-op supports two players.
 * The online experience uses display names and invite codes rather than email/password accounts.
 * Multiplayer hero inventories and world state are not durable saves when the entire room closes. The normal solo save is unaffected. Keep the tabs open while playing.
 * Trading is a consensual one-item transfer, not a simultaneous two-party escrow swap or tamper-resistant economy.

@@ -20,21 +20,22 @@
   var HEROES = ['swordsman', 'wizard', 'necromancer', 'thief'];
 
   function validHero(s) { return HEROES.indexOf(s) >= 0 ? s : 'swordsman'; }
+  function validRunId(id) { return typeof id === 'string' && /^[A-Za-z0-9:-]{1,64}$/.test(id) ? id : undefined; }
   function safeText(s, max) { return String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max || 80); }
   function hex(n) { var out = '', a = (root.crypto && root.crypto.getRandomValues) ? root.crypto.getRandomValues(new Uint8Array(n)) : null, i; for (i = 0; i < n; i++) out += ('0' + (a ? a[i] : Math.floor(Math.random() * 256)).toString(16)).slice(-2); return out; }
   function makeCode() { return hex(3).toUpperCase(); }
   // Keep only plain numbers, booleans, short strings, small arrays and shallow objects (same rules as the server).
-  function cleanFx(v, depth) {
+  function cleanFx(v, depth, actors) {
     var i, out, k;
     if (typeof v === 'number') return isFinite(v) ? Math.max(-30000, Math.min(30000, v)) : undefined;
     if (typeof v === 'boolean') return v;
     if (typeof v === 'string') return v.slice(0, 32);
-    if (depth > 3 || !v || typeof v !== 'object') return undefined;
-    if (Array.isArray(v)) { out = []; for (i = 0; i < v.length && i < 12; i++) { k = cleanFx(v[i], depth + 1); if (k !== undefined) out.push(k); } return out; }
+    if (depth > (actors ? 5 : 3) || !v || typeof v !== 'object') return undefined;
+    if (Array.isArray(v)) { out = []; for (i = 0; i < v.length && i < (actors ? 60 : 12); i++) { k = cleanFx(v[i], depth + 1, actors); if (k !== undefined) out.push(k); } return out; }
     out = {};
     Object.keys(v).slice(0, 40).forEach(function (key) {
-      if (!/^[A-Za-z0-9_]{1,16}$/.test(key)) return;
-      var c = cleanFx(v[key], depth + 1); if (c !== undefined) out[key] = c;
+      if (key === '__proto__' || !/^[A-Za-z0-9_]{1,20}$/.test(key)) return;
+      var c = cleanFx(v[key], depth + 1, actors); if (c !== undefined) out[key] = c;
     });
     return out;
   }
@@ -72,7 +73,10 @@
   Hub.prototype.handle = function (role, raw) {
     if (this.closed) return;
     // fast path: the host's world snapshots (big, frequent) are forwarded untouched, never parsed here
-    if (role === 'host' && raw.charCodeAt(1) === 34 && raw.indexOf('{"type":"snapshot"') === 0) { this.snapshotRaw = raw; this.sendRaw('guest', raw); return; }
+    if (role === 'host' && raw.startsWith('{"type":"snapshot","snapshot":{')) {
+      if (raw.startsWith('{"type":"snapshot","snapshot":{"full":1,')) this.snapshotRaw = raw;
+      this.sendRaw('guest', raw); return;
+    }
     var d; try { d = JSON.parse(raw); } catch (e) { return; }
     if (!d || typeof d !== 'object') return;
     var room = this.room, t = d.type, now = Date.now();
@@ -82,7 +86,7 @@
       if (room) return this.fail(role, 'Already in a room');
       var name = safeText(d.name, 22); if (!name) return this.fail(role, 'Enter your name first');
       this.room = { code: this.code, created: now, title: safeText(d.title, 42) || name + "'s Adventure", private: !!d.private,
-        mode: d.mode === 'defense' ? 'defense' : 'cave', host: { name: name, hero: validHero(d.hero) }, guest: null };
+        mode: ['plains', 'defense'].indexOf(d.mode) >= 0 ? d.mode : 'cave', host: { name: name, hero: validHero(d.hero) }, guest: null };
       this.welcome('host', 'p2p-host'); return;
     }
     if (t === 'join' || t === 'resume') {
@@ -100,6 +104,7 @@
       this.lastGuest = room.guest; this.welcome('guest', this.guestToken); return;
     }
     if (!room || !room[role]) return this.fail(role, 'Join a game first');
+    var plains = room.mode === 'plains', runId = plains ? validRunId(d.runId) : undefined;
     if (t === 'leave') {
       if (role === 'host') { this.publish({ type: 'closed', message: 'Host ended the game' }); this.closed = true; return; }
       room.guest = null; this.lastGuest = null; this.guestToken = null;
@@ -114,48 +119,73 @@
     }
     if (t === 'position') {
       var p = d.player || {}, clean = {};
-      ['x', 'y', 'hp', 'maxHp', 'mana', 'maxMana', 'level', 'face', 'anim', 'atkAnim', 'swingAng', 'swingSign', 'castFlash', 'whirlT', 'dashT', 'pwb', 'sc', 'pta', 'ptx', 'pty', 'ptr', 'ptf', 'ptt', 'cpa', 'cpx', 'cpy', 'cpf', 'cpt'].forEach(function (k) {
+      ['x', 'y', 'hp', 'maxHp', 'mana', 'maxMana', 'level', 'face', 'anim', 'atkAnim', 'swingAng', 'swingSign', 'castFlash', 'whirlT', 'dashT', 'pwb', 'sc', 'pta', 'ptx', 'pty', 'ptr', 'ptf', 'ptt', 'cpa', 'cpx', 'cpy', 'cpf', 'cpt', 'vx', 'vy', 'dmg', 'smokeT', 'magnet', 'wideMagnet'].forEach(function (k) {
         if (typeof p[k] === 'number' && isFinite(p[k])) clean[k] = Math.max(-20000, Math.min(20000, p[k]));
       });
       clean.classId = room[role].hero; clean.moving = !!p.moving;
-      this.sendRaw(role === 'host' ? 'guest' : 'host', JSON.stringify({ type: 'position', from: role, player: clean })); return; // only the partner needs it
+      this.sendTo(role === 'host' ? 'guest' : 'host', { type: 'position', from: role, player: clean, runId: runId }); return;
     }
     if (t === 'fx') {
-      if (['fx', 'pr', 'sc', 'mn', 'df', 'tb', 'tc', 'opt', 'ch', 'qs', 'qe', 'vf', 'gp', 'pg', 'po', 'rq'].indexOf(d.k) < 0) return;
+      if (['fx', 'pr', 'sc', 'mn', 'df', 'tb', 'tc', 'opt', 'ch', 'qs', 'qe', 'vf', 'gp', 'pg', 'po', 'rq', 'er', 'et', 'ev', 'sm', 'sv'].indexOf(d.k) < 0) return;
+      if ((d.k === 'er' && !runId) || (d.k === 'et' && (!runId || role !== 'guest')) ||
+          (d.k === 'ev' && (!runId || role !== 'host'))) return;
       if (d.k === 'rq' && role !== 'guest') return;
       if ((d.k === 'df' || d.k === 'tb' || d.k === 'opt' || d.k === 'ch' || d.k === 'qs' || d.k === 'qe' || d.k === 'gp') && role !== 'host') return;
       if (d.k === 'tc' && role !== 'guest') return;
-      var fx = cleanFx(d.d, 0);
-      if (fx === undefined || JSON.stringify(fx).length > 2500) return;
-      this.sendRaw(role === 'host' ? 'guest' : 'host', JSON.stringify({ type: 'fx', from: role, k: d.k, d: fx })); return; // only the partner needs it
+      var actors = plains && d.k === 'sv';
+      if (d.k === 'sv' && !actors) return;
+      var fx = cleanFx(d.d, 0, actors);
+      if (fx === undefined || JSON.stringify(fx).length > (actors ? 16000 : 2500)) return;
+      this.sendTo(role === 'host' ? 'guest' : 'host', { type: 'fx', from: role, k: d.k, d: fx, runId: runId }); return;
     }
     if (t === 'kill' && role === 'host') {
       var xp = Number(d.xp); if (isFinite(xp) && xp > 0 && xp < 5000) this.publish({ type: 'kill', xp: Math.round(xp) }); return;
     }
     if (t === 'damage_guest' && role === 'host') {
-      var amt = Number(d.damage); if (isFinite(amt) && amt > 0 && amt <= 250) this.publish({ type: 'damage_guest', to: 'guest', damage: amt }); return;
+      var amt = Number(d.damage); if (isFinite(amt) && amt > 0 && amt <= (plains ? 1000000 : 250)) this.publish({ type: 'damage_guest', to: 'guest', damage: amt, runId: runId }); return;
     }
     if (t === 'hit' && role === 'guest') {
       var id = Number(d.id), dm = Number(d.damage);
       if (!Number.isInteger(id) || !isFinite(dm) || dm <= 0 || dm > 450) return;
       this.publish({ type: 'hit', from: role, id: id, damage: dm, kind: safeText(d.kind, 24) }); return;
     }
+    if (t === 'hit_batch' && role === 'guest' && runId && Array.isArray(d.hits) && d.hits.length <= 512) {
+      var hits = d.hits.flatMap(function (hit) {
+        if (!Number.isInteger(hit?.id)) return [];
+        var id = hit.id, damage = hit.damage, kind = safeText(hit.kind, 24), time = hit.t, mul = hit.mul;
+        if (Number.isFinite(damage) && damage > 0 && damage <= 1000000) return [{ id: id, damage: damage, kind: kind }];
+        if (['stun','slow'].indexOf(kind) < 0 || !Number.isFinite(time) || time <= 0 || time > 30) return [];
+        return [{ id: id, kind: kind, t: time, mul: Number.isFinite(mul) ? Math.max(0, Math.min(1, mul)) : 0.5 }];
+      });
+      if (hits.length) this.sendTo('host', { type: 'hit_batch', hits: hits, runId: runId }); return;
+    }
     if (t === 'drop_item' && role === 'guest') {
       var di = d.item; if (!di || typeof di !== 'object' || Array.isArray(di)) return;
       var dj = JSON.stringify(di); if (dj.length > 3000) return;
-      this.publish({ type: 'drop_item', from: role, item: JSON.parse(dj) }); return;
+      this.publish({ type: 'drop_item', from: role, item: JSON.parse(dj), runId: runId }); return;
     }
-    if (t === 'pickup_request' && role === 'guest') { var pid = safeText(d.id, 50); if (pid) this.publish({ type: 'pickup_request', from: role, id: pid }); return; }
+    if (t === 'pickup_request' && role === 'guest') { var pid = safeText(d.id, 50); if (pid) this.publish({ type: 'pickup_request', from: role, id: pid, runId: runId }); return; }
     if (t === 'pickup_grant' && role === 'host') {
       var rw = d.reward;
       if (rw && ['item', 'gold', 'potion', 'mpotion', 'hp', 'mana'].indexOf(rw.kind) >= 0 && JSON.stringify(rw).length <= 5000)
-        this.publish({ type: 'pickup_grant', to: 'guest', id: safeText(d.id, 50), reward: rw });
+        this.publish({ type: 'pickup_grant', to: 'guest', id: safeText(d.id, 50), reward: rw, runId: runId });
+      return;
+    }
+    if (t === 'pickup_batch' && role === 'host' && runId && Array.isArray(d.grants) && d.grants.length <= 24) {
+      var grants = d.grants.filter(function (grant) {
+        return typeof grant?.id === 'string' && ['item','gold','potion','mpotion','hp','mana'].indexOf(grant.reward?.kind) >= 0 &&
+          JSON.stringify(grant.reward).length <= 5000;
+      });
+      if (grants.length) this.sendTo('guest', { type: 'pickup_batch', grants: grants, runId: runId });
       return;
     }
     if (t === 'scene' && role === 'host') {
       var sc = d.scene || {};
       if (['cave', 'defense', 'forest', 'tree-tunnel', 'plains', 'tree-ascent', 'rocky-pass', 'village', 'village-cellar'].indexOf(sc.area) < 0 || !isFinite(sc.seed) || !Number.isInteger(sc.floor) || sc.floor < 1 || sc.floor > 200) return;
-      this.scene = { area: sc.area, seed: sc.seed, floor: sc.floor };
+      var sceneRun = plains ? validRunId(sc.runId) : undefined;
+      if (plains && (!sceneRun || sc.area !== 'plains')) return;
+      this.scene = { area: sc.area, seed: sc.seed, floor: sc.floor, runId: sceneRun };
+      this.snapshotRaw = null;
       if (Number.isInteger(sc.tf) && sc.tf >= 1 && sc.tf <= 5) this.scene.tf = sc.tf;
       if (isFinite(sc.px) && isFinite(sc.py)) { this.scene.px = Math.max(-20000, Math.min(20000, sc.px)); this.scene.py = Math.max(-20000, Math.min(20000, sc.py)); }
       this.publish({ type: 'scene', scene: this.scene }); return;

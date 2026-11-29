@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import server from '../api/ws.js';
+import '../p2p.js';
 
 function client(url) {
   const socket = new WebSocket(url), inbox = [];
@@ -67,4 +68,86 @@ test('two players can create/join a room, chat, sync combat and trade', async ()
     for (const peer of [host,guest,stranger]) peer.socket.terminate();
     await new Promise(resolve=>server.close(resolve));
   }
+});
+
+const runId = 'survival-test';
+const scene = { area: 'plains', seed: 13579, floor: 1, runId };
+const wave = {
+  full: 1,
+  enemies: Array.from({ length: 290 }, (_, id) => ({ id, type: 'direwolf', hp: 100 })),
+  progress: { id: runId, mode: 'plains', seconds: 45, kills: 8 }
+};
+const hitBatch = {
+  type: 'hit_batch', runId,
+  hits: Array.from({ length: 80 }, (_, id) => ({ id, damage: 800, kind: 'frost' }))
+};
+const spell = {
+  type: 'fx', k: 'sv', runId,
+  d: { NecromancerSpells: { siphons: [{ player: { x: 10, y: 10 }, primary: { x: 20, y: 20 }, branches: [{ x: 25, y: 25 }] }] } }
+};
+const pickupBatch = {
+  type: 'pickup_batch', runId,
+  grants: [{ id: 'loot-1', reward: { kind: 'gold', amount: 45 } }, { id: 'loot-2', reward: { kind: 'potion' } }]
+};
+
+test('Survival WebSocket rooms relay dense waves, batched spell hits and nested spell art', async () => {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = 'ws://127.0.0.1:' + server.address().port + '/api/ws';
+  const host = client(url), guest = client(url);
+  try {
+    await Promise.all([once(host.socket, 'open'), once(guest.socket, 'open')]);
+    host.send({ type: 'create', mode: 'plains', name: 'Host', hero: 'wizard' });
+    const welcome = await host.next('welcome');
+    assert.equal(welcome.room.mode, 'plains');
+    host.send({ type: 'scene', scene });
+    await host.next('scene');
+    host.send({ type: 'snapshot', snapshot: wave });
+    await host.next('snapshot');
+    host.send({ type: 'snapshot', snapshot: { d: 1, enemies: [], progress: wave.progress } });
+    await host.next('snapshot');
+    guest.send({ type: 'join', name: 'Guest', hero: 'necromancer', code: welcome.code });
+    const join = await guest.next('welcome');
+    assert.deepEqual(join.scene, scene);
+    assert.equal(join.snapshot.enemies.length, 290);
+    guest.send(hitBatch);
+    assert.deepEqual(await host.next('hit_batch'), hitBatch);
+    guest.send(spell);
+    assert.deepEqual((await host.next('fx')).d, spell.d);
+    host.send(pickupBatch);
+    assert.deepEqual(await guest.next('pickup_batch'), pickupBatch);
+  } finally {
+    host.socket.terminate();
+    guest.socket.terminate();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('Direct Survival rooms preserve the full snapshot for a joining or resuming guest', () => {
+  const hub = new globalThis.CC.P2P.Hub();
+  hub.code = 'A12345';
+  const host = [], guest = [];
+  hub.attach('host', text => host.push(JSON.parse(text)));
+  hub.attach('guest', text => guest.push(JSON.parse(text)));
+  const send = (role, data) => hub.handle(role, JSON.stringify(data));
+  send('host', { type: 'create', mode: 'plains', name: 'Host', hero: 'wizard' });
+  send('host', { type: 'scene', scene });
+  send('host', { type: 'snapshot', snapshot: wave });
+  send('host', { type: 'snapshot', snapshot: { d: 1, enemies: [], progress: wave.progress } });
+  send('guest', { type: 'join', code: hub.code, name: 'Guest', hero: 'necromancer' });
+  const joined = guest.find(message => message.type === 'welcome');
+  assert.equal(joined.room.mode, 'plains');
+  assert.deepEqual(joined.scene, scene);
+  assert.deepEqual(joined.snapshot, wave);
+  send('guest', hitBatch);
+  assert.deepEqual(host.at(-1), hitBatch);
+  send('guest', spell);
+  assert.deepEqual(host.at(-1).d, spell.d);
+  send('host', pickupBatch);
+  assert.deepEqual(guest.at(-1), pickupBatch);
+  hub.guestDropped();
+  const ended = { ...wave, enemies: [], reason: 'retire' };
+  send('host', { type: 'snapshot', snapshot: ended });
+  hub.attach('guest', text => guest.push(JSON.parse(text)));
+  send('guest', { type: 'resume', code: hub.code, token: joined.token });
+  assert.deepEqual(guest.filter(message => message.type === 'welcome').at(-1).snapshot, ended);
 });

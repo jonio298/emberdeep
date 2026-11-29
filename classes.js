@@ -177,10 +177,10 @@
   }
 
   /* ---------- levelling & perks ---------- */
-  function gainXp(n, p) {
+  function gainXp(n, p, shared) {
     p = p || hero();
     if (!p || !(n > 0)) return;
-    if (CC.Hordes?.powerupActive?.('xp', p)) n *= 2;
+    if (!shared && CC.Hordes?.powerupActive?.('xp', p)) n *= 2;
     p.xp += n * (1 + p.mods.xpPct);
     while (p.xp >= p.xpNext && p.level < 99) {
       p.xp -= p.xpNext;
@@ -467,7 +467,8 @@
     return dmg;
   }
 
-  function status(e, k, t, mul) {
+  function status(e, k, t, mul, authoritative) {
+    if (!authoritative) CC.Multiplayer?.sendStatus?.(e.id, k, t, mul);
     if (k === 'stun') e.stunT = Math.max(e.stunT || 0, t);
     else { e.slowT = Math.max(e.slowT || 0, t); e.slowMul = mul; }
   }
@@ -548,6 +549,7 @@
   }
   // Effects and projectiles cast by the other player: purely visual, never damage anything here.
   function addRemoteFx(d) {
+    syncWorld();
     if (!d || !isFinite(d.x) || !isFinite(d.y) || !(d.t > 0)) return;
     var f = { kind: String(d.kind), x: d.x, y: d.y, a: d.a || 0, half: d.half || 0.5, r: d.r || 10,
       t: Math.min(1, d.t), max: Math.min(1, d.max || d.t), col: typeof d.col === 'string' ? d.col : '#fff',
@@ -557,10 +559,11 @@
     addFx(f);
   }
   function addRemoteProjectile(d) {
+    syncWorld();
     if (!d || !isFinite(d.x) || !isFinite(d.y) || !isFinite(d.vx) || !isFinite(d.vy) || projs.length >= 80) return;
     projs.push({ x: d.x, y: d.y, vx: d.vx, vy: d.vy, life: Math.min(2, d.life || 0.8), dmg: 0, r: d.r || 4,
       kind: String(d.kind || 'bolt'), type: 'visual', col: typeof d.col === 'string' ? d.col : '#fff',
-      a: d.a || 0, hit: [], visual: true, preRolledCrit: !!d.preRolledCrit, critHero: d.critHero, critAge: 0 });
+      a: d.a || 0, hit: [], visual: true, pierce: !!d.pierce, preRolledCrit: !!d.preRolledCrit, critHero: d.critHero, critAge: 0 });
   }
 
   function knock(e, fromX, fromY, dist) {
@@ -693,7 +696,7 @@
     if (projs.length < 80) projs.push(pr);
     if (CC.Multiplayer && CC.Multiplayer.sendFx)
       CC.Multiplayer.sendFx('pr', { x: pr.x, y: pr.y, vx: pr.vx, vy: pr.vy, life: pr.life, r: pr.r, kind: pr.kind,
-        col: pr.col, a: pr.a, preRolledCrit: !!pr.preRolledCrit, critHero: pr.critHero });
+        col: pr.col, a: pr.a, pierce: !!pr.pierce, preRolledCrit: !!pr.preRolledCrit, critHero: pr.critHero });
     return pr;
   }
 
@@ -940,9 +943,10 @@
   }
 
   /* ---------- per-frame systems ---------- */
-  function updateProjectiles(p, dt) {
+  function updateProjectiles(p, dt, visualOnly) {
     for (var i = projs.length - 1; i >= 0; i--) {
       var s = projs[i], end = false, target = null;
+      if (visualOnly && !s.visual) continue;
       if (s.preRolledCrit) s.critAge = (s.critAge || 0) + dt;
       s.life -= dt;
       if (s.perfect && !s.visual) perfectHome(s, dt);
@@ -952,7 +956,7 @@
         var nx = s.x + mvx / nSub, ny = s.y + mvy / nSub;
         if (solidAt(nx, ny) && !(s.perfect && s.homeTarget)) { // a homing perfect shot flies over the rubble on its way to the mark
           end = true;
-          addFx({ kind: 'puff', x: s.x, y: s.y, r: s.r + 3, t: 0.18, max: 0.18, col: s.col });
+          addFx({ kind: 'puff', x: s.x, y: s.y, r: s.r + 3, t: 0.18, max: 0.18, col: s.col, remote: s.visual });
           break;
         }
         s.x = nx; s.y = ny;
@@ -985,7 +989,7 @@
       if (!(CC.Vfx && (s.kind === 'fire' || s.kind === 'bolt' || s.kind === 'shard')) && Math.random() < 0.6) addFx({ kind: 'puff', x: s.x, y: s.y, r: s.r, t: 0.2, max: 0.2, col: s.col });
       if (s.life <= 0) end = true;
       if (s.visual) { // partner's shot: fly and vanish, no damage here
-        if (end) { fxBurst(s.x, s.y, s.col, 5, 60); if (s.kind === 'fire' && CC.Vfx) CC.Vfx.spawn('fireBoom', s.x, s.y, 40, { remote: true }); projs.splice(i, 1); }
+        if (end) { fxBurst(s.x, s.y, s.col, 5, 60); projs.splice(i, 1); }
         continue;
       }
       if (!end) continue;
@@ -1115,7 +1119,8 @@
     syncWorld();
     var inp = CC.input || {}, k;
     for (k in p.cd) if (p.cd[k] > 0) {
-      p.cd[k] = Math.max(0, p.cd[k] - dt);
+      var rapid = k === 'attack' && CC.Endless?.isGuest() && CC.Hordes?.powerupActive?.('rapid', p);
+      p.cd[k] = Math.max(0, p.cd[k] - dt * (rapid ? 2.6 : 1));
       if (p.cd[k] === 0 && (k === 'spell1' || k === 'spell2')) { // ready feedback
         fxText(p.x, p.y - 22, (p.spells[k === 'spell1' ? 0 : 1] || k) + ' ready', '#9fe3ff', 9);
         addFx({ kind: 'ring', x: p.x, y: p.y, r: 16, t: 0.25, max: 0.25, col: '#9fe3ff' });
@@ -1129,8 +1134,10 @@
     if (CC.Skills) CC.Skills.update(p, dt);
     if (p.comboT > 0) { p.comboT -= dt; if (p.comboT <= 0) p.combo = 0; }
     if (p.comboDisplayT > 0) p.comboDisplayT -= dt;
-    if (p.hp <= 0) { updateFx(dt); return; }
-    if (p.perkOpen) { p.invuln = Math.max(p.invuln, 0.1); p.moving = false; updateFx(dt); return; }
+    if (p.hp <= 0 || p.perkOpen) {
+      if (p.perkOpen) p.invuln = Math.max(p.invuln, 0.1);
+      p.moving = false; updateProjectiles(p, dt, true); updateFx(dt); return;
+    }
 
     p.hp = Math.min(p.maxHp, p.hp + p.stats.regen * dt);
     p.mana = Math.min(p.maxMana, p.mana + p.stats.manaRegen * dt);
