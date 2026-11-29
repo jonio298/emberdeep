@@ -192,7 +192,7 @@
   }
   function maw(p, id, x, y, big) { // Coffin Maw: a crooked, fanged mouth tears out of the ground, sucks the air (and foes) in with its jaws wide open and lurching, then CHOMPS TWICE
     const R = reach(p, id), up = rank(p, id) >= 1, b0 = base(p, id);
-    const hw = big ? 74 * R : 22 * R, n = big ? 13 : 7, crackEnd = big ? 0.3 : 0.18, T1 = big ? 1.5 : 0.85, T2 = T1 + (big ? 0.42 : 0.32), snapAt = T2, life = T2 + (big ? 0.9 : 0.75), pullR = hw * (big ? 2.1 : 3.2);
+    const hw = big ? 59 * R : 22 * R, n = big ? 11 : 7, crackEnd = big ? 0.3 : 0.18, T1 = big ? 1.4 : 0.85, step = big ? 0.34 : 0.32, nCh = big ? 3 : 2, Tc = Array.from({ length: nCh }, (_, i) => T1 + i * step), T2 = Tc[nCh - 1], snapAt = T2, life = T2 + (big ? 0.9 : 0.75), pullR = hw * (big ? 2.1 : 3.2), HOLD = 0.9, MULS = big ? [1.0, 1.1, 1.3] : [1.0, 1.3]; // the big maw (20% smaller than before) bites three times, the small one twice
     const a = spawn({ kind: 'maw', x, y, life, hw, n, big, snapAt, seed: rnd(0, 9), snapped: false, chomps: 0, frags: [], cracked: false,
       update(dt) {
         if (a.t < T2 - 0.1) for (const e of near(x, y, pullR)) { // the mouth drags everything in, hardest while it gapes
@@ -206,9 +206,9 @@
           if (up && kills) { manaUp(p, kills * (big ? 6 : 4)); text(p.x, p.y - 34, '+' + kills * (big ? 6 : 4) + ' MANA', '#7fd0ff'); }
           burst(x, y, BONE, big ? 16 : 8, 120); burst(x, y, '#a01830', big ? 8 : 4, 90); shake(big ? 6 : 3); a.chomps++;
         };
-        if (a.chomps < 1 && a.t >= T1) chomp(big ? 1.5 : 1.0);
-        if (a.chomps < 2 && a.t >= T2) {
-          chomp(big ? 1.9 : 1.3); a.snapped = true;
+        while (a.chomps < nCh - 1 && a.t >= Tc[a.chomps]) chomp(MULS[a.chomps]); // every bite but the last
+        if (a.chomps === nCh - 1 && a.t >= T2) {
+          chomp(MULS[nCh - 1]); a.snapped = true;
           for (let i = 0; i < n * 2; i++) { const u = (i % n + 0.5) / n; a.frags.push({ x: x + (u - 0.5) * 2 * hw, y: y + (i < n ? 6 : -hw * 0.5), vx: rnd(-70, 70), vy: rnd(-130, -30), rot: rnd(0, TAU), vr: rnd(-9, 9), s: rnd(0.7, 1.2) }); }
           burst(x, y, GREEN, big ? 14 : 6, 90); shake(big ? 8 : 3);
         }
@@ -216,7 +216,10 @@
       draw(c, cam, t) {
         const tt = a.t, X = x - cam.x + (tt > crackEnd && tt < T2 - 0.1 ? Math.sin(tt * (big ? 70 : 90)) * (big ? 1.6 : 1) : 0), Y = y - cam.y; // the whole thing shudders as it hauls the air in
         const open = ease(clamp((tt - crackEnd) / (T1 - 0.14 - crackEnd), 0, 1));
-        const gapK = tt < T1 - 0.09 ? open : tt < T1 ? open * (1 - (tt - (T1 - 0.09)) / 0.09) : tt < T1 + 0.14 ? 0.72 * ease((tt - T1) / 0.14) : tt < T2 - 0.09 ? 0.72 : tt < T2 ? 0.72 * (1 - (tt - (T2 - 0.09)) / 0.09) : 0; // wide, bite, open again, bite
+        let gapK = 0; // gaping wide, then each bite: slam shut in 0.09 s, snap open again in 0.1 s, slam shut...
+        if (tt < Tc[0] - 0.09) gapK = open;
+        else for (let i = 0; i < nCh; i++) { if (tt < Tc[i]) { gapK = tt >= Tc[i] - 0.09 ? (i ? HOLD : open) * (1 - (tt - (Tc[i] - 0.09)) / 0.09) : HOLD * ease(clamp((tt - Tc[i - 1]) / 0.1, 0, 1)); break; } }
+        const wob = clamp(gapK * 1.5, 0, 1); // the crookedness fades as the jaws close, so each bite lines up tooth to tooth
         const fade = 1 - clamp((tt - T2 - 0.2) / (life - T2 - 0.2), 0, 1), cp = clamp(tt / crackEnd, 0, 1), jag = gapK > 0.05 ? 1 : 0.4;
         c.save(); c.lineCap = 'round';
         for (let i = 0; i < 9; i++) { // cracks spread through the ground
@@ -226,7 +229,7 @@
         }
         c.restore();
         if (open > 0) {
-          const crook = Math.sin(tt * 4.1 + a.seed) * 0.5 + Math.sin(tt * 9.7 + a.seed * 2) * 0.25, lurch = Math.sin(tt * 2.6 + a.seed * 1.3) * hw * 0.16; // the jaws wander out of true: one side drops, the mouth lurches round
+          const crook = (Math.sin(tt * (big ? 6.5 : 4.1) + a.seed) * 0.5 + Math.sin(tt * 9.7 + a.seed * 2) * 0.25) * wob, lurch = Math.sin(tt * 2.6 + a.seed * 1.3) * hw * 0.16 * wob; // the jaws wander out of true: one side drops, the mouth lurches round
           const lowY = Y + hw * 0.18, gap = hw * 1.55 * gapK + 2, tw = 2 * hw / n * 1.08, sx = hw * 1.05;
           c.save(); c.globalAlpha *= fade; c.lineCap = 'round';
           if (tt < T2 - 0.06 && open > 0.05) { // AIR BEING SUCKED IN: pale streaks spiral into the open mouth, with dust and grave-dirt pulled along

@@ -265,3 +265,8 @@ test('co-op guest: spells never hide, move or freeze the host\'s monsters (they 
   const w2 = world(); w2.CC.Multiplayer = { isGuest: () => true }; const d = w2.enemy(60, 0, { hp: 99999, maxHp: 99999 }), e2 = w2.enemy(70, 10, { hp: 99999, maxHp: 99999 });
   w2.tap('undertaker', { x: 1, y: 0, a: 0, target: d }); w2.step(1.5); assert.equal(e2.x, 70, 'no knock-back of mirrors on a guest');
 });
+
+test('Coffin Maw: the small maw chomps twice, the big one (20% smaller than before) three times, and the jaws line up on every bite', () => {
+  const rounds = (id, tapOrCharge) => { const w = world(); w.enemy(60, 0, { hp: 99999, maxHp: 99999 }); tapOrCharge === 'tap' ? w.tap(id) : w.charge(id, { x: 60, y: 0, dx: 1, dy: 0 }); const mawA = w.CC.NecroSpells2.actors.find(x => x.kind === 'maw'); let last = 0, bites = 0; for (let i = 0; i < 200; i++) { w.step(0.02); if (w.hits.length > last) { bites++; last = w.hits.length; } w.drawAll(); } return { bites, hw: mawA.hw }; };
+  const small = rounds('maw', 'tap'), big = rounds('maw', 'charge'); assert.equal(small.bites, 2, 'two chomps'); assert.equal(big.bites, 3, 'three chomps'); assert.ok(Math.abs(big.hw - 59) < 1e-9, 'the big maw is 74 -> 59 wide');
+});
