@@ -165,7 +165,9 @@
         })(i);
       }
     } else if (cls === 'necromancer') {
-      if (idx === 1) { // Soul Spear: a piercing drain along a line
+      if (idx === 1 && CC.SoulSpear) { // Soul Spear (soulspear.js): a thrown spear through up to three foes, wisps tying them together, 4 s of draining, souls from those who die impaled
+        CC.SoulSpear.cast(p, spearAim(p), scale);
+      } else if (idx === 1) { // fallback: a piercing drain along a line
         var healed = 0, reach = 190 + 40 * pow;
         if (CC.Vfx) CC.Vfx.spawn('soulSpear', p.x, p.y, 0, { x2: p.x + a.x * reach, y2: p.y + a.y * reach }); else beam(p.x, p.y, p.x + a.x * reach, p.y + a.y * reach, '#7dff9a', 0.45);
         foes().forEach(function (f) {
@@ -430,6 +432,7 @@
     st.anim += dt;
     st.cool = Math.max(0, st.cool - dt);
     updateEffects(dt);
+    if (CC.SoulSpear) CC.SoulSpear.update(dt);
     if (!p || p.hp <= 0) { cancel(); return; }
     if (holding) {
       if (!st.on) {
@@ -524,7 +527,16 @@
         ctx.globalAlpha = 0.9; ctx.fillStyle = i === 1 ? '#ffd27a' : col;
         ctx.beginPath(); ctx.arc(px + Math.cos(a) * (26 - 8 * f), py - 4 + Math.sin(a) * (11 - 3 * f), 2.5 + 2 * f, 0, 6.3); ctx.fill();
       }
-    } else if (p.classId === 'necromancer') { // souls spiral inward
+    } else if (p.classId === 'necromancer') { // souls spiral inward (Soul Spear also shows a green arrow where it will fly)
+      if (skillIndex(p) === 1) {
+        var sd = spearAim(p), sl = 60 + 280 * f, sox = px, soy = py - 2, sca = sd.x, ssa = sd.y, snx = -ssa, sny = sca;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        var sg = ctx.createLinearGradient(sox, soy, sox + sca * sl, soy + ssa * sl); sg.addColorStop(0, 'rgba(90,255,150,.35)'); sg.addColorStop(1, 'rgba(210,255,225,.95)');
+        ctx.strokeStyle = sg; ctx.lineWidth = 3; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.moveTo(sox + sca * 16, soy + ssa * 16); ctx.lineTo(sox + sca * sl, soy + ssa * sl); ctx.stroke();
+        for (i = 0; i < 9; i++) { var sdd = 26 + i * 30 * (0.4 + f), sw = Math.sin(T * 6 + i), spx = sox + sca * sdd + snx * sw * 8, spy = soy + ssa * sdd + sny * sw * 8; ctx.globalAlpha = 0.55 * (1 - i / 10); ctx.fillStyle = '#b9ffcf'; ctx.beginPath(); ctx.arc(spx, spy, 2.4 - i * 0.12, 0, 6.3); ctx.fill(); }
+        var shx = sox + sca * sl, shy = soy + ssa * sl, shs = 1 + 0.18 * pulse; ctx.globalAlpha = 0.95; ctx.fillStyle = '#7dff9a'; ctx.strokeStyle = '#eafff0'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(shx + sca * 20 * shs, shy + ssa * 20 * shs); ctx.lineTo(shx + snx * 8 * shs, shy + sny * 8 * shs); ctx.lineTo(shx - sca * 5, shy - ssa * 5); ctx.lineTo(shx - snx * 8 * shs, shy - sny * 8 * shs); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
       for (i = 0; i < 8; i++) {
         var ph = ((T * 0.9 + i / 8) % 1);
         a = T * 4 + i * 0.785;
@@ -579,6 +591,7 @@
   function draw(ctx, cam) {
     var p = player(), k, f, i, a;
     if (p && st.on && st.t > 0.05) drawCharge(ctx, cam, p);
+    if (CC.SoulSpear) CC.SoulSpear.draw(ctx, cam);
     if (p && st.cool > 0 && st.cool < st.coolMax) { // slim cooldown bar under the hero
       var bx = p.x - cam.x - 10, by = p.y - cam.y + 14;
       ctx.save();

@@ -92,7 +92,7 @@
       { id: 'meteorstorm', name: 'Meteor Storm', desc: 'Five meteors rain down one after another.', lvl: 30 }],
     necromancer: [
       { id: 'bonetide', name: 'Bone Tide', desc: 'A draining nova that heals you and raises skeletons.', lvl: 1 },
-      { id: 'soulspear', name: 'Soul Spear', desc: 'A piercing spear of souls that drains everything in a line.', lvl: 10 },
+      { id: 'soulspear', name: 'Soul Spear', desc: 'A spear of souls through up to three foes: green smoke ties them together, holds them and drains them for 4 s. Foes that die impaled release souls that hunt for 10 s.', lvl: 10 },
       { id: 'plague', name: 'Plague Nova', desc: 'A huge wave of rot that poisons and weakens every foe in reach.', lvl: 20 },
       { id: 'army', name: 'Army of the Dead', desc: 'Raise a whole army and shake the ground around you.', lvl: 30 }],
     thief: [

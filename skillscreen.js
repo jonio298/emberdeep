@@ -18,7 +18,7 @@
   var CC = root.CC = root.CC || {}, S = CC.SkillScreen = {}, TAU = Math.PI * 2;
   var FONT = 'Georgia, "Palatino Linotype", "Book Antiqua", serif';
   var GOLD = '#e8b04a', GOLD2 = '#ffd98a', LOCK = '#6f675a', RED = '#b0604f', GOOD = '#9be36b', DIM = '#8f8576', TEXT = '#e6dcc6';
-  var st = { tab: 'abilities', view: 'tree', ab: null, chgLook: null, sc: {}, hero: null, cls: null, drag: null, flash: {}, toast: null, mouse: null, narrow: false };
+  var st = { tab: 'abilities', view: 'tree', ab: null, picked: false, cat: 0, sheet: 0, sheetT: 0, sheetAt: 0, chgLook: null, sc: {}, hero: null, cls: null, drag: null, flash: {}, toast: null, mouse: null, narrow: false };
 
   /* ---------- small helpers ---------- */
   var ROMANS = [[90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
@@ -540,6 +540,10 @@
       if (k < 4) {
         var id = p.slots[k], a = AB[id], on = a && st.ab === id, hv = hov(env, bx, y, cw, h);
         slab(c, bx, y, cw, h, 8, on ? 'raised' : 'inset', on ? hex(a.col, 0.16) : hv ? 'rgba(255,230,160,0.08)' : null);
+        if (st.drag) { // a spell is being carried: this button can take it
+          dropRects.push({ slot: k, x: bx, y: y, w: cw, h: h }); var over = st.drag.x >= bx && st.drag.x < bx + cw && st.drag.y >= y && st.drag.y < y + h;
+          c.save(); c.globalAlpha = over ? 1 : 0.45 + 0.35 * Math.sin(t * 6 + k); c.strokeStyle = GOLD2; c.lineWidth = over ? 3 : 1.6; rrPath(c, bx + 1, y + 1, cw - 2, h - 2, 7); c.stroke(); if (over) { c.fillStyle = 'rgba(255,217,138,0.2)'; c.fill(); } c.restore();
+        }
         c.save(); c.fillStyle = 'rgba(0,0,0,0.5)'; c.beginPath(); c.arc(bx + 12, y + 12, 9.5, 0, TAU); c.fill(); c.lineWidth = 1; c.strokeStyle = on ? GOLD2 : '#6a5f4e'; c.stroke(); c.restore();
         carve(c, String(k + 1), bx + 12, y + 12.5, 12, GOLD2, 'center', 'bold', 0);
         if (a) {
@@ -548,7 +552,7 @@
           if (wideChip) carve(c, fit(c, a.name, cw - 62, 11.5), bx + 58, y + h / 2 + (small ? 2 : 3), 11.5, on ? GOLD2 : TEXT, 'left', 'bold', 0);
         } else carve(c, 'EMPTY', bx + cw / 2 + (wideChip ? 8 : 0), y + h / 2 + 4, 11, '#8a7c6c', 'center', 'bold', 0.4);
         flashRing(c, 'slot' + k, bx + cw / 2, y + h / 2, 18);
-        (function (kk, idd, aa) { env.tap(bx, y, cw, h, function () { if (aa) st.ab = idd; else say(U, 'BUTTON ' + (kk + 1) + ' IS EMPTY  ·  PICK A LEARNED SPELL AND PRESS ' + (kk + 1)); st.view = 'tree'; }); })(k, id, a);
+        (function (kk, idd, aa) { env.tap(bx, y, cw, h, function () { if (aa) { st.ab = idd; st.picked = true; } else say(U, 'BUTTON ' + (kk + 1) + ' IS EMPTY  ·  PICK A LEARNED SPELL AND PRESS ' + (kk + 1)); st.view = 'tree'; }); })(k, id, a);
       } else {
         var cl = T.chargeSkills(p.classId), cs = cl[T.chargeSelected(p)], hv2 = hov(env, bx, y, cw, h), onC = st.view === 'charge';
         slab(c, bx, y, cw, h, 8, onC ? 'raised' : 'inset', onC ? hex(classColor(p), 0.16) : hv2 ? 'rgba(255,230,160,0.08)' : null);
@@ -561,37 +565,38 @@
     return h + 6;
   }
 
-  function treePane(c, hit, U, x, y, w, h, p) {
+  var TREE_ZOOM = 0.6; // the spell tree is drawn 40% smaller, so more of it fits on screen
+  function treePane(c, hit, U, x, y, w, h, p, padBottom) {
     var Sk = SK(), AB = Sk.AB, TR = Sk.TREE[p.classId] || {}, ids = Object.keys(TR), t = now();
     var cols = 1, rows = 1; ids.forEach(function (id) { cols = Math.max(cols, TR[id].c + 1); rows = Math.max(rows, TR[id].r + 1); });
     pane(c, hit, U, 'tree', x, y, w, h, function (env, px, py, pw) {
-      var cellW = clamp((pw - 12) / cols, 66, 124), rowH = 122, R = cellW < 82 ? 20 : 24, ox = px + Math.max(6, (pw - cols * cellW) / 2);
-      function pos(id) { var n = TR[id]; return { x: ox + (n.c + 0.5) * cellW, y: py + 12 + n.r * rowH + R + 8 }; }
+      var Z = TREE_ZOOM, base = clamp((pw - 12) / cols, 66, 124), cellW = base * Z, rowH = 122 * Z, R = (base < 82 ? 20 : 24) * Z, ox = px + Math.max(6, (pw - cols * cellW) / 2), fs = Math.max(9, 11.5 * Z + 2), lh = fs + 2;
+      function pos(id) { var n = TR[id]; return { x: ox + (n.c + 0.5) * cellW, y: py + 10 + n.r * rowH + R + 6 }; }
       ids.forEach(function (id) { TR[id].req.forEach(function (q) { arrow(c, pos(q), pos(id), R, Sk.level(p, q) > 0); }); }); // the arrows first, so icons sit on top
       ids.forEach(function (id) {
-        var a = AB[id], ps = pos(id), L = Sk.level(p, id), can = Sk.canBuy(p, id), lk = lv(p) < a.lvl, sel = st.ab === id, slot = p.slots.indexOf(id), cx = ps.x - cellW / 2 + 2, cy = ps.y - R - 8;
+        var a = AB[id], ps = pos(id), L = Sk.level(p, id), can = Sk.canBuy(p, id), lk = lv(p) < a.lvl, sel = st.ab === id, slot = p.slots.indexOf(id), cx = ps.x - cellW / 2 + 1, cy = ps.y - R - 6;
         var state = lk ? 'lock' : L > 0 ? 'own' : can.ok ? 'avail' : 'lock';
-        if (sel) slab(c, cx, cy, cellW - 4, rowH - 6, 9, 'raised', hex(a.col, 0.14)); else if (hov(env, cx, cy, cellW - 4, rowH - 6)) slab(c, cx, cy, cellW - 4, rowH - 6, 9, 'flat', 'rgba(255,230,160,0.06)');
-        if (state === 'avail') { c.save(); c.globalAlpha = 0.35 + 0.3 * Math.sin(t * 4); c.strokeStyle = GOOD; c.lineWidth = 2; c.beginPath(); c.arc(ps.x, ps.y, R + 5, 0, TAU); c.stroke(); c.restore(); }
+        if (sel) slab(c, cx, cy, cellW - 2, rowH - 4, 8, 'raised', hex(a.col, 0.14)); else if (hov(env, cx, cy, cellW - 2, rowH - 4)) slab(c, cx, cy, cellW - 2, rowH - 4, 8, 'flat', 'rgba(255,230,160,0.06)');
+        if (state === 'avail') { c.save(); c.globalAlpha = 0.35 + 0.3 * Math.sin(t * 4); c.strokeStyle = GOOD; c.lineWidth = 2; c.beginPath(); c.arc(ps.x, ps.y, R + 4, 0, TAU); c.stroke(); c.restore(); }
         iconBadge(c, ps.x, ps.y, R, a, state, sel, t);
         flashRing(c, 'n' + id, ps.x, ps.y, R);
-        if (slot >= 0) { c.save(); c.fillStyle = '#1b130c'; c.beginPath(); c.arc(ps.x - R, ps.y - R + 2, 10, 0, TAU); c.fill(); c.lineWidth = 1.4; c.strokeStyle = GOLD2; c.stroke(); c.restore(); carve(c, String(slot + 1), ps.x - R, ps.y - R + 2.5, 12, GOLD2, 'center', 'bold', 0); }
-        var nl = wrap(c, a.name, cellW - 6, 11.5, 'bold'); if (nl.length > 2) nl = [fit(c, nl[0], cellW - 6, 11.5), fit(c, nl.slice(1).join(' '), cellW - 6, 11.5)];
-        nl.forEach(function (ln, i) { carve(c, ln, ps.x, ps.y + R + 16 + i * 13, 11.5, L > 0 ? TEXT : '#a89c88', 'center', 'bold', 0); });
-        var ly = ps.y + R + 16 + nl.length * 13 + 5;
-        if (L > 0) carve(c, 'LV ' + L, ps.x, ly, 13, GOLD2, 'center', 'bold', 0.3);
-        else if (can.ok) carve(c, 'LEARN', ps.x, ly, 12, GOOD, 'center', 'bold', 0.5);
-        else if (lk) carve(c, 'CHAR LV ' + a.lvl, ps.x, ly, 11.5, '#d98a6a', 'center', 'bold', 0);
-        else carve(c, 'LOCKED', ps.x, ly, 11.5, '#d98a6a', 'center', 'bold', 0.3);
-        env.tap(cx, cy, cellW - 4, rowH - 6, function () { st.ab = id; st.view = 'tree'; if (st.sc.detail) st.sc.detail.v = 0; });
+        if (slot >= 0) { c.save(); c.fillStyle = '#1b130c'; c.beginPath(); c.arc(ps.x - R, ps.y - R + 2, 7.5, 0, TAU); c.fill(); c.lineWidth = 1.2; c.strokeStyle = GOLD2; c.stroke(); c.restore(); carve(c, String(slot + 1), ps.x - R, ps.y - R + 2.5, 10, GOLD2, 'center', 'bold', 0); }
+        var nl = wrap(c, a.name, cellW - 2, fs, 'bold'); if (nl.length > 2) nl = [fit(c, nl[0], cellW - 2, fs), fit(c, nl.slice(1).join(' '), cellW - 2, fs)];
+        nl.forEach(function (ln, i) { carve(c, ln, ps.x, ps.y + R + 11 + i * lh, fs, L > 0 ? TEXT : '#a89c88', 'center', 'bold', 0); });
+        var ly = ps.y + R + 11 + nl.length * lh + 3;
+        if (L > 0) carve(c, 'LV ' + L, ps.x, ly, fs + 1.5, GOLD2, 'center', 'bold', 0.2);
+        else if (can.ok) carve(c, 'LEARN', ps.x, ly, fs, GOOD, 'center', 'bold', 0.3);
+        else if (lk) carve(c, 'CHAR LV ' + a.lvl, ps.x, ly, fs, '#d98a6a', 'center', 'bold', 0);
+        else carve(c, 'LOCKED', ps.x, ly, fs, '#d98a6a', 'center', 'bold', 0.2);
+        env.tap(cx, cy, cellW - 2, rowH - 4, function () { st.ab = id; st.picked = true; st.view = 'tree'; if (st.sc.detail) st.sc.detail.v = 0; }, L >= 1 && !lk ? { drag: { id: id, from: -1 } } : null); // hold, then drag a learned spell onto a button 1-4 at the top
         if (can.ok) { // the Diablo-style + on the icon: one click, one level
-          var qx = ps.x + R - 2, qy = ps.y - R + 2;
-          c.save(); c.fillStyle = '#2f7a3a'; c.beginPath(); c.arc(qx, qy, 11, 0, TAU); c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#d6ffbe'; c.stroke(); c.restore();
-          carve(c, '+', qx, qy + 0.5, 17, '#fff', 'center', 'bold', 0);
-          env.tap(qx - 22, qy - 22, 44, 44, function () { st.ab = id; learn(p, id); });
+          var qx = ps.x + R - 1, qy = ps.y - R + 2;
+          c.save(); c.fillStyle = '#2f7a3a'; c.beginPath(); c.arc(qx, qy, 8.5, 0, TAU); c.fill(); c.lineWidth = 1.3; c.strokeStyle = '#d6ffbe'; c.stroke(); c.restore();
+          carve(c, '+', qx, qy + 0.5, 13, '#fff', 'center', 'bold', 0);
+          env.tap(qx - 17, qy - 17, 34, 34, function () { st.ab = id; st.picked = true; learn(p, id); });
         }
       });
-      return py + 12 + rows * rowH + 8;
+      return py + 10 + rows * rowH + 8 + (padBottom || 0);
     });
   }
 
@@ -654,16 +659,22 @@
     yy += rqH + 8;
     return yy;
   }
-  function detailPane(c, hit, U, x, y, w, h, p) {
+  function vchev(c, x, y, sz, up, col) { c.save(); c.strokeStyle = col; c.lineWidth = Math.max(2, sz * 0.22); c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(x - sz * 0.5, y + (up ? 1 : -1) * sz * 0.25); c.lineTo(x, y - (up ? 1 : -1) * sz * 0.25); c.lineTo(x + sz * 0.5, y + (up ? 1 : -1) * sz * 0.25); c.stroke(); c.restore(); }
+  function detailPane(c, hit, U, x, y, w, h, p, o) { // o.sheet: the bottom bar / slide-up page of the stacked layout
     var Sk = SK(), a = Sk.AB[st.ab], env = fixedEnv(hit, U), L = Sk.level(p, a.id), can = Sk.canBuy(p, a.id), lk = lv(p) < a.lvl, slot = p.slots.indexOf(a.id), t = now(), hh = 66;
     slab(c, x, y, w, hh, 8, 'raised', hex(a.col, 0.1));
     iconBadge(c, x + 32, y + 33, 20, a, lk || L < 1 ? (can.ok ? 'avail' : 'lock') : 'own', false, t);
-    var bw = 112, nameW = w - 60 - bw - 18;
+    var bw = o && o.sheet ? 98 : 112, tgW = o && o.sheet ? 80 : 0, nameW = w - 60 - bw - 18 - (tgW ? tgW + 6 : 0);
     carve(c, fit(c, a.name, nameW, 17), x + 60, y + 22, 17, lk ? '#a89c88' : TEXT, 'left', 'bold', 0.3);
     if (L > 0) plain(c, 'LEVEL ' + L + ' / ' + Sk.MAXLV + (slot >= 0 ? '  ·  BUTTON ' + (slot + 1) : ''), x + 60, y + 46, 13, GOLD2, 'left', 'bold');
     else plain(c, fit(c, lk ? 'LOCKED  ·  CHARACTER LEVEL ' + a.lvl : 'NOT LEARNED', nameW, 12.5), x + 60, y + 46, 12.5, lk ? '#e0a890' : DIM, 'left', 'bold');
     button(c, env, x + w - bw - 8, y + 9, bw, 48, L >= Sk.MAXLV ? 'MAX' : L < 1 ? 'LEARN' : 'LEVEL UP', function () { learn(p, a.id); }, { on: can.ok, px: 14, tint: can.ok ? GOOD : null, col: can.ok ? '#d6ffbe' : GOLD2, sub: can.ok ? '+1 · 1 point' : null });
-    pane(c, hit, U, 'detail', x, y + hh + 6, w, h - hh - 6, function (env2, px, py, pw) { return detailBody(c, env2, px, py, pw, p, a) + 4; });
+    if (tgW) { // DETAILS with an arrow: up slides the page over the tree, down puts it back
+      var tx0 = x + w - bw - 8 - tgW - 6, openNow = st.sheet === 1;
+      button(c, env, tx0, y + 9, tgW, 48, '', function () { st.sheet = openNow ? 0 : 1; }, { on: true });
+      vchev(c, tx0 + tgW / 2, y + 22, 12, !openNow, GOLD2); carve(c, 'DETAILS', tx0 + tgW / 2, y + 41, 11.5, GOLD2, 'center', 'bold', 0.4);
+    }
+    if (h - hh - 6 > 40) pane(c, hit, U, 'detail', x, y + hh + 6, w, h - hh - 6, function (env2, px, py, pw) { return detailBody(c, env2, px, py, pw, p, a) + 4; });
   }
 
   /* ---------- the basic attack charge picker ---------- */
@@ -704,16 +715,26 @@
     st.narrow = !wide;
     if (!st.ab || !AB[st.ab] || AB[st.ab].cls !== p.classId) st.ab = (p.slots.filter(function (id) { return AB[id]; })[0]) || lst[0].id;
     if (st.view !== 'tree' && st.view !== 'charge') st.view = 'tree';
+    dropRects = [];
     var used = h >= 200 ? strip(c, hit, U, x, y, w, p, h < 300) : 0, by = y + used, bh = h - used;
     if (bh < 80) return;
-    if (wide) {
+    var sheetMode = !wide || bh < 330; // phones: the tree gets the whole height and the spell's page slides up from a bar
+    st.sheetMode = sheetMode;
+    if (!sheetMode) {
       var lw = clamp(Math.round(w * 0.5), 260, 520), gap = 8;
       treePane(c, hit, U, x, by, lw, bh, p);
       if (st.view === 'charge') chargePane(c, hit, U, x + lw + gap, by, w - lw - gap, bh, p); else detailPane(c, hit, U, x + lw + gap, by, w - lw - gap, bh, p);
     } else if (st.view === 'charge') chargePane(c, hit, U, x, by, w, bh, p);
-    else { // stacked: the tree above, the spell's page below
-      var th = Math.round(bh * 0.44), gap2 = 6;
-      treePane(c, hit, U, x, by, w, th, p); detailPane(c, hit, U, x, by + th + gap2, w, bh - th - gap2, p);
+    else {
+      var barH = 66, tgt = st.picked && st.sheet ? 1 : 0, tn = now(), dt = Math.min(0.1, tn - (st.sheetAt || tn));
+      st.sheetAt = tn; st.sheetT += (tgt - st.sheetT) * Math.min(1, dt * 14); if (Math.abs(tgt - st.sheetT) < 0.01) st.sheetT = tgt;
+      treePane(c, hit, U, x, by, w, bh, p, st.picked ? barH + 12 : 6);
+      if (st.picked) {
+        var top = by + (bh - barH) * (1 - st.sheetT), ph = by + bh - top;
+        slab(c, x, top - 3, w, ph + 3, 9, 'flat'); slab(c, x, top - 3, w, ph + 3, 9, 'raised');
+        gest(hit, x, top - 3, w, ph + 3, null, null, null); // the page covers the tree: taps on it never reach the icons below
+        detailPane(c, hit, U, x, top, w, ph, p, { sheet: true });
+      }
     }
   }
 
@@ -755,29 +776,32 @@
     if (note) block(c, note, x + 10, yy + 4, iw, 12, cb.ok ? '#bfe9a8' : '#e0a890', 16);
     return h;
   }
-  function trainingTab(c, hit, U, x, y, w, h, p) {
-    var cols0 = trainItems(p), T = ST(), titles = ['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY'];
-    pane(c, hit, U, 'training', x, y, w, h, function (env, px, py, pw) {
-      var inner = pw - 8, cols = inner >= 700 ? 4 : inner >= 420 ? 2 : 1, gap = 8, bw = (inner - gap * (cols - 1)) / cols, yy = py + 2, b0, i;
-      for (b0 = 0; b0 < 4; b0 += cols) {
-        var rowH = 0;
-        for (i = 0; i < cols && b0 + i < 4; i++) {
-          var col = b0 + i, bx = px + i * (bw + gap), list = cols0[col], cy = yy, spent = 0, n;
-          slab(c, bx, cy, bw, 40, 8, 'flat');
-          carve(c, titles[col], bx + 12, cy + (col === 3 ? 14 : 20), 14, col === 3 ? classColor(p) : GOLD2, 'left', 'bold', 1);
-          if (col === 3) plain(c, T.colTitle(p.classId, 3), bx + 12, cy + 30, 11.5, DIM, 'left', 'bold');
-          cy += 40 + 8;
-          list.forEach(function (it, k) {
-            var hh = trainCard(c, env, bx, cy, bw, p, it, k ? list[k - 1] : null);
-            var nxt = list[k + 1], link = nxt && nxt.kind === 'talent' && nxt.nd.parent === it.id; // an arrow where one talent leads to the next
-            if (link) { var on = it.kind === 'talent' && T.rank(p, it.id) > 0; c.save(); c.strokeStyle = on ? GOLD : 'rgba(255,240,205,0.3)'; c.fillStyle = c.strokeStyle; c.lineWidth = on ? 3 : 2; c.beginPath(); c.moveTo(bx + 24, cy + hh); c.lineTo(bx + 24, cy + hh + 11); c.stroke(); c.beginPath(); c.moveTo(bx + 18, cy + hh + 7); c.lineTo(bx + 30, cy + hh + 7); c.lineTo(bx + 24, cy + hh + 13); c.closePath(); c.fill(); c.restore(); cy += hh + 12; }
-            else cy += hh + 8;
-          });
-          rowH = Math.max(rowH, cy - yy);
-        }
-        yy += rowH + 6;
+  function itemOk(p, it) { return it.kind === 'train' ? SK().canTrain(p, it.t).ok : ST().canBuy(p, it.id).ok; }
+  function trainingTab(c, hit, U, x, y, w, h, p) { // four category tabs across the top, then that category's cards
+    var cols0 = trainItems(p), T = ST(), env0 = fixedEnv(hit, U), titles = w >= 520 ? ['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY'] : ['OFFENSE', 'DEFENSE', 'UTILITY', 'MASTERY'], gap = 4, tw = (w - gap * 3) / 4, k, t = now(), cc = classColor(p);
+    st.cat = clamp(st.cat | 0, 0, 3);
+    for (k = 0; k < 4; k++) (function (kk) {
+      var tx = x + kk * (tw + gap), on = st.cat === kk, ok = cols0[kk].some(function (it) { return itemOk(p, it); }), hv = hov(env0, tx, y, tw, 44);
+      slab(c, tx, y + (on ? 0 : 3), tw, on ? 44 : 41, 7, on ? 'raised' : 'inset', hv && !on ? 'rgba(255,230,160,0.1)' : null);
+      if (on) { c.save(); c.fillStyle = kk === 3 ? cc : GOLD; c.shadowColor = c.fillStyle; c.shadowBlur = 8; c.fillRect(tx + 8, y + 40, tw - 16, 3); c.restore(); }
+      carve(c, fit(c, titles[kk], tw - 10, tw < 100 ? 11.5 : 13), tx + tw / 2, y + (on ? 21 : 24), tw < 100 ? 11.5 : 13, on ? GOLD2 : DIM, 'center', 'bold', 0.3);
+      if (ok && !on) { c.fillStyle = 'rgba(155,227,107,' + (0.6 + 0.4 * Math.sin(t * 4)) + ')'; c.beginPath(); c.arc(tx + tw - 10, y + 12, 4.5, 0, TAU); c.fill(); }
+      env0.tap(tx, y, tw, 44, function () { st.cat = kk; if (st.sc.training) st.sc.training.v = 0; });
+    })(k);
+    var py0 = y + 50;
+    pane(c, hit, U, 'training', x, py0, w, h - 50, function (env, px, py, pw) {
+      var inner = pw - 8, list = cols0[st.cat], cols = inner >= 760 ? 3 : inner >= 460 ? 2 : 1, gp = 8, bw = (inner - gp * (cols - 1)) / cols, per = Math.ceil(list.length / cols), yy0 = py + 2, bottom = yy0, ci;
+      if (st.cat === 3) { slab(c, px, yy0, inner, 36, 8, 'flat'); carve(c, T.colTitle(p.classId, 3).toUpperCase(), px + 12, yy0 + 18, 14, cc, 'left', 'bold', 1); plain(c, 'your class skills', px + inner - 10, yy0 + 18, 12, DIM, 'right'); yy0 += 44; }
+      for (ci = 0; ci < cols; ci++) {
+        var bx = px + ci * (bw + gp), cy = yy0, part = list.slice(ci * per, (ci + 1) * per);
+        part.forEach(function (it, n) {
+          var hh = trainCard(c, env, bx, cy, bw, p, it, null), nxt = part[n + 1], link = nxt && nxt.kind === 'talent' && nxt.nd.parent === it.id; // an arrow where one talent leads to the next
+          if (link) { var on = it.kind === 'talent' && T.rank(p, it.id) > 0; c.save(); c.strokeStyle = on ? GOLD : 'rgba(255,240,205,0.3)'; c.fillStyle = c.strokeStyle; c.lineWidth = on ? 3 : 2; c.beginPath(); c.moveTo(bx + 24, cy + hh); c.lineTo(bx + 24, cy + hh + 11); c.stroke(); c.beginPath(); c.moveTo(bx + 18, cy + hh + 7); c.lineTo(bx + 30, cy + hh + 7); c.lineTo(bx + 24, cy + hh + 13); c.closePath(); c.fill(); c.restore(); cy += hh + 12; }
+          else cy += hh + 8;
+        });
+        bottom = Math.max(bottom, cy);
       }
-      return yy;
+      return bottom + 4;
     });
   }
 
@@ -808,7 +832,7 @@
   }
   function ensureHero(p) {
     if (st.hero === p && st.cls === p.classId) return;
-    st.hero = p; st.cls = p.classId; st.view = 'tree'; st.ab = null; st.chgLook = null; st.sc = {}; G = null;
+    st.hero = p; st.cls = p.classId; st.view = 'tree'; st.ab = null; st.picked = false; st.sheet = 0; st.sheetT = 0; st.chgLook = null; st.sc = {}; G = null;
   }
   S.draw = function (c, hit, x, y, w, h, p, U) {
     if (!p) { plain(c, 'No hero yet', x + w / 2, y + h / 2, 14, DIM, 'center'); return; }
@@ -834,6 +858,7 @@
     c.save();
     if (st.tab === 'training') trainingTab(c, hit, U, x, by, w, bh, p); else abilitiesTab(c, hit, U, x, by, w, bh, p);
     c.restore();
+    if (st.drag && SK().AB[st.drag.id]) { var dab = SK().AB[st.drag.id]; c.save(); c.globalAlpha = 0.95; c.shadowColor = dab.col; c.shadowBlur = 14; iconBadge(c, st.drag.x, st.drag.y - 14, 22, dab, 'own', true, now()); c.shadowBlur = 0; carve(c, dab.name.toUpperCase(), st.drag.x, st.drag.y + 20, 12, GOLD2, 'center', 'bold', 0.4); c.restore(); }
     if (st.toast && now() - st.toast.t < 2.4) { // a short message that fades
       var al = Math.min(1, (2.4 - (now() - st.toast.t)) / 0.5), tw2 = Math.min(w - 20, 420); c.save(); c.globalAlpha = al; slab(c, x + (w - tw2) / 2, y + h - 52, tw2, 38, 8, 'raised'); carve(c, fit(c, st.toast.s, tw2 - 20, 12.5), x + w / 2, y + h - 32, 12.5, GOLD2, 'center', 'bold', 0.6); c.restore();
     }
@@ -844,11 +869,12 @@
     if (i < 0) return false;
     st.tab = TABS[i % 2][0]; return true;
   };
-  S.back = function () { // Escape: leave the attack picker before the window closes
+  S.back = function () { // Escape: close the details sheet, or leave the attack picker, before the window closes
     if (st.tab === 'abilities' && st.view === 'charge') { st.view = 'tree'; return true; }
+    if (st.tab === 'abilities' && st.sheet) { st.sheet = 0; return true; }
     return false;
   };
-  S.onOpen = function () { st.tab = 'abilities'; G = null; }; // Skills always opens on Abilities; the selection and scroll stay
+  S.onOpen = function () { st.tab = 'abilities'; st.picked = false; st.sheet = 0; st.sheetT = 0; G = null; }; // Skills always opens on Abilities; the selection and scroll stay
   S.title = function () { return st.tab === 'training' ? 'TRAINING' : 'ABILITIES'; };
   S.setTab = function (id) { if (TABS.some(function (t) { return t[0] === id; })) st.tab = id; };
   S.state = function () { return st; };

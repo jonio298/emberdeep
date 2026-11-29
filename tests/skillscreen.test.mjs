@@ -66,13 +66,18 @@ test('both tabs draw for every class with plain numbers, no Roman numerals', () 
   }
 });
 
-test('two tabs only: Talents and Training are one screen with four categories', () => {
+test('two tabs only: Talents and Training are one screen with four category tabs across the top', () => {
   const env = boot('thief', 20);
   assert.equal(env.has('TALENTS'), false); assert.equal(env.has('CHARGES'), false);
   env.SS.setTab('training'); env.draw();
-  for (const n of ['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY']) assert.ok(env.has(n), n);
-  for (const n of ['Might', 'Ferocity', 'Accuracy', 'Sorcery', 'Bloodlust', 'Vigor', 'Bulwark', 'Mending', 'Unbreakable', 'Tempo', 'Swiftness', 'Focus', 'Scholar', 'Quickening', 'Knife Mastery', 'Shadow Reset']) assert.ok(env.has(n), n);
-  assert.equal(env.has('Toughness') || env.has('Plating') || env.has('Precision') || env.has('Executioner'), false, 'the duplicate talents are retired');
+  for (const n of ['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY']) assert.ok(env.has(n), n + ' is a tab');
+  const want = [['Might', 'Ferocity', 'Accuracy', 'Sorcery', 'Bloodlust'], ['Vigor', 'Bulwark', 'Mending', 'Unbreakable'], ['Tempo', 'Swiftness', 'Focus', 'Scholar', 'Quickening'], ['Knife Mastery', 'Shadow Reset']];
+  want.forEach((names, cat) => {
+    env.tapText(['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY'][cat]); assert.equal(env.SS.state().cat, cat);
+    for (const n of names) assert.ok(env.has(n), n + ' under tab ' + cat);
+    assert.equal(env.has(want[(cat + 1) % 4][0]), false, 'only this category is listed');
+    assert.equal(env.has('Toughness') || env.has('Plating') || env.has('Precision') || env.has('Executioner'), false, 'the duplicate talents are retired');
+  });
 });
 
 test('the spell tree: every spell of the class has a place, arrows only come from earlier spells', () => {
@@ -285,4 +290,51 @@ test('the HUD slot labels are plain 1 to 4 and unlearned spells say so', () => {
   const src = read('main.js');
   assert.ok(src.includes("name==='spell1'?'1':name==='spell2'?'2':name==='spell3'?'3':name==='spell4'?'4'"));
   assert.ok(src.includes('LEARN IT'));
+});
+
+test('narrow screens: the tree fills the height; picking a spell shows a bottom bar; DETAILS slides the page up over the tree and back down', () => {
+  const env = boot('thief', 30, 400, 900); const st = env.SS.state();
+  assert.equal(st.narrow, true); assert.equal(st.picked, false);
+  assert.equal(env.has('LEVEL UP'), false, 'no bar until a spell is tapped');
+  assert.equal(env.has('DETAILS'), false);
+  const tree = () => env.hits().find(h => h.h > 400 && h.w >= 380); // the tree scrolls over the whole body
+  assert.ok(tree(), 'the tree pane stretches to the bottom');
+  env.tapText('Throwing Knives'); assert.equal(st.picked, true);
+  assert.ok(env.has('DETAILS') && (env.has('LEVEL UP') || env.has('LEARN')), 'the bar appears with DETAILS and the level button');
+  assert.equal(env.has('PUT ON A BUTTON'), false, 'the page is closed');
+  env.tapText('DETAILS'); assert.equal(st.sheet, 1); st.sheetT = 1; env.draw();
+  assert.ok(env.has('PUT ON A BUTTON') && env.has('TAP'), 'the page now covers the tree');
+  assert.equal(env.SS.back(), true); assert.equal(st.sheet, 0);
+  st.sheetT = 0; env.draw(); assert.equal(env.has('PUT ON A BUTTON'), false);
+  env.tapText('DETAILS'); st.sheetT = 1; env.draw(); env.tapText('DETAILS'); assert.equal(st.sheet, 0, 'the same button slides it back down');
+});
+
+test('hold a learned spell icon in the tree and drag it onto button 1-4; letting go anywhere else changes nothing', () => {
+  const env = boot('wizard', 30); const { player: p, SS } = env;
+  give(env, 'wizard_spell2', 1); give(env, 'bolt', 1); p.slots = ['wizard_spell1', null, null, null]; p.slotSeen = { wizard_spell1: 1, wizard_spell2: 1, bolt: 1 }; env.draw();
+  const node = env.texts.filter(t => t.s === 'Icicle' || t.s === 'Icicle Cannon' || t.s === 'Cannon').find(t => env.top(t.x, t.y));
+  assert.ok(node, 'the icon is in the tree');
+  const q = env.top(node.x, node.y - 30), realNow = Date.now; let fake = realNow(); Date.now = () => fake;
+  try { q.cb(node.x, node.y - 30); fake += 400; q.cb(node.x + 30, node.y - 10); } finally { Date.now = realNow; }
+  assert.ok(SS.state().drag, 'picked up after a short hold'); assert.equal(SS.state().drag.id, 'bolt');
+  env.draw();
+  const chip = env.texts.filter(t => t.s === '4').sort((a, b) => a.y - b.y)[0];
+  SS.dragEnd(chip.x + 20, chip.y + 14, true);
+  assert.equal(p.slots[3], 'bolt'); assert.equal(SS.state().drag, null);
+  // a drop on empty ground, and a quick drag (a scroll), leave the buttons as they are
+  const snap = env.arr(p.slots); env.draw();
+  const n2 = env.texts.find(t => t.s === 'Frost Nova' && env.top(t.x, t.y)); const q2 = env.top(n2.x, n2.y - 30);
+  q2.cb(n2.x, n2.y - 30); q2.cb(n2.x, n2.y + 20); assert.equal(SS.state().drag, null); SS.dragEnd(2, 2, true); assert.equal(env.arr(p.slots), snap);
+  SS.state().drag = { id: 'wizard_spell2', from: -1, x: 3, y: 3 }; SS.dragEnd(3, 3, true); assert.equal(env.arr(p.slots), snap);
+  // an unlearned spell cannot be picked up
+  const orb = env.texts.find(t => t.s === 'Arcane Orb' && env.top(t.x, t.y)); assert.ok(orb);
+  const q3 = env.top(orb.x, orb.y - 30); fake = Date.now(); Date.now = () => fake;
+  try { q3.cb(orb.x, orb.y - 30); fake += 400; q3.cb(orb.x + 40, orb.y); } finally { Date.now = realNow; }
+  assert.equal(SS.state().drag, null); SS.dragEnd(0, 0, false);
+});
+
+test('the spell tree is drawn 40% smaller', () => {
+  const env = boot('necromancer', 45, 900); const size = h => Math.max(...env.hits().map(q => q.h));
+  const hit = env.hits().find(q => q.w < 100 && q.h > 40 && q.h < 90);
+  assert.ok(hit, 'a tree cell exists'); assert.ok(hit.h <= 122 * 0.6 + 1, 'a row is 60% of its old height (' + hit.h + ')');
 });

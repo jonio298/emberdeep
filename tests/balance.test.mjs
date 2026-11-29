@@ -155,7 +155,7 @@ test('the spell table matches the numbers in the real spell code', () => {
     [classes, /2\.4 \* sm\(p, 1\), 6, 'fire'/, 'Fireball 2.4'], [classes, /1\.8 \* sm\(p, 2\), 'frost'/, 'Frost Nova 1.8'], [classes, /0\.8 \* sm\(p, 1\), 3, 'shard'/, 'Knives 0.8 x 3'],
     [charge, /dmg \* 1\.7 \* scale, 'slash'/, 'Blade Storm 1.7 x 3'], [charge, /dmg \* 4\.5 \* scale, 'slash'/, 'Dragon Rush 4.5'], [charge, /dmg: dmg \* 1\.8 \* scale, flash: 1/, 'Lightning Spear 1.8 x 4'],
     [charge, /dmg \* 0\.45 \* scale, 'frost'/, 'Blizzard pulses'], [charge, /dmg \* 0\.8 \* scale, 'frost'/, 'Blizzard spikes'], [charge, /rad: 52, dmg: dmg \* 3 \* scale/, 'Meteor 3 x 5'],
-    [charge, /dmg \* 4\.5 \* scale, 'drain'/, 'Soul Spear 4.5'], [charge, /dmg \* 4 \* scale, 'poison'\); status\(f, 'slow', 3\.5/, 'Plague Nova 4'], [charge, /dmg \* 2\.0 \* scale, 'drain'/, 'Army 2.0'],
+    [read('soulspear.js'), /impact: 1\.0, tick: 0\.4, ticks: 8/, 'Soul Spear 1.0 + 8 x 0.4'], [charge, /dmg \* 4 \* scale, 'poison'\); status\(f, 'slow', 3\.5/, 'Plague Nova 4'], [charge, /dmg \* 2\.0 \* scale, 'drain'/, 'Army 2.0'],
     [charge, /dmg \* 4 \* scale, 'poison'\); status\(f, 'slow', 3, 0\.5/, 'Venom Burst 4'], [charge, /dmg \* 2 \* scale, 'shadow'/, 'Phantom Blades 2 x 2']];
   for (const [src, re, what] of checks) assert.match(src, re, what + ' is in the code');
 });
