@@ -71,6 +71,10 @@
     }
     return undefined;
   }
+  function lcall(name, fn, ctx, cam) { // draw a spell layer while watching its glows, so every spell gives off light (spelllight.js)
+    var SL = CC.SpellLight; if (SL) SL.begin(ctx);
+    try { return call(name, fn, ctx, cam); } finally { if (SL) SL.end(ctx); }
+  }
   function has(name, fn) { return !!(CC[name] && typeof CC[name][fn] === 'function'); }
   function uiOpen() { return !!(CC.UI && typeof CC.UI.isOpen === 'function' && CC.UI.isOpen()); } // skill tree / pack / map overlay
 
@@ -1449,13 +1453,13 @@
       call('Enemies', 'draw', ctx, cam);
       call('Classes', 'draw', ctx, cam);
       call('Ambience', 'draw', ctx, cam); // frogs and ripples by the pond
-      call('Skills','draw',ctx,cam);
+      lcall('Skills','draw',ctx,cam);
       call('Wounds','draw',ctx,cam);call('LevelBurst','draw',ctx,cam);call('HeroBlood','draw',ctx,cam);call('DrainChain','draw',ctx,cam);
       call('Multiplayer','drawWorld',ctx,cam);
       call('Defense','drawWorld',ctx,cam);
       if(!endless && !s.coop)call('EggQuest','drawCompanion',ctx,cam);
       if(s.area==='tree-ascent')call('TreeAscent','drawEggs',ctx,cam);
-      call('Charge', 'draw', ctx, cam);
+      lcall('Charge', 'draw', ctx, cam);
       call('SmokeBomb', 'drawFront', ctx, cam); // pale billows, wisps and glints over the top
       if (!endless) call('QuestNav', 'draw', ctx, cam);
       call('BossArrows', 'draw', ctx, cam); // purple arrows to activated bosses and special monsters that are off screen
@@ -1467,10 +1471,11 @@
         call('HauntedPond', 'drawCombatFocus', ctx, dcam); // projectiles and slash arcs above opaque mist
         call('HauntedPond', 'drawHeroFocus', ctx, dcam); // player is always on top of pond fog
       }
-      call('Vfx','draw',ctx,cam); // spell particles, nova rings, explosions and lightning
+      lcall('Vfx','draw',ctx,cam); // spell particles, nova rings, explosions and lightning
       call('Vfx','drawDarkness',ctx,cam); // the Patchwork Horror's dark
       if (endless) CC.Endless.draw(ctx, cam);
-      call('SpellCharge','draw',ctx,cam); // illuminated aiming circle overlays the ground
+      lcall('SpellCharge','draw',ctx,cam); // illuminated aiming circle overlays the ground
+      call('SpellLight','draw',ctx,cam); // the light every spell, shot and fire gives off, over the darkness (day: faint, night: bright)
     } else {
       if (has('Town', 'draw')) call('Town', 'draw', ctx, cam);
       else { drawFallbackFloor(); call('Classes', 'drawPlayer', ctx, cam); }
