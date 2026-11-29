@@ -1,18 +1,16 @@
-/* skillscreen.js - the Skills screen, in the game's iron & leather look.
+/* skillscreen.js - the Skills screen, in the game's iron & leather look. Two tabs, laid out like Diablo II:
  *
- * Three tabs:
- *   ABILITIES  your four equipped buttons, the Hold Basic Attack choice, and every ability of your class (filter All / Unlocked / Equipped).
- *              Tap an ability to open its page: TAP and HOLD side by side with the real mana and cooldown, then its upgrades (Power, Reach, Haste,
- *              Effect, Mastery) and its synergy. Equip / Move / Clear are explicit buttons (assignment mode: choose a button, confirm a swap).
- *              A card can also be carried (hold it for a moment, then drag) onto a button. The Hold Basic Attack picker lives here too.
- *   TALENTS    the permanent tree: Offense, Defense, Utility and the class Mastery, with the prerequisite links drawn between skills.
- *   TRAINING   the repeatable improvements.
- * Wide screens split the Abilities tab (list left, page right); narrow ones show one at a time with a Back button. Everything below the tabs scrolls
- * (wheel, or drag); a tap fires on release so scrolling never buys anything. Ranks and levels are plain numbers.
- * Keys 1 / 2 / 3 switch tabs while the screen is open; Escape steps back (cancel equip, leave a page) before it closes.
+ *   ABILITIES  your four buttons (and the attack charge) along the top; below, the SPELL TREE: icons joined by arrows to the spells they unlock, forking
+ *              where a spell opens two others. Every spell has a level 1-99: click the green + on an icon (or LEVEL UP in its page) to spend one skill
+ *              point. A spell needs its character level and at least one level in each spell with an arrow into it. Tap an icon to read its page: put it on
+ *              a button with one tap, TAP and HOLD costs, what each level adds, synergies (spells that boost each other) and what it needs.
+ *   TRAINING   the talents and the repeatable training skills together, in four categories: Offense, Defense, Utility and Class Mastery. Spent with
+ *              training points (one per character level, separate from skill points).
+ * Wide screens put the tree beside the page; narrow ones stack them. Everything scrolls (wheel or drag) and a tap fires on release, so a scroll never buys
+ * anything. Keys 1 / 2 switch tabs; Escape leaves the attack picker before the window closes. Ranks and levels are plain numbers.
  *
  * API (CC.SkillScreen): draw(c, addHit, x, y, w, h, p, U)  key(code)  back()  wheel(dy)  onOpen()  dragEnd(x,y,released)  title()  setTab(id)  state()
- *   icon(c, ability, cx, cy, R)  hubFrame / hubTab (plain fallback chrome)  rune()  RUNE_NAMES  roman(n) (the hub's fallback tabs only)
+ *   icon(c, spell, cx, cy, R)  hubFrame / hubTab (plain fallback chrome)  rune()  RUNE_NAMES  roman(n) (the hub's fallback tabs only)
  * U (from ui.js): { mouse:{x,y}, clock:seconds, close:fn, say:fn }. Reads CC.SkillTree, CC.Skills, CC.SpellPairs and CC.SpellCharge.abilityInfo (real costs).
  */
 (function (root) {
@@ -20,7 +18,7 @@
   var CC = root.CC = root.CC || {}, S = CC.SkillScreen = {}, TAU = Math.PI * 2;
   var FONT = 'Georgia, "Palatino Linotype", "Book Antiqua", serif';
   var GOLD = '#e8b04a', GOLD2 = '#ffd98a', LOCK = '#6f675a', RED = '#b0604f', GOOD = '#9be36b', DIM = '#8f8576', TEXT = '#e6dcc6';
-  var st = { tab: 'abilities', view: 'list', ab: null, lastAb: null, sub: 'details', filter: 'all', mode: null, node: null, chgLook: null, sc: {}, hero: null, cls: null, drag: null, flash: {}, toast: null, mouse: null, narrow: false };
+  var st = { tab: 'abilities', view: 'tree', ab: null, chgLook: null, sc: {}, hero: null, cls: null, drag: null, flash: {}, toast: null, mouse: null, narrow: false };
 
   /* ---------- small helpers ---------- */
   var ROMANS = [[90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
@@ -297,10 +295,10 @@
   function clickFx() { try { if (CC.Audio && CC.Audio.fx) CC.Audio.fx('click', { vol: 0.6, gap: 60 }); } catch (e) { /* silent */ } }
   function anyAffordable(p) {
     var T = ST(), K = SK(), out = { abilities: false, talents: false, training: false };
+    if (K && K.list && K.points(p) > 0) K.list(p.classId).forEach(function (a) { if (K.canBuy(p, a.id).ok) out.abilities = true; });
     if (T.points(p) < 1) return out;
-    T.nodes(p.classId).forEach(function (nd) { if (T.canBuy(p, nd.id).ok) out.talents = true; });
+    T.nodes(p.classId).forEach(function (nd) { if (T.canBuy(p, nd.id).ok) out.training = true; });
     if (K && K.TRAIN) K.TRAIN.forEach(function (t) { if (K.canTrain(p, t).ok) out.training = true; });
-    if (K && K.list) K.list(p.classId).forEach(function (a) { K.KEYS.forEach(function (k) { if (K.canBuy(p, a.id, k).ok) out.abilities = true; }); });
     return out;
   }
 
@@ -481,188 +479,28 @@
     c.restore();
   }
 
-  /* ---------- equipping: assign, move, swap, clear ---------- */
+  /* ---------- helpers for spells ---------- */
   var lastU = null;
-  function equipTo(p, slot, id) { // CC.Skills.assign keeps its swap rules: an ability already on another button trades places
+  function equipTo(p, slot, id) { // CC.Skills.assign keeps its swap rules: a spell already on another button trades places
     var Sk = SK(), a = Sk && Sk.AB[id]; if (!a || !p.slots) return false;
+    if (Sk.level(p, id) < 1) { say(lastU, 'LEARN ' + a.name.toUpperCase() + ' FIRST'); return false; }
     if (p.slots[slot] === id) { say(lastU, a.name.toUpperCase() + ' IS ALREADY ON BUTTON ' + (slot + 1)); return false; }
+    var out = Sk.AB[p.slots[slot]];
     if (!Sk.assign(p, slot, id)) { say(lastU, a.name.toUpperCase() + ' UNLOCKS AT LEVEL ' + a.lvl); return false; }
-    st.ab = id; markFlash('slot' + slot); say(lastU, a.name.toUpperCase() + ' EQUIPPED ON BUTTON ' + (slot + 1)); queueSave(); return true;
+    st.ab = id; markFlash('slot' + slot);
+    say(lastU, a.name.toUpperCase() + ' ON BUTTON ' + (slot + 1) + (out && p.slots.indexOf(out.id) >= 0 ? '  ·  ' + out.name.toUpperCase() + ' SWAPPED' : out ? '  ·  ' + out.name.toUpperCase() + ' TAKEN OFF' : ''));
+    queueSave(); return true;
   }
   function clearSlot(p, slot) {
     var a = SK().AB[p.slots[slot]]; if (!a) return false;
-    p.slots[slot] = null; markFlash('slot' + slot); say(lastU, 'BUTTON ' + (slot + 1) + ' CLEARED  ·  ' + a.name.toUpperCase() + ' STAYS UNLOCKED'); queueSave(); return true;
+    p.slots[slot] = null; markFlash('slot' + slot); say(lastU, a.name.toUpperCase() + ' TAKEN OFF BUTTON ' + (slot + 1)); queueSave(); return true;
   }
-  // four big buttons: tap one to choose it, or (while a card is carried) drop onto one
-  function slotTargets(c, env, x, y, w, h, p, AB, o) {
-    var gap = 6, bw = (w - gap * 3) / 4, k, t = now();
-    for (k = 0; k < 4; k++) {
-      var bx = x + k * (bw + gap), id = p.slots[k], a = AB[id], picked = st.mode && st.mode.pick === k, hv = hov(env, bx, y, bw, h);
-      slab(c, bx, y, bw, h, 7, 'inset', picked ? 'rgba(232,176,74,0.28)' : hv ? 'rgba(255,230,160,0.1)' : null);
-      c.save(); c.globalAlpha = picked ? 1 : 0.45 + 0.35 * Math.sin(t * 5 + k); c.strokeStyle = GOLD; c.lineWidth = picked ? 2.2 : 1.4; rrPath(c, bx + 2, y + 2, bw - 4, h - 4, 6); c.stroke(); c.restore();
-      carve(c, String(k + 1), bx + 11, y + 12, 14, GOLD2, 'left', 'bold', 0);
-      carve(c, KEYCAPS[k], bx + bw - 8, y + 12, 11, '#8a7c6c', 'right', 'bold', 0);
-      if (a) { iconBadge(c, bx + bw / 2, y + 28, 12, a, lv(p) < a.lvl ? 'lock' : 'own', false, t); carve(c, fit(c, a.name, bw - 8, 11.5), bx + bw / 2, y + h - 10, 11.5, TEXT, 'center', 'bold', 0); }
-      else carve(c, 'EMPTY', bx + bw / 2, y + h / 2 + 3, 12, '#8a7c6c', 'center', 'bold', 0.6);
-      flashRing(c, 'slot' + k, bx + bw / 2, y + h / 2, 16);
-      if (o.tap) (function (kk) { env.tap(bx, y, bw, h, function () { o.tap(kk); }); })(k);
-      if (o.drop) dropRects.push({ slot: k, x: bx, y: y, w: bw, h: h });
-    }
+  function learn(p, id) {
+    var Sk = SK(), a = Sk.AB[id]; if (!a || !Sk.buy(p, id)) return false;
+    markFlash('n' + id); say(lastU, a.name.toUpperCase() + (Sk.level(p, id) === 1 ? ' LEARNED' : ' LEVEL ' + Sk.level(p, id)) + '  ·  ' + Sk.points(p) + ' SKILL POINTS LEFT'); queueSave(); return true;
   }
-  // the bar above the panes while an equip / fill / clear is under way, or a card is being carried; returns its height
-  function modeBar(c, hit, U, x, y, w, p) {
-    var Sk = SK(), AB = Sk.AB, m = st.mode, env = fixedEnv(hit, U), pad = 8, tH = 58, hh;
-    if (st.drag) { // carrying a card: drop it on a button
-      var da = AB[st.drag.id]; hh = 22 + tH + pad * 2;
-      slab(c, x, y, w, hh, 8, 'raised', 'rgba(232,176,74,0.1)');
-      carve(c, 'DROP ' + (da ? da.name.toUpperCase() : '') + ' ON A BUTTON  ·  LET GO ELSEWHERE TO CANCEL', x + w / 2, y + 14, 11.5, GOLD2, 'center', 'bold', 0.6);
-      slotTargets(c, env, x + pad, y + 24, w - pad * 2, tH, p, AB, { drop: true });
-      return hh + 6;
-    }
-    var a = m.id && AB[m.id], title, sub = null, btns;
-    if (m.type === 'assign') {
-      if (!a || lv(p) < a.lvl) { st.mode = null; return 0; }
-      if (m.pick == null) { title = 'Choose a button for ' + a.name; btns = [['CANCEL', function () { st.mode = null; }]]; }
-      else {
-        var occ = AB[p.slots[m.pick]], from = p.slots.indexOf(m.id);
-        title = from >= 0 && occ ? occ.name + ' trades to button ' + (from + 1) + '; ' + a.name + ' takes button ' + (m.pick + 1) + '.' : a.name + ' replaces ' + (occ ? occ.name : 'nothing') + ' on button ' + (m.pick + 1) + (occ ? '. ' + occ.name + ' stays unlocked.' : '.');
-        btns = [['CONFIRM', function () { equipTo(p, m.pick, m.id); st.mode = null; }, true], ['BACK', function () { m.pick = null; }]];
-      }
-    } else if (m.type === 'fill') { title = 'Choose an ability for button ' + (m.slot + 1); btns = [['CANCEL', function () { st.mode = null; }]]; }
-    else if (m.type === 'clear') {
-      var k0 = p.slots.indexOf(m.id), ca = AB[m.id]; if (k0 < 0 || !ca) { st.mode = null; return 0; }
-      title = 'Clear button ' + (k0 + 1) + '? ' + ca.name + ' stays unlocked and can be equipped again.'; btns = [['CLEAR', function () { clearSlot(p, k0); st.mode = null; }, true], ['KEEP', function () { st.mode = null; }]];
-    } else { st.mode = null; return 0; }
-    var bw = 92, bwTot = btns.length * (bw + 6), tl = lines(c, title, w - pad * 2 - bwTot - 6, 13.5, 'bold'), top = Math.max(46, tl.length * 18 + 14);
-    hh = top + (m.type === 'assign' && m.pick == null ? tH + pad : 0) + pad;
-    slab(c, x, y, w, hh, 8, 'raised', 'rgba(232,176,74,0.1)');
-    var i; for (i = 0; i < tl.length && i < 3; i++) plain(c, tl[i], x + pad + 4, y + 9 + i * 18 + 9, 13.5, TEXT, 'left', 'bold');
-    btns.forEach(function (b, j) { button(c, env, x + w - pad - (btns.length - j) * (bw + 6) + 6, y + (top - 40) / 2 + 1, bw, 40, b[0], b[1], { tint: b[2] ? GOOD : null, col: b[2] ? '#d6ffbe' : GOLD2 }); });
-    if (m.type === 'assign' && m.pick == null) slotTargets(c, env, x + pad, y + top, w - pad * 2, tH, p, AB, { tap: function (k) {
-      var cur = p.slots[k];
-      if (cur === m.id) { say(U, a.name.toUpperCase() + ' IS ALREADY ON BUTTON ' + (k + 1)); st.mode = null; }
-      else if (!cur) { equipTo(p, k, m.id); st.mode = null; }
-      else m.pick = k;
-    } });
-    return hh + 6;
-  }
-
-  /* ---------- the thumb-button cluster, as it is on the real HUD ---------- */
-  var CLUSTER = [[0, -80, 8, 25], [1, -62, -56, 25], [2, -140, -22, 23], [3, -126, -88, 23]]; // slot, dx, dy, radius: main.js layout(), relative to the ATK button
-  function cluster(c, env, x, y, w, p, AB, sel) { // returns its height; tapping a button begins equipping the selected ability there
-    var h = 150, ox = x + w / 2 + 62, oy = y + 118, t = now();
-    slab(c, x, y, w, h, 8, 'inset');
-    carve(c, 'YOUR BUTTONS', x + 12, y + 14, 11.5, DIM, 'left', 'bold', 1);
-    [['ATK', 0, 0, 34, '#7a5ad0'], ['DASH', 2, -76, 20, '#5a8aa8']].forEach(function (b) {
-      var bx = ox + b[1], by = oy + b[2], br = b[3]; c.save(); c.globalAlpha = 0.55;
-      c.beginPath(); c.arc(bx, by, br, 0, TAU); c.fillStyle = 'rgba(16,10,24,0.85)'; c.fill(); c.strokeStyle = b[4]; c.lineWidth = 1.6; c.stroke();
-      carve(c, b[0], bx, by + 0.5, Math.max(8, br * 0.4), b[4], 'center', 'bold', 0.4); c.restore();
-    });
-    CLUSTER.forEach(function (d) {
-      var k = d[0], cx = ox + d[1], cy = oy + d[2], R = d[3], id = p.slots[k], a = AB[id], here = a && sel && a.id === sel.id;
-      c.save(); c.fillStyle = 'rgba(0,0,0,0.4)'; c.beginPath(); c.arc(cx + 1, cy + 3, R + 1, 0, TAU); c.fill();
-      c.beginPath(); c.arc(cx, cy, R, 0, TAU); c.fillStyle = a ? hex(a.col, 0.3) : 'rgba(46,38,30,0.95)'; c.fill();
-      c.lineWidth = here ? 3 : 2; c.strokeStyle = here ? GOLD2 : a ? a.col : '#4f463a'; c.stroke(); c.restore();
-      if (a) iconBadge(c, cx, cy + 2, R * 0.66, a, lv(p) < a.lvl ? 'lock' : 'own', false, t); else carve(c, '+', cx, cy + 1, 16, '#8a7c6c', 'center', 'bold', 0);
-      carve(c, String(k + 1), cx - R * 0.72, cy - R * 0.72, 12, here ? GOLD2 : '#d6c9ae', 'center', 'bold', 0);
-      flashRing(c, 'slot' + k, cx, cy, R);
-      if (sel && lv(p) >= sel.lvl) env.tap(cx - R - 4, cy - R - 4, 2 * R + 8, 2 * R + 8, function () { if (p.slots[k] === sel.id) { say(lastU, sel.name.toUpperCase() + ' IS ALREADY ON BUTTON ' + (k + 1)); return; } if (!p.slots[k]) { equipTo(p, k, sel.id); return; } st.mode = { type: 'assign', id: sel.id, pick: k }; });
-    });
-    plain(c, 'Tap a button to put', x + 14, y + 40, 12, DIM); plain(c, (sel ? sel.name : 'an ability') + ' there.', x + 14, y + 56, 12, DIM);
-    plain(c, 'Q E R T on a keyboard.', x + 14, y + 80, 11.5, '#6f675a');
-    return h;
-  }
-
-  /* ---------- the ability list (left side, or the whole screen when narrow) ---------- */
-  function slotCard(c, env, x, y, w, h, k, p, AB) {
-    var id = p.slots[k], a = AB[id], on = a && st.ab === id, hv = hov(env, x, y, w, h), t = now(), filling = st.mode && st.mode.type === 'fill' && st.mode.slot === k;
-    slab(c, x, y, w, h, 8, on ? 'raised' : 'inset', filling ? 'rgba(232,176,74,0.25)' : on ? hex(a.col, 0.14) : hv ? 'rgba(255,230,160,0.08)' : null);
-    c.save(); c.fillStyle = 'rgba(0,0,0,0.5)'; c.beginPath(); c.arc(x + 15, y + 15, 10.5, 0, TAU); c.fill(); c.lineWidth = 1.2; c.strokeStyle = on ? GOLD2 : '#6a5f4e'; c.stroke(); c.restore();
-    carve(c, String(k + 1), x + 15, y + 15.5, 13, GOLD2, 'center', 'bold', 0);
-    carve(c, KEYCAPS[k], x + w - 8, y + 12, 10.5, '#8a7c6c', 'right', 'bold', 0);
-    if (a) {
-      iconBadge(c, x + 20, y + h - 20, 14, a, lv(p) < a.lvl ? 'lock' : 'own', false, t);
-      carve(c, fit(c, a.name, w - 48, 12.5), x + 40, y + h / 2 + 2, 12.5, on ? GOLD2 : TEXT, 'left', 'bold', 0.2);
-      var inf = SC() && SC().abilityInfo ? SC().abilityInfo(p, a.id) : null, mana = inf && inf.tap.mana != null ? f1(inf.tap.mana) + ' mana' : '';
-      plain(c, mana, x + 40, y + h - 12, 11.5, DIM, 'left', 'bold');
-    } else {
-      c.save(); c.globalAlpha = 0.5; c.setLineDash && c.setLineDash([4, 4]); c.strokeStyle = '#8a7c6c'; c.lineWidth = 1.2; rrPath(c, x + 5, y + 5, w - 10, h - 10, 6); c.stroke(); c.restore();
-      carve(c, 'EMPTY', x + w / 2 + 6, y + h / 2 - 1, 13, '#8a7c6c', 'center', 'bold', 0.6);
-      plain(c, 'tap to choose', x + w / 2 + 6, y + h - 12, 11, '#6f675a', 'center');
-    }
-    flashRing(c, 'slot' + k, x + w / 2, y + h / 2, 20);
-    env.tap(x, y, w, h, function () {
-      if (a) { st.ab = id; st.mode = null; if (st.narrow) st.view = 'detail'; }
-      else st.mode = { type: 'fill', slot: k };
-    }, a ? { drag: { id: id, from: k } } : null);
-  }
-  function abCard(c, env, x, y, w, h, a, p) {
-    var lk = lv(p) < a.lvl, slot = p.slots.indexOf(a.id), on = st.ab === a.id, hv = hov(env, x, y, w, h), filling = st.mode && st.mode.type === 'fill' && !lk, t = now();
-    slab(c, x, y, w, h, 8, on ? 'raised' : 'inset', on ? hex(a.col, 0.16) : hv ? 'rgba(255,230,160,0.08)' : null);
-    if (on) { c.fillStyle = a.col; c.fillRect(x + 3, y + 8, 3, h - 16); }
-    if (filling) { c.save(); c.globalAlpha = 0.5 + 0.3 * Math.sin(t * 5); c.strokeStyle = GOLD; c.lineWidth = 1.6; rrPath(c, x + 2, y + 2, w - 4, h - 4, 6); c.stroke(); c.restore(); }
-    iconBadge(c, x + 30, y + h / 2, 19, a, lk ? 'lock' : slot >= 0 ? 'own' : 'avail', false, t);
-    var cw = w < 330 ? 80 : 98, tw = w - 58 - cw - 6;
-    carve(c, fit(c, a.name, tw, 14.5), x + 56, y + h / 2 - 9, 14.5, lk ? '#9a8a78' : on ? GOLD2 : TEXT, 'left', 'bold', 0.2);
-    plain(c, fit(c, a.desc, tw, 12, 'normal'), x + 56, y + h / 2 + 10, 12, DIM);
-    var cx = x + w - cw - 6, cy = y + h / 2 - 11;
-    if (slot >= 0) { chip(c, cx, cy, cw, 22, 'SLOT ' + (slot + 1), GOOD, true); checkMark(c, cx + 11, cy + 11, 8, GOOD); }
-    else if (lk) { chip(c, cx, cy, cw, 22, 'LEVEL ' + a.lvl, '#d98a6a', false); lockIcon(c, cx + 11, cy + 10, 9, '#d98a6a'); }
-    else chip(c, cx, cy, cw, 22, 'AVAILABLE', GOLD, false);
-    env.tap(x, y, w, h, function () {
-      if (st.mode && st.mode.type === 'fill') {
-        if (lk) { say(lastU, a.name.toUpperCase() + ' UNLOCKS AT LEVEL ' + a.lvl); return; }
-        equipTo(p, st.mode.slot, a.id); st.mode = null; return;
-      }
-      if (st.mode && st.mode.id !== a.id) st.mode = null;
-      st.ab = a.id; if (st.narrow) st.view = 'detail';
-    }, lk ? null : { drag: { id: a.id, from: -1 } });
-  }
-  function basicCard(c, env, x, y, w, p) { // the hold-ATK charge: not one of the four spell slots
-    var T = ST(), cl = T.chargeSkills(p.classId), cur = T.chargeSelected(p), cs = cl[cur], h = 70, t = now();
-    slab(c, x, y, w, h, 8, 'inset');
-    carve(c, 'HOLD BASIC ATTACK', x + 12, y + 14, 11.5, DIM, 'left', 'bold', 1);
-    medal(c, x + 30, y + 46, 15, { state: 'own', rune: runeFor(cs.id), col: classColor(p), t: t });
-    carve(c, fit(c, cs.name, w - 130, 14.5), x + 54, y + 38, 14.5, GOLD2, 'left', 'bold', 0.3);
-    plain(c, fit(c, cs.desc, w - 130, 11.5, 'normal'), x + 54, y + 56, 11.5, DIM);
-    button(c, env, x + w - 82, y + 20, 72, 44, 'CHANGE', function () { st.view = 'charge'; st.chgLook = cur; }, { px: 12 });
-    return h;
-  }
-  function listPane(c, hit, U, x, y, w, h, p) {
-    var Sk = SK(), AB = Sk.AB, lst = Sk.list(p.classId);
-    pane(c, hit, U, 'list', x, y, w, h, function (env, px, py, pw) {
-      var yy = py + 2, gap = 6, k, inner = pw - 8;
-      carve(c, 'EQUIPPED', px + 4, yy + 8, 12, GOLD, 'left', 'bold', 1.2); yy += 20;
-      var cols = inner >= 540 ? 4 : 2, cw = (inner - gap * (cols - 1)) / cols, ch = 62;
-      for (k = 0; k < 4; k++) slotCard(c, env, px + (k % cols) * (cw + gap), yy + Math.floor(k / cols) * (ch + gap), cw, ch, k, p, AB);
-      yy += Math.ceil(4 / cols) * (ch + gap) + 4;
-      yy += basicCard(c, env, px, yy, inner, p) + gap;
-      var da = SC() && SC().heldInfo ? SC().heldInfo(p.classId, 'dash') : null;
-      slab(c, px, yy, inner, 40, 8, 'flat');
-      carve(c, 'DASH', px + 12, yy + 14, 12, '#7fb0c8', 'left', 'bold', 1);
-      plain(c, fit(c, 'Its own button, not a spell slot' + (da ? '  ·  hold: ' + da.name.toLowerCase() : ''), inner - 70, 11.5, 'normal'), px + 12, yy + 29, 11.5, DIM);
-      yy += 40 + 12;
-      var unl = lst.filter(function (q) { return lv(p) >= q.lvl; }).length;
-      carve(c, 'ABILITIES', px + 4, yy + 8, 12, GOLD, 'left', 'bold', 1.2);
-      plain(c, unl + ' of ' + lst.length + ' unlocked', px + inner - 4, yy + 8, 12, DIM, 'right', 'bold'); yy += 20;
-      var fw = (inner - gap * 2) / 3;
-      [['all', 'ALL'], ['unlocked', 'UNLOCKED'], ['equipped', 'EQUIPPED']].forEach(function (f, i) {
-        var on = st.filter === f[0], fx = px + i * (fw + gap);
-        button(c, env, fx, yy, fw, 40, f[1], function () { st.filter = f[0]; }, { px: 11.5, tint: on ? classColor(p) : null, col: on ? '#fff3d6' : DIM });
-        if (on) checkMark(c, fx + 11, yy + 20, 8, '#fff3d6');
-      });
-      yy += 40 + gap + 2;
-      var shown = lst.filter(function (a) { return st.filter === 'unlocked' ? lv(p) >= a.lvl : st.filter === 'equipped' ? p.slots.indexOf(a.id) >= 0 : true; });
-      var gcols = inner >= 700 ? 2 : 1, gw = (inner - gap * (gcols - 1)) / gcols, rh = 62;
-      if (!shown.length) { plain(c, st.filter === 'equipped' ? 'Nothing is equipped yet.' : 'Nothing unlocked yet.', px + inner / 2, yy + 24, 13, DIM, 'center'); yy += 48; }
-      shown.forEach(function (a, i) { abCard(c, env, px + (i % gcols) * (gw + gap), yy + Math.floor(i / gcols) * (rh + gap), gw, rh, a, p); });
-      yy += Math.ceil(shown.length / gcols) * (rh + gap);
-      return yy + 4;
-    });
-  }
-
-  /* ---------- ability details: TAP and HOLD together, upgrades, synergy ---------- */
   function titleCase(s) { s = String(s || ''); return s === s.toUpperCase() ? s.toLowerCase().replace(/(^|\s)(\w)/g, function (m, a, b) { return a + b.toUpperCase(); }) : s; }
+  function valText(v, suffix) { return v == null || v !== v ? '—' : f1(v) + (suffix || ''); }
   function stat(c, x, y, w, h, label, value, note, col) {
     slab(c, x, y, w, h, 6, 'flat');
     plain(c, label, x + 9, y + 12, 11, DIM, 'left', 'bold');
@@ -686,145 +524,160 @@
     for (i = 0; i < o.extra.length; i++) yy += block(c, o.extra[i][0], x + 12, yy + 4, iw, 12.5, o.extra[i][1] || DIM, 17) + 4;
     return h;
   }
-  function valText(v, suffix) { return v == null || v !== v ? '—' : f1(v) + (suffix || ''); }
-  function detailsBody(c, env, x, y, w, p, a) {
-    var Sk = SK(), AB = Sk.AB, inf = SC() && SC().abilityInfo ? SC().abilityInfo(p, a.id) : null, iw = w - 8, yy = y, lk = lv(p) < a.lvl;
-    if (lk) { var mh = 36; slab(c, x + 4, yy, iw, mh, 7, 'flat', 'rgba(217,138,106,0.14)'); lockIcon(c, x + 20, yy + mh / 2 - 1, 12, '#d98a6a'); carve(c, 'LOCKED  ·  UNLOCKS AT LEVEL ' + a.lvl + '  ·  YOU ARE LEVEL ' + lv(p), x + 36, yy + mh / 2 + 0.5, 12, '#e0a890', 'left', 'bold', 0.4); yy += mh + 8; }
-    var r = Sk.effRank(p, a.id), er = Sk.rank(p, a.id, 'eff'), effLine = 'Effect — ' + a.eff.name + ' (rank ' + er + ' of ' + Sk.NODE.eff.max + '): ' + a.eff.desc + '.';
-    var tapMana = inf && inf.tap.mana, tapCd = inf && inf.tap.cd, baseCd = inf && inf.tap.baseCd;
-    yy += castCard(c, env, x + 4, yy, iw, { label: 'TAP', col: GOLD2, name: a.name, desc: (inf && inf.tapDesc) || a.desc,
-      stats: [['MANA', valText(tapMana), tapMana == null ? 'unavailable' : ''], ['COOLDOWN', valText(tapCd, 's'), tapCd == null ? 'unavailable' : baseCd != null && Math.abs(baseCd - tapCd) > 0.05 ? 'base ' + f1(baseCd) + 's' : '']],
-      extra: [[effLine, r > 0 ? '#bfe9a8' : DIM]] }) + 8;
-    var hd = inf && inf.hold;
-    if (hd) {
-      yy += castCard(c, env, x + 4, yy, iw, { label: 'HOLD', col: a.col, name: titleCase(hd.name), desc: hd.desc || 'A stronger, aimed version of this ability.',
-        stats: [['MANA', valText(hd.mana), hd.mana == null ? 'unavailable' : tapMana != null ? 'tap ' + f1(tapMana) : ''], ['COOLDOWN', valText(hd.cd, 's'), hd.cd == null ? 'unavailable' : tapCd != null ? 'tap ' + f1(tapCd) + 's' : '']],
-        extra: [['Hold the same ability button, aim, then release to cast the charged version. It is not a separate ability: there is nothing extra to equip.', DIM]] }) + 8;
-    } else if (inf) {
-      yy += castCard(c, env, x + 4, yy, iw, { label: 'HOLD', col: a.col, name: 'No charged version', desc: 'This ability has no separate charged cast. Holding its button does not add anything.' }) + 8;
+  function section(c, x, y, w, h, title) { slab(c, x, y, w, h, 8, 'inset'); carve(c, title, x + 14, y + 17, 12, GOLD, 'left', 'bold', 1.2); }
+  function arrow(c, a, b, R, on) {
+    var dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, sx = a.x + ux * (R + 6), sy = a.y + uy * (R + 6), ex = b.x - ux * (R + 9), ey = b.y - uy * (R + 9), col = on ? GOLD : 'rgba(255,240,205,0.32)';
+    c.save(); c.strokeStyle = col; c.fillStyle = col; c.lineWidth = on ? 3 : 2; c.lineCap = 'round'; if (!on && c.setLineDash) c.setLineDash([4, 4]);
+    c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke(); if (c.setLineDash) c.setLineDash([]);
+    c.beginPath(); c.moveTo(ex + ux * 9, ey + uy * 9); c.lineTo(ex - uy * 6, ey + ux * 6); c.lineTo(ex + uy * 6, ey - ux * 6); c.closePath(); c.fill(); c.restore();
+  }
+
+  /* ---------- ABILITIES: your buttons, the spell tree and the spell's page ---------- */
+  function strip(c, hit, U, x, y, w, p, small) { // the four buttons and the attack charge, always in view
+    var Sk = SK(), AB = Sk.AB, env = fixedEnv(hit, U), gap = 6, h = small ? 40 : 52, cw = (w - gap * 4) / 5, t = now(), T = ST(), k;
+    for (k = 0; k < 5; k++) {
+      var bx = x + k * (cw + gap), wideChip = cw >= 100;
+      if (k < 4) {
+        var id = p.slots[k], a = AB[id], on = a && st.ab === id, hv = hov(env, bx, y, cw, h);
+        slab(c, bx, y, cw, h, 8, on ? 'raised' : 'inset', on ? hex(a.col, 0.16) : hv ? 'rgba(255,230,160,0.08)' : null);
+        c.save(); c.fillStyle = 'rgba(0,0,0,0.5)'; c.beginPath(); c.arc(bx + 12, y + 12, 9.5, 0, TAU); c.fill(); c.lineWidth = 1; c.strokeStyle = on ? GOLD2 : '#6a5f4e'; c.stroke(); c.restore();
+        carve(c, String(k + 1), bx + 12, y + 12.5, 12, GOLD2, 'center', 'bold', 0);
+        if (a) {
+          var unl = Sk.level(p, id) < 1;
+          iconBadge(c, wideChip ? bx + 38 : bx + cw / 2, y + h / 2 + (small ? 2 : 3), small ? 12 : 15, a, unl || lv(p) < a.lvl ? 'lock' : 'own', false, t);
+          if (wideChip) carve(c, fit(c, a.name, cw - 62, 11.5), bx + 58, y + h / 2 + (small ? 2 : 3), 11.5, on ? GOLD2 : TEXT, 'left', 'bold', 0);
+        } else carve(c, 'EMPTY', bx + cw / 2 + (wideChip ? 8 : 0), y + h / 2 + 4, 11, '#8a7c6c', 'center', 'bold', 0.4);
+        flashRing(c, 'slot' + k, bx + cw / 2, y + h / 2, 18);
+        (function (kk, idd, aa) { env.tap(bx, y, cw, h, function () { if (aa) st.ab = idd; else say(U, 'BUTTON ' + (kk + 1) + ' IS EMPTY  ·  PICK A LEARNED SPELL AND PRESS ' + (kk + 1)); st.view = 'tree'; }); })(k, id, a);
+      } else {
+        var cl = T.chargeSkills(p.classId), cs = cl[T.chargeSelected(p)], hv2 = hov(env, bx, y, cw, h), onC = st.view === 'charge';
+        slab(c, bx, y, cw, h, 8, onC ? 'raised' : 'inset', onC ? hex(classColor(p), 0.16) : hv2 ? 'rgba(255,230,160,0.08)' : null);
+        carve(c, 'ATK HOLD', bx + cw / 2, y + (small ? 11 : 12), 10.5, DIM, 'center', 'bold', 0.5);
+        if (wideChip) carve(c, fit(c, cs.name, cw - 10, 12), bx + cw / 2, y + (small ? 27 : 33), 12, GOLD2, 'center', 'bold', 0);
+        else medal(c, bx + cw / 2, y + (small ? 28 : 32), small ? 9 : 11, { state: 'own', rune: runeFor(cs.id), col: classColor(p), t: t });
+        env.tap(bx, y, cw, h, function () { st.view = st.view === 'charge' ? 'tree' : 'charge'; st.chgLook = T.chargeSelected(p); });
+      }
     }
-    // what your upgrades add up to
-    var dm = Sk.dmgMul(p, a.id), rm = Sk.radMul(p, a.id), cm = Sk.cdMul(p, a.id), uh = 36 + 44 + Sk.KEYS.length * 28 + 56;
-    slab(c, x + 4, yy, iw, uh, 8, 'inset');
-    carve(c, 'YOUR UPGRADES', x + 16, yy + 14, 12, GOLD, 'left', 'bold', 1.2);
-    var sw = (iw - 24 - 12) / 3, sy = yy + 28;
-    stat(c, x + 16, sy, sw, 44, 'DAMAGE', '×' + dm.toFixed(2), '', GOLD2); stat(c, x + 16 + sw + 6, sy, sw, 44, 'REACH', '×' + rm.toFixed(2), '', GOLD2); stat(c, x + 16 + (sw + 6) * 2, sy, sw, 44, 'COOLDOWN', cm >= 1 ? 'normal' : '−' + Math.round((1 - cm) * 100) + '%', '', GOLD2);
-    var ry = sy + 54;
-    Sk.KEYS.forEach(function (key) {
-      var nd = Sk.NODE[key], rk2 = Sk.rank(p, a.id, key), nm = key === 'eff' ? a.eff.name : nd.name;
-      plain(c, fit(c, nm, iw * 0.4, 13, 'bold'), x + 16, ry + 12, 13, rk2 > 0 ? TEXT : DIM, 'left', 'bold');
-      pips(c, x + 16 + iw * 0.42, ry + 6, iw * 0.3, 11, rk2, nd.max, rk2 >= nd.max ? GOLD : a.col);
-      plain(c, rk2 + '/' + nd.max, x + iw - 8, ry + 12, 13, rk2 > 0 ? GOLD2 : DIM, 'right', 'bold'); ry += 28;
+    return h + 6;
+  }
+
+  function treePane(c, hit, U, x, y, w, h, p) {
+    var Sk = SK(), AB = Sk.AB, TR = Sk.TREE[p.classId] || {}, ids = Object.keys(TR), t = now();
+    var cols = 1, rows = 1; ids.forEach(function (id) { cols = Math.max(cols, TR[id].c + 1); rows = Math.max(rows, TR[id].r + 1); });
+    pane(c, hit, U, 'tree', x, y, w, h, function (env, px, py, pw) {
+      var cellW = clamp((pw - 12) / cols, 66, 124), rowH = 122, R = cellW < 82 ? 20 : 24, ox = px + Math.max(6, (pw - cols * cellW) / 2);
+      function pos(id) { var n = TR[id]; return { x: ox + (n.c + 0.5) * cellW, y: py + 12 + n.r * rowH + R + 8 }; }
+      ids.forEach(function (id) { TR[id].req.forEach(function (q) { arrow(c, pos(q), pos(id), R, Sk.level(p, q) > 0); }); }); // the arrows first, so icons sit on top
+      ids.forEach(function (id) {
+        var a = AB[id], ps = pos(id), L = Sk.level(p, id), can = Sk.canBuy(p, id), lk = lv(p) < a.lvl, sel = st.ab === id, slot = p.slots.indexOf(id), cx = ps.x - cellW / 2 + 2, cy = ps.y - R - 8;
+        var state = lk ? 'lock' : L > 0 ? 'own' : can.ok ? 'avail' : 'lock';
+        if (sel) slab(c, cx, cy, cellW - 4, rowH - 6, 9, 'raised', hex(a.col, 0.14)); else if (hov(env, cx, cy, cellW - 4, rowH - 6)) slab(c, cx, cy, cellW - 4, rowH - 6, 9, 'flat', 'rgba(255,230,160,0.06)');
+        if (state === 'avail') { c.save(); c.globalAlpha = 0.35 + 0.3 * Math.sin(t * 4); c.strokeStyle = GOOD; c.lineWidth = 2; c.beginPath(); c.arc(ps.x, ps.y, R + 5, 0, TAU); c.stroke(); c.restore(); }
+        iconBadge(c, ps.x, ps.y, R, a, state, sel, t);
+        flashRing(c, 'n' + id, ps.x, ps.y, R);
+        if (slot >= 0) { c.save(); c.fillStyle = '#1b130c'; c.beginPath(); c.arc(ps.x - R, ps.y - R + 2, 10, 0, TAU); c.fill(); c.lineWidth = 1.4; c.strokeStyle = GOLD2; c.stroke(); c.restore(); carve(c, String(slot + 1), ps.x - R, ps.y - R + 2.5, 12, GOLD2, 'center', 'bold', 0); }
+        var nl = wrap(c, a.name, cellW - 6, 11.5, 'bold'); if (nl.length > 2) nl = [fit(c, nl[0], cellW - 6, 11.5), fit(c, nl.slice(1).join(' '), cellW - 6, 11.5)];
+        nl.forEach(function (ln, i) { carve(c, ln, ps.x, ps.y + R + 16 + i * 13, 11.5, L > 0 ? TEXT : '#a89c88', 'center', 'bold', 0); });
+        var ly = ps.y + R + 16 + nl.length * 13 + 5;
+        if (L > 0) carve(c, 'LV ' + L, ps.x, ly, 13, GOLD2, 'center', 'bold', 0.3);
+        else if (can.ok) carve(c, 'LEARN', ps.x, ly, 12, GOOD, 'center', 'bold', 0.5);
+        else if (lk) carve(c, 'CHAR LV ' + a.lvl, ps.x, ly, 11.5, '#d98a6a', 'center', 'bold', 0);
+        else carve(c, 'LOCKED', ps.x, ly, 11.5, '#d98a6a', 'center', 'bold', 0.3);
+        env.tap(cx, cy, cellW - 4, rowH - 6, function () { st.ab = id; st.view = 'tree'; if (st.sc.detail) st.sc.detail.v = 0; });
+        if (can.ok) { // the Diablo-style + on the icon: one click, one level
+          var qx = ps.x + R - 2, qy = ps.y - R + 2;
+          c.save(); c.fillStyle = '#2f7a3a'; c.beginPath(); c.arc(qx, qy, 11, 0, TAU); c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#d6ffbe'; c.stroke(); c.restore();
+          carve(c, '+', qx, qy + 0.5, 17, '#fff', 'center', 'bold', 0);
+          env.tap(qx - 22, qy - 22, 44, 44, function () { st.ab = id; learn(p, id); });
+        }
+      });
+      return py + 12 + rows * rowH + 8;
     });
-    button(c, env, x + 16, ry + 4, iw - 24, 44, 'OPEN UPGRADES', function () { st.sub = 'upgrades'; if (st.sc.detail) st.sc.detail.v = 0; }, { px: 13 });
-    yy += uh + 8;
-    // where it sits on the real buttons
-    yy += cluster(c, env, x + 4, yy, iw, p, AB, a) + 8;
-    return yy;
   }
-  function nextText(p, a, key, r) {
-    var Sk = SK(), nd = Sk.NODE[key]; if (r >= nd.max) return 'Fully upgraded.';
-    if (key === 'pow') { var d = Sk.dmgMul(p, a.id); return 'Damage ×' + d.toFixed(2) + ' → ×' + (d + 0.1).toFixed(2) + '  (+10% of base).'; }
-    if (key === 'rad') { var m = Sk.radMul(p, a.id); return 'Reach ×' + m.toFixed(2) + ' → ×' + (m + 0.08).toFixed(2) + '.'; }
-    if (key === 'cdr') return 'Cooldown reduction ' + 5 * r + '% → ' + 5 * (r + 1) + '%.';
-    if (key === 'eff') return a.eff.name + ' rank ' + r + ' → ' + (r + 1) + ': ' + a.eff.desc + '.';
-    return '+60% damage and +2 Effect ranks.';
-  }
-  function reqList(p, a, key) { // the real gates, each with whether you meet it
-    var Sk = SK(), nd = Sk.NODE[key], r = Sk.rank(p, a.id, key), out = [], need = nd.need(a, r);
-    out.push([lv(p) >= a.lvl, 'Ability unlocked (level ' + a.lvl + ')']);
-    out.push([lv(p) >= need, 'Character level ' + need + (lv(p) < need ? '  (you are ' + lv(p) + ')' : '')]);
-    if (key === 'ult') { var pw = Sk.rank(p, a.id, 'pow'), ef = Sk.rank(p, a.id, 'eff'); out.push([pw >= 5, 'Power rank 5  (you have ' + pw + ')']); out.push([ef >= 2, 'Effect rank 2  (you have ' + ef + ')']); }
-    out.push([ST().points(p) >= 1, '1 skill point  (you have ' + ST().points(p) + ')']);
-    return out;
-  }
-  function upgradeCard(c, env, x, y, w, p, a, key) {
-    var Sk = SK(), nd = Sk.NODE[key], r = Sk.rank(p, a.id, key), cb = Sk.canBuy(p, a.id, key), maxed = r >= nd.max, t = now();
-    var name = key === 'eff' ? a.eff.name : nd.name, desc = key === 'eff' ? a.eff.desc : nd.desc, iw = w - 24;
-    var rq = maxed ? [] : reqList(p, a, key), nxt = nextText(p, a, key, r);
-    var h = 14 + 40 + 20 + blockH(c, desc, iw, 13, 18) + 4 + blockH(c, 'Next rank: ' + nxt, iw, 12.5, 17) + 6 + rq.length * 19 + 10;
-    slab(c, x, y, w, h, 8, cb.ok ? 'raised' : 'inset', cb.ok ? 'rgba(155,227,107,0.07)' : null);
-    medal(c, x + 28, y + 32, 16, { state: maxed ? 'max' : r > 0 ? 'own' : cb.ok ? 'avail' : 'lock', rune: runeFor(a.id + key), col: a.col, shape: key === 'ult' ? 'diamond' : 'round', t: t });
-    flashRing(c, 'u' + a.id + key, x + 28, y + 32, 16);
-    carve(c, fit(c, name, w - 190, 15), x + 54, y + 24, 15, r > 0 ? GOLD2 : TEXT, 'left', 'bold', 0.3);
-    var st2 = maxed ? ['MAXED', GOLD] : cb.ok ? ['READY', GOOD] : ['LOCKED', '#d98a6a'];
-    chip(c, x + 54, y + 38, 74, 20, st2[0], st2[1], true); if (maxed) checkMark(c, x + 63, y + 48, 7, GOLD); else if (!cb.ok) lockIcon(c, x + 63, y + 47, 8, '#d98a6a');
-    carve(c, r + ' / ' + nd.max, x + w - 76, y + 24, 16, r > 0 ? GOLD2 : DIM, 'right', 'bold', 0.2);
-    button(c, env, x + w - 66, y + 8, 58, 52, maxed ? 'MAX' : '+1', function () { if (Sk.buy(p, a.id, key)) { markFlash('u' + a.id + key); say(lastU, name.toUpperCase() + ' RANK ' + Sk.rank(p, a.id, key) + '  ·  ' + ST().points(p) + ' POINTS LEFT'); queueSave(); } }, { on: cb.ok, px: maxed ? 12 : 20, sub: maxed ? null : '1 pt' });
-    var yy = y + 66; pips(c, x + 12, yy, iw, 10, r, nd.max, maxed ? GOLD : a.col); yy += 20;
-    yy += block(c, desc, x + 12, yy, iw, 13, TEXT, 18) + 4;
-    yy += block(c, 'Next rank: ' + nxt, x + 12, yy, iw, 12.5, maxed ? DIM : GOLD2, 17) + 6;
-    rq.forEach(function (q) { if (q[0]) checkMark(c, x + 18, yy + 8, 9, GOOD); else crossMark(c, x + 18, yy + 8, 9, '#d98a6a'); plain(c, fit(c, q[1], iw - 24, 12.5, 'normal'), x + 32, yy + 8, 12.5, q[0] ? '#bfe9a8' : '#e0a890'); yy += 19; });
-    return h;
-  }
-  function upgradesBody(c, env, x, y, w, p, a) {
-    var Sk = SK(), AB = Sk.AB, iw = w - 8, yy = y, lk = lv(p) < a.lvl, pts = ST().points(p);
-    slab(c, x + 4, yy, iw, 38, 7, 'flat');
-    carve(c, 'SKILL POINTS', x + 16, yy + 19.5, 12, DIM, 'left', 'bold', 1);
-    carve(c, String(pts), x + iw - 8, yy + 19.5, 18, pts > 0 ? GOOD : DIM, 'right', 'bold', 0);
-    yy += 46;
-    if (lk) { slab(c, x + 4, yy, iw, 36, 7, 'flat', 'rgba(217,138,106,0.14)'); lockIcon(c, x + 20, yy + 17, 12, '#d98a6a'); carve(c, fit(c, 'LOCKED  ·  UPGRADES OPEN AT LEVEL ' + a.lvl, iw - 40, 12), x + 36, yy + 18.5, 12, '#e0a890', 'left', 'bold', 0.4); yy += 44; }
-    Sk.KEYS.forEach(function (key) { yy += upgradeCard(c, env, x + 4, yy, iw, p, a, key) + 8; });
-    var q = AB[a.syn], sb = Sk.synBonus(p, a.id), n = Math.round(sb / 0.05);
-    if (q) {
-      var qlock = lv(p) < q.lvl, txt1 = 'Every Power or Effect rank you put into ' + q.name + ' adds +5% damage to ' + a.name + '. Right now: +' + pct(sb) + ' from ' + n + ' rank' + (n === 1 ? '' : 's') + '.', txt2 = qlock ? q.name + ' unlocks at level ' + q.lvl + '.' : 'To raise it, spend points on ' + q.name + '’s Power or Effect.', iw2 = iw - 24;
-      var sh = 14 + 22 + blockH(c, txt1, iw2, 13, 18) + 4 + blockH(c, txt2, iw2, 12.5, 17) + (qlock ? 10 : 56);
-      slab(c, x + 4, yy, iw, sh, 8, 'inset');
-      carve(c, 'SYNERGY  ·  ' + q.name.toUpperCase(), x + 16, yy + 18, 12, '#8fb8d8', 'left', 'bold', 1);
-      var sy = yy + 32; sy += block(c, txt1, x + 16, sy, iw2, 13, TEXT, 18) + 4; sy += block(c, txt2, x + 16, sy, iw2, 12.5, DIM, 17);
-      if (!qlock) button(c, env, x + 16, sy + 6, iw2, 44, 'INSPECT ' + q.name.toUpperCase(), function () { st.ab = q.id; if (st.sc.detail) st.sc.detail.v = 0; }, { px: 12.5 });
-      yy += sh + 8;
+
+  function detailBody(c, env, x, y, w, p, a) {
+    var Sk = SK(), AB = Sk.AB, inf = SC() && SC().abilityInfo ? SC().abilityInfo(p, a.id) : null, iw = w - 8, yy = y + 2, L = Sk.level(p, a.id), can = Sk.canBuy(p, a.id), slot = p.slots.indexOf(a.id), pts = Sk.points(p);
+    // why you can or cannot level it, and what the next level gives
+    var line = L >= Sk.MAXLV ? ['Maxed.', DIM, 0] : can.ok ? [L < 1 ? 'Learn it for 1 skill point  (you have ' + pts + ').' : 'Next level: damage ×' + (Sk.dmgMul(p, a.id) + Sk.nextDmgBonus(L)).toFixed(2) + ', for 1 skill point  (you have ' + pts + ').', '#bfe9a8', 1] : [can.reason + '.', '#e0a890', 2];
+    var lh = blockH(c, line[0], iw - 36, 13, 18) + 14;
+    slab(c, x + 4, yy, iw, lh, 7, 'flat');
+    if (line[2] === 1) checkMark(c, x + 20, yy + lh / 2, 9, GOOD); else if (line[2] === 2) crossMark(c, x + 20, yy + lh / 2, 9, '#d98a6a');
+    block(c, line[0], x + 36, yy + 7, iw - 36, 13, line[1], 18, 'bold'); yy += lh + 8;
+    // one tap puts it on a button
+    var bh = L < 1 ? 70 : slot >= 0 ? 134 : 80;
+    section(c, x + 4, yy, iw, bh, 'PUT ON A BUTTON');
+    var gap = 6, bw2 = (iw - 24 - gap * 3) / 4, k;
+    if (L < 1) plain(c, 'Learn it first, then it can go on a button.', x + 16, yy + 46, 13, DIM);
+    else {
+      for (k = 0; k < 4; k++) (function (kk) {
+        var o = AB[p.slots[kk]], here = p.slots[kk] === a.id, bx = x + 16 + kk * (bw2 + gap);
+        button(c, env, bx, yy + 28, bw2, 46, '', function () { equipTo(p, kk, a.id); }, { on: true, tint: here ? GOOD : null });
+        carve(c, String(kk + 1), bx + bw2 / 2, yy + 44, 16, here ? '#d6ffbe' : GOLD2, 'center', 'bold', 0);
+        plain(c, here ? 'HERE' : o ? fit(c, o.name, bw2 - 6, 10.5, 'bold') : 'empty', bx + bw2 / 2, yy + 62, 10.5, here ? '#d6ffbe' : o ? TEXT : '#8a7c6c', 'center', 'bold');
+        if (here) checkMark(c, bx + 10, yy + 38, 7, '#d6ffbe');
+      })(k);
+      if (slot >= 0) button(c, env, x + 16, yy + 82, iw - 24, 44, 'TAKE OFF BUTTON ' + (slot + 1), function () { clearSlot(p, slot); }, { px: 12.5, col: '#e0a890' });
     }
+    yy += bh + 8;
+    // tap and hold
+    var tapMana = inf && inf.tap.mana, tapCd = inf && inf.tap.cd, baseCd = inf && inf.tap.baseCd, er = Sk.effRank(p, a.id);
+    yy += castCard(c, env, x + 4, yy, iw, { label: 'TAP', col: GOLD2, name: a.name, desc: (inf && inf.tapDesc) || a.desc,
+      stats: [['MANA', valText(tapMana), tapMana == null ? 'unavailable' : ''], ['COOLDOWN', valText(tapCd, 's'), tapCd == null ? 'unavailable' : baseCd != null && Math.abs(baseCd - tapCd) > 0.05 ? 'base ' + f1(baseCd) + 's' : '']] }) + 8;
+    var hd = inf && inf.hold;
+    if (hd) yy += castCard(c, env, x + 4, yy, iw, { label: 'HOLD', col: a.col, name: titleCase(hd.name), desc: hd.desc || 'A stronger, aimed version of this spell.',
+      stats: [['MANA', valText(hd.mana), hd.mana == null ? 'unavailable' : tapMana != null ? 'tap ' + f1(tapMana) : ''], ['COOLDOWN', valText(hd.cd, 's'), hd.cd == null ? 'unavailable' : tapCd != null ? 'tap ' + f1(tapCd) + 's' : '']],
+      extra: [['Hold the same button, aim, then release to cast the charged version. It is not a separate spell.', DIM]] }) + 8;
+    // what levels do
+    var dm = Sk.dmgMul(p, a.id), rm = Sk.radMul(p, a.id), cm = Sk.cdMul(p, a.id), nextEff = er >= 5 ? null : (Math.floor(L / 10) + 1) * 10;
+    var effTxt = a.eff.name + ': ' + a.eff.desc + '.', eh = blockH(c, effTxt, iw - 28, 12.5, 17), lvH = 34 + 3 * 26 + 12 + eh + 22;
+    section(c, x + 4, yy, iw, lvH, 'WHAT EACH LEVEL ADDS');
+    var ry = yy + 34;
+    [['Damage', '×' + dm.toFixed(2), L < Sk.MAXLV ? 'next level +' + Math.round(Sk.nextDmgBonus(L) * 100) + '%' : ''], ['Reach', '×' + rm.toFixed(2), rm < 1.4 ? '+2% a level, up to +40%' : 'at its limit'], ['Cooldown', cm >= 1 ? 'normal' : '−' + Math.round((1 - cm) * 100) + '%', cm > 0.75 ? '−1% a level, up to −25%' : 'at its limit']].forEach(function (r) {
+      plain(c, r[0], x + 16, ry + 11, 13, TEXT, 'left', 'bold'); plain(c, r[1], x + 100, ry + 11, 14, GOLD2, 'left', 'bold'); plain(c, fit(c, r[2], iw - 190, 11.5, 'normal'), x + iw - 6, ry + 11, 11.5, DIM, 'right'); ry += 26;
+    });
+    ry += 6; block(c, effTxt, x + 16, ry, iw - 28, 12.5, er > 0 ? '#bfe9a8' : DIM, 17);
+    plain(c, 'Effect rank ' + er + ' of 5' + (nextEff ? '  ·  next rank at spell level ' + nextEff : '  ·  fully grown'), x + 16, ry + eh + 12, 12, er > 0 ? GOLD2 : DIM, 'left', 'bold');
+    yy += lvH + 8;
+    // synergies, both ways
+    var q = AB[a.syn], sb = Sk.synBonus(p, a.id), boosts = Sk.list(p.classId).filter(function (o2) { return o2.syn === a.id; });
+    var s1 = q ? q.name + ' boosts ' + a.name + ': +5% damage for every level it has above 1. Now +' + pct(sb) + ' (level ' + Sk.level(p, q.id) + ').' : '', s2 = boosts.length ? a.name + ' boosts ' + boosts.map(function (o2) { return o2.name; }).join(' and ') + ' the same way.' : '';
+    var syH = 34 + (s1 ? blockH(c, s1, iw - 28, 13, 18) + 6 : 0) + (s2 ? blockH(c, s2, iw - 28, 13, 18) + 6 : 0) + (q ? 52 : 0);
+    section(c, x + 4, yy, iw, syH, 'SYNERGY');
+    var sy = yy + 32; if (s1) sy += block(c, s1, x + 16, sy, iw - 28, 13, TEXT, 18) + 6; if (s2) sy += block(c, s2, x + 16, sy, iw - 28, 13, DIM, 18) + 6;
+    if (q) button(c, env, x + 16, sy + 2, iw - 24, 44, 'SHOW ' + q.name.toUpperCase(), function () { st.ab = q.id; if (st.sc.detail) st.sc.detail.v = 0; }, { px: 12.5 });
+    yy += syH + 8;
+    // what it needs
+    var reqs = [[lv(p) >= a.lvl, 'Character level ' + a.lvl + (lv(p) < a.lvl ? '  (you are ' + lv(p) + ')' : '')]].concat(Sk.req(p, a.id).map(function (rid) { return [Sk.level(p, rid) >= 1, 'Learn ' + AB[rid].name + (Sk.level(p, rid) >= 1 ? '  (level ' + Sk.level(p, rid) + ')' : '')]; }));
+    var rqH = 34 + reqs.length * 24 + 4;
+    section(c, x + 4, yy, iw, rqH, 'TO LEARN IT');
+    reqs.forEach(function (r, i) { if (r[0]) checkMark(c, x + 24, yy + 42 + i * 24, 9, GOOD); else crossMark(c, x + 24, yy + 42 + i * 24, 9, '#d98a6a'); plain(c, fit(c, r[1], iw - 56, 13, 'normal'), x + 40, yy + 42 + i * 24, 13, r[0] ? '#bfe9a8' : '#e0a890'); });
+    yy += rqH + 8;
     return yy;
-  }
-  function detailHead(c, hit, U, x, y, w, p, a) { // fixed: name, status, Equip / Move / Clear, and Back when the list is not beside it
-    var env = fixedEnv(hit, U), lk = lv(p) < a.lvl, slot = p.slots.indexOf(a.id), narrow = st.narrow, t = now(), hh = narrow ? 104 : 64;
-    slab(c, x, y, w, hh, 8, 'raised', hex(a.col, 0.1));
-    var top = y + (narrow ? 4 : 0), nx = x + 58;
-    if (narrow) { button(c, env, x + 6, y + 4, 78, 44, 'BACK', function () { st.view = 'list'; st.mode = null; }, { px: 12.5 }); chevron(c, x + 20, y + 26, 11, -1, GOLD2); iconBadge(c, x + 108, y + 26, 19, a, lk ? 'lock' : slot >= 0 ? 'own' : 'avail', false, t); nx = x + 136; }
-    else iconBadge(c, x + 32, y + 32, 20, a, lk ? 'lock' : slot >= 0 ? 'own' : 'avail', false, t);
-    var bw = 100, cw = 76, btnY = narrow ? y + 54 : y + 10, right = x + w - 8, bx = right - bw;
-    var label = lk ? 'LOCKED' : slot >= 0 ? 'MOVE' : 'EQUIP';
-    button(c, env, bx, btnY, bw, 44, label, function () { st.mode = { type: 'assign', id: a.id, pick: null }; }, { on: !lk, px: 13.5, tint: lk ? null : classColor(p) });
-    if (slot >= 0) button(c, env, bx - cw - 6, btnY, cw, 44, 'CLEAR', function () { st.mode = { type: 'clear', id: a.id }; }, { px: 12, col: '#e0a890' });
-    var nameW = narrow ? w - 136 - 8 : bx - (slot >= 0 ? cw + 6 : 0) - nx - 8;
-    carve(c, fit(c, a.name, nameW, 17), nx, top + (narrow ? 26 : 24), 17, lk ? '#a89c88' : TEXT, 'left', 'bold', 0.3);
-    var sy = narrow ? y + 76 : y + 47, sx = narrow ? x + 14 : nx;
-    var stW = narrow ? bx - (slot >= 0 ? cw + 6 : 0) - sx - 24 : nameW - 20;
-    if (lk) { lockIcon(c, sx + 5, sy - 1, 11, '#d98a6a'); plain(c, fit(c, 'LOCKED  ·  LEVEL ' + a.lvl, stW, 12.5), sx + 18, sy, 12.5, '#e0a890', 'left', 'bold'); }
-    else if (slot >= 0) { checkMark(c, sx + 5, sy, 9, GOOD); plain(c, fit(c, stW > 150 ? 'EQUIPPED  ·  BUTTON ' + (slot + 1) : 'BUTTON ' + (slot + 1), stW, 12.5), sx + 18, sy, 12.5, GOOD, 'left', 'bold'); }
-    else plain(c, fit(c, stW > 190 ? 'UNLOCKED  ·  NOT EQUIPPED' : 'NOT EQUIPPED', stW + 14, 12.5), sx, sy, 12.5, GOLD2, 'left', 'bold');
-    return hh + 6;
   }
   function detailPane(c, hit, U, x, y, w, h, p) {
-    var Sk = SK(), a = Sk.AB[st.ab];
-    var hh = detailHead(c, hit, U, x, y, w, p, a);
-    pane(c, hit, U, 'detail', x, y + hh, w, h - hh, function (env, px, py, pw) {
-      var yy = py + 2, half = (pw - 8 - 6) / 2;
-      [['details', 'DETAILS'], ['upgrades', 'UPGRADES']].forEach(function (s2, i) {
-        var on = st.sub === s2[0], aff = s2[0] === 'upgrades' && anyAffordable(p).abilities;
-        button(c, env, px + 4 + i * (half + 6), yy, half, 44, s2[1], function () { st.sub = s2[0]; }, { px: 13, tint: on ? classColor(p) : null, col: on ? '#fff3d6' : DIM });
-        if (on) checkMark(c, px + 4 + i * (half + 6) + 14, yy + 22, 8, '#fff3d6');
-        if (aff && !on) { c.fillStyle = 'rgba(155,227,107,' + (0.6 + 0.4 * Math.sin(now() * 4)) + ')'; c.beginPath(); c.arc(px + 4 + i * (half + 6) + half - 12, yy + 12, 4, 0, TAU); c.fill(); }
-      });
-      yy += 52;
-      return (st.sub === 'upgrades' ? upgradesBody : detailsBody)(c, env, px, yy, pw, p, a) + 4;
-    });
+    var Sk = SK(), a = Sk.AB[st.ab], env = fixedEnv(hit, U), L = Sk.level(p, a.id), can = Sk.canBuy(p, a.id), lk = lv(p) < a.lvl, slot = p.slots.indexOf(a.id), t = now(), hh = 66;
+    slab(c, x, y, w, hh, 8, 'raised', hex(a.col, 0.1));
+    iconBadge(c, x + 32, y + 33, 20, a, lk || L < 1 ? (can.ok ? 'avail' : 'lock') : 'own', false, t);
+    var bw = 112, nameW = w - 60 - bw - 18;
+    carve(c, fit(c, a.name, nameW, 17), x + 60, y + 22, 17, lk ? '#a89c88' : TEXT, 'left', 'bold', 0.3);
+    if (L > 0) plain(c, 'LEVEL ' + L + ' / ' + Sk.MAXLV + (slot >= 0 ? '  ·  BUTTON ' + (slot + 1) : ''), x + 60, y + 46, 13, GOLD2, 'left', 'bold');
+    else plain(c, fit(c, lk ? 'LOCKED  ·  CHARACTER LEVEL ' + a.lvl : 'NOT LEARNED', nameW, 12.5), x + 60, y + 46, 12.5, lk ? '#e0a890' : DIM, 'left', 'bold');
+    button(c, env, x + w - bw - 8, y + 9, bw, 48, L >= Sk.MAXLV ? 'MAX' : L < 1 ? 'LEARN' : 'LEVEL UP', function () { learn(p, a.id); }, { on: can.ok, px: 14, tint: can.ok ? GOOD : null, col: can.ok ? '#d6ffbe' : GOLD2, sub: can.ok ? '+1 · 1 point' : null });
+    pane(c, hit, U, 'detail', x, y + hh + 6, w, h - hh - 6, function (env2, px, py, pw) { return detailBody(c, env2, px, py, pw, p, a) + 4; });
   }
 
   /* ---------- the basic attack charge picker ---------- */
   function chargePane(c, hit, U, x, y, w, h, p) {
     var T = ST(), cl = T.chargeSkills(p.classId), cur = T.chargeSelected(p), env0 = fixedEnv(hit, U), hh = 62;
     slab(c, x, y, w, hh, 8, 'raised');
-    button(c, env0, x + 6, y + 9, 78, 44, 'BACK', function () { st.view = st.narrow ? 'list' : 'detail'; }, { px: 12.5 }); chevron(c, x + 20, y + 31, 11, -1, GOLD2);
+    button(c, env0, x + 6, y + 9, 78, 44, 'BACK', function () { st.view = 'tree'; }, { px: 12.5 }); chevron(c, x + 20, y + 31, 11, -1, GOLD2);
     carve(c, 'HOLD BASIC ATTACK', x + 98, y + 24, 16, TEXT, 'left', 'bold', 0.4);
-    plain(c, fit(c, 'Hold the attack button, aim, release. Not a spell slot.', w - 108, 12, 'normal'), x + 98, y + 46, 12, DIM);
+    plain(c, fit(c, 'Hold the attack button, aim, release. Not a spell.', w - 108, 12, 'normal'), x + 98, y + 46, 12, DIM);
     pane(c, hit, U, 'charge', x, y + hh + 6, w, h - hh - 6, function (env, px, py, pw) {
       var yy = py + 2, iw = pw - 8;
       if (st.chgLook == null || !cl[st.chgLook]) st.chgLook = cur;
       cl.forEach(function (cs, k) {
-        var open = T.chargeUnlocked(p, k), on = cur === k, look = st.chgLook === k, dh = blockH(c, cs.desc, iw - 24, 13, 18);
-        var h2 = 52 + dh + (look ? 56 : 0) + 6;
+        var open = T.chargeUnlocked(p, k), on = cur === k, look = st.chgLook === k, dh = blockH(c, cs.desc, iw - 24, 13, 18), h2 = 52 + dh + (look ? 56 : 0) + 6;
         slab(c, px + 4, yy, iw, h2, 8, look ? 'raised' : 'inset', on ? hex(classColor(p), 0.14) : hov(env, px + 4, yy, iw, h2) ? 'rgba(255,230,160,0.07)' : null);
         medal(c, px + 4 + 28, yy + 28, 16, { state: !open ? 'lock' : on ? 'max' : 'own', rune: runeFor(cs.id), col: classColor(p), shape: k === 3 ? 'diamond' : 'round', sel: look, t: now() });
         carve(c, fit(c, cs.name, iw - 190, 15), px + 4 + 54, yy + 20, 15, open ? (on ? GOLD2 : TEXT) : '#a89c88', 'left', 'bold', 0.3);
@@ -850,138 +703,112 @@
     var Sk = SK(), AB = Sk.AB, lst = Sk.list(p.classId), wide = w >= 600;
     st.narrow = !wide;
     if (!st.ab || !AB[st.ab] || AB[st.ab].cls !== p.classId) st.ab = (p.slots.filter(function (id) { return AB[id]; })[0]) || lst[0].id;
-    if (st.lastAb !== st.ab) { st.lastAb = st.ab; if (st.sc.detail) st.sc.detail.v = 0; }
-    if (wide && st.view === 'detail') st.view = 'list';
-    var used = 0;
-    dropRects = [];
-    if (st.drag || st.mode) used = modeBar(c, hit, U, x, y, w, p);
-    var by = y + used, bh = h - used;
-    if (bh < 60 || (st.mode && st.mode.type !== 'fill' && bh < 150)) return; // on a short screen the equip bar takes the whole body
+    if (st.view !== 'tree' && st.view !== 'charge') st.view = 'tree';
+    var used = h >= 200 ? strip(c, hit, U, x, y, w, p, h < 300) : 0, by = y + used, bh = h - used;
+    if (bh < 80) return;
     if (wide) {
-      var lw = clamp(Math.round(w * 0.4), 250, 360), gap = 8;
-      listPane(c, hit, U, x, by, lw, bh, p);
-      if (st.view === 'charge') chargePane(c, hit, U, x + lw + gap, by, w - lw - gap, bh, p);
-      else detailPane(c, hit, U, x + lw + gap, by, w - lw - gap, bh, p);
-    } else if (st.view === 'detail') detailPane(c, hit, U, x, by, w, bh, p);
-    else if (st.view === 'charge') chargePane(c, hit, U, x, by, w, bh, p);
-    else listPane(c, hit, U, x, by, w, bh, p);
+      var lw = clamp(Math.round(w * 0.5), 260, 520), gap = 8;
+      treePane(c, hit, U, x, by, lw, bh, p);
+      if (st.view === 'charge') chargePane(c, hit, U, x + lw + gap, by, w - lw - gap, bh, p); else detailPane(c, hit, U, x + lw + gap, by, w - lw - gap, bh, p);
+    } else if (st.view === 'charge') chargePane(c, hit, U, x, by, w, bh, p);
+    else { // stacked: the tree above, the spell's page below
+      var th = Math.round(bh * 0.44), gap2 = 6;
+      treePane(c, hit, U, x, by, w, th, p); detailPane(c, hit, U, x, by + th + gap2, w, bh - th - gap2, p);
+    }
   }
 
-  /* ---------- TALENTS: the permanent tree, four branches ---------- */
-  function nodeCard(c, env, x, y, w, p, nd, byId) {
-    var T = ST(), rk = T.rank(p, nd.id), cb = T.canBuy(p, nd.id), maxed = rk >= nd.max, open = st.node === nd.id, t = now(), cc = classColor(p), lk = lv(p) < nd.lvl, pts = T.points(p), iw = w - 24;
-    var state = maxed ? 'max' : rk > 0 ? 'own' : cb.ok ? 'avail' : 'lock';
-    var reqs = [[lv(p) >= nd.lvl, 'Character level ' + nd.lvl + (lk ? '  (you are ' + lv(p) + ')' : '')]];
-    if (nd.parent) reqs.push([T.rank(p, nd.parent) >= 1, 'Learn ' + byId[nd.parent].name + ' first']);
-    reqs.push([pts >= 1, '1 skill point  (you have ' + pts + ')']);
-    var dh = open ? blockH(c, nd.desc, iw, 12.5, 17) : 0, h = 58 + (open ? 8 + dh + 4 + (maxed ? 0 : reqs.length * 19) + 8 + 48 : 0);
-    slab(c, x, y, w, h, 8, open ? 'raised' : 'inset', open ? hex(cc, 0.12) : hov(env, x, y, w, h) ? 'rgba(255,230,160,0.07)' : cb.ok ? 'rgba(155,227,107,0.06)' : null);
-    medal(c, x + 27, y + 29, 15, { state: state, rune: runeFor(nd.id), col: cc, shape: nd.capstone ? 'diamond' : 'round', ring: nd.mastery ? cc : null, sel: open, t: t });
-    flashRing(c, nd.id, x + 27, y + 29, 15);
-    var small = w < 240, chipW = small ? 50 : 64, ix = small ? 9 : 10, tw = w - 54 - chipW - 10;
-    carve(c, fit(c, nd.name, tw, 13.5), x + 52, y + 19, 13.5, rk > 0 ? GOLD2 : TEXT, 'left', 'bold', 0.2);
-    var cx0 = x + w - chipW - 6, sz = small ? 6 : 8;
-    if (maxed) { chip(c, cx0, y + 8, chipW, 22, 'MAX', GOLD, true); if (!small) checkMark(c, cx0 + ix, y + 19, sz, GOLD); }
-    else if (lk) { chip(c, cx0, y + 8, chipW, 22, small ? 'LV' + nd.lvl : 'LV ' + nd.lvl, '#d98a6a', false); lockIcon(c, cx0 + ix, y + 18, small ? 8 : 9, '#d98a6a'); }
-    else { chip(c, cx0, y + 8, chipW, 22, small ? 'LV' + nd.lvl : 'LV ' + nd.lvl, GOOD, false); checkMark(c, cx0 + ix, y + 19, sz, GOOD); }
-    if (rk === 0 && nd.parent && T.rank(p, nd.parent) < 1) plain(c, fit(c, 'Needs ' + byId[nd.parent].name, w - 62, 11.5, 'bold'), x + 52, y + 42, 11.5, '#e0a890', 'left', 'bold');
-    else { plain(c, 'RANK ' + rk + '/' + nd.max, x + 52, y + 42, 11.5, rk > 0 ? GOLD2 : DIM, 'left', 'bold'); pips(c, x + 52 + 66, y + 37, Math.min(70, w - 52 - 66 - 12), 10, rk, nd.max, maxed ? GOLD : cc); }
-    if (open) {
-      var yy = y + 58 + 4; yy += block(c, nd.desc, x + 12, yy, iw, 12.5, TEXT, 17) + 4;
-      if (!maxed) reqs.forEach(function (q) { if (q[0]) checkMark(c, x + 18, yy + 8, 9, GOOD); else crossMark(c, x + 18, yy + 8, 9, '#d98a6a'); plain(c, fit(c, q[1], iw - 24, 12.5, 'normal'), x + 32, yy + 8, 12.5, q[0] ? '#bfe9a8' : '#e0a890'); yy += 19; });
-      button(c, env, x + 12, y + h - 52, iw, 44, maxed ? 'FULLY LEARNED' : rk > 0 ? 'UPGRADE  ·  1 POINT' : 'LEARN  ·  1 POINT', function () { if (T.buy(p, nd.id)) { markFlash(nd.id); say(lastU, nd.name.toUpperCase() + ' RANK ' + T.rank(p, nd.id) + '  ·  ' + T.points(p) + ' POINTS LEFT'); queueSave(); } }, { on: cb.ok, px: 13, tint: cc });
+  /* ---------- TRAINING: talents and training together, in four categories ---------- */
+  function trainItems(p) { // [{kind, id, name, desc, ...}] per category 0..3
+    var T = ST(), K = SK(), cols = [[], [], [], []], byId = {};
+    var trainBy = {}; K.TRAIN.forEach(function (t) { trainBy[t.id] = t; });
+    T.nodes(p.classId).forEach(function (nd) { byId[nd.id] = nd; });
+    function tr(id) { return { kind: 'train', id: id, t: trainBy[id] }; }
+    function tl(id) { return { kind: 'talent', id: id, nd: byId[id] }; }
+    cols[0] = [tr('might'), tr('ferocity'), tr('accuracy'), tr('sorcery'), tl('bloodlust')];
+    cols[1] = [tr('vigor'), tr('bulwark'), tl('mending'), tl('unbreakable')];
+    cols[2] = [tr('tempo'), tl('swift'), tl('focus'), tl('scholar'), tl('quickening')];
+    T.nodes(p.classId).filter(function (n) { return n.mastery; }).forEach(function (n) { cols[3].push(tl(n.id)); });
+    [['might', 0], ['precision', 0], ['executioner', 0], ['tough', 1], ['plating', 1]].forEach(function (r) { var nd = byId[r[0]]; if (nd && T.rank(p, nd.id) > 0) cols[r[1]].push(tl(nd.id)); }); // retired talents a hero already owns
+    return cols;
+  }
+  function trainCard(c, env, x, y, w, p, it, prev) {
+    var T = ST(), K = SK(), cc = classColor(p), iw = w - 20, t = now(), rank, cap, max, name, desc, cb, rune, shape = 'round', note = '', retired = false, buy;
+    if (it.kind === 'train') {
+      var tr = it.t; rank = (p.skills && p.skills.ranks['t:' + tr.id]) || 0; max = tr.max; cap = K.trainMax(p, tr); name = tr.name; desc = tr.desc; cb = K.canTrain(p, tr); rune = runeFor('t:' + tr.id);
+      buy = function () { if (K.train(p, tr)) { markFlash('t:' + tr.id); say(lastU, tr.name.toUpperCase() + ' RANK ' + ((p.skills.ranks['t:' + tr.id]) || 0) + '  ·  ' + T.points(p) + ' TRAINING POINTS LEFT'); queueSave(); } };
+      if (rank < max && cap < max) note = (rank >= cap ? 'Level cap for now. ' + cb.reason + '.' : 'Up to rank ' + cap + ' at your level (max ' + max + ').');
+    } else {
+      var nd = it.nd; rank = T.rank(p, nd.id); max = nd.max; cap = max; name = nd.name; desc = nd.desc; cb = T.canBuy(p, nd.id); rune = runeFor(nd.id); shape = nd.capstone ? 'diamond' : 'round'; retired = !!nd.retired;
+      buy = function () { if (T.buy(p, nd.id)) { markFlash(nd.id); say(lastU, nd.name.toUpperCase() + ' RANK ' + T.rank(p, nd.id) + '  ·  ' + T.points(p) + ' TRAINING POINTS LEFT'); queueSave(); } };
+      if (retired) note = 'Replaced by Training. You keep what you bought.'; else if (!cb.ok && rank < max) note = cb.reason + (cb.reason.indexOf('Needs') === 0 || cb.reason.indexOf('No ') === 0 ? '' : '') + '.';
+      if (!retired && lv(p) < nd.lvl) note = 'Needs character level ' + nd.lvl + '.';
     }
-    env.tap(x, y, w, open ? 58 : h, function () { st.node = open ? null : nd.id; });
+    var maxed = rank >= max, dh = blockH(c, desc, iw, 12.5, 17), nh = note ? blockH(c, note, iw, 12, 16) + 4 : 0, h = 56 + dh + nh + 8;
+    var state = maxed ? 'max' : rank > 0 ? 'own' : cb.ok ? 'avail' : 'lock';
+    slab(c, x, y, w, h, 8, cb.ok ? 'raised' : 'inset', cb.ok ? 'rgba(155,227,107,0.07)' : null);
+    medal(c, x + 24, y + 28, 15, { state: state, rune: rune, col: cc, shape: shape, t: t });
+    flashRing(c, it.kind === 'train' ? 't:' + it.id : it.id, x + 24, y + 28, 15);
+    carve(c, fit(c, name, w - 44 - 56, 13.5), x + 46, y + 18, 13.5, rank > 0 ? GOLD2 : TEXT, 'left', 'bold', 0.2);
+    plain(c, 'RANK ' + rank + ' / ' + (it.kind === 'train' ? cap : max), x + 46, y + 40, 11.5, rank > 0 ? GOLD2 : DIM, 'left', 'bold');
+    button(c, env, x + w - 54, y + 6, 48, 48, maxed ? 'MAX' : '+', buy, { on: cb.ok, px: maxed ? 11 : 24, tint: cb.ok ? GOOD : null, col: cb.ok ? '#d6ffbe' : GOLD2 });
+    var yy = y + 56; yy += block(c, desc, x + 10, yy, iw, 12.5, TEXT, 17);
+    if (note) block(c, note, x + 10, yy + 4, iw, 12, cb.ok ? '#bfe9a8' : '#e0a890', 16);
     return h;
   }
-  function branch(c, env, x, y, w, col, p, byId) {
-    var T = ST(), cc = classColor(p), list = T.nodes(p.classId).filter(function (n) { return n.col === col; }).sort(function (a, b) { return a.tier - b.tier; });
-    var learned = 0, total = 0; list.forEach(function (n) { learned += T.rank(p, n.id); total += n.max; });
-    var title = col === 3 ? 'CLASS MASTERY' : T.colTitle(p.classId, col).toUpperCase(), sub = col === 3 ? T.colTitle(p.classId, 3) : null;
-    slab(c, x, y, w, 40, 8, 'flat');
-    carve(c, title, x + 12, y + (sub ? 14 : 20), 14, col === 3 ? cc : GOLD2, 'left', 'bold', 1);
-    if (sub) plain(c, sub, x + 12, y + 30, 11.5, DIM, 'left', 'bold');
-    plain(c, learned + '/' + total, x + w - 10, y + 20, 12.5, learned ? GOLD2 : DIM, 'right', 'bold');
-    var yy = y + 40 + 8;
-    list.forEach(function (nd, i) {
-      var hh = nodeCard(c, env, x, yy, w, p, nd, byId);
-      if (i < list.length - 1) { // the prerequisite link down to the next skill
-        var nxt = list[i + 1], on = T.rank(p, nd.id) > 0; c.save(); c.strokeStyle = on ? GOLD : 'rgba(255,240,205,0.28)'; c.lineWidth = on ? 3 : 2; if (!on && c.setLineDash) c.setLineDash([3, 3]);
-        c.beginPath(); c.moveTo(x + 27, yy + hh); c.lineTo(x + 27, yy + hh + 12); c.stroke(); c.restore();
-        c.fillStyle = on ? GOLD : 'rgba(255,240,205,0.4)'; c.beginPath(); c.moveTo(x + 22, yy + hh + 8); c.lineTo(x + 32, yy + hh + 8); c.lineTo(x + 27, yy + hh + 13); c.closePath(); c.fill();
-        yy += hh + 12;
-      } else yy += hh;
-    });
-    return yy - y;
-  }
-  function talentsTab(c, hit, U, x, y, w, h, p) {
-    var T = ST(), byId = {}; T.nodes(p.classId).forEach(function (n) { byId[n.id] = n; });
-    if (st.node && !byId[st.node]) st.node = null;
-    pane(c, hit, U, 'talents', x, y, w, h, function (env, px, py, pw) {
-      var inner = pw - 8, cols = inner >= 700 ? 4 : inner >= 400 ? 2 : 1, gap = 8, bw = (inner - gap * (cols - 1)) / cols, yy = py + 2, b0, i;
-      for (b0 = 0; b0 < 4; b0 += cols) { var rowH = 0; for (i = 0; i < cols && b0 + i < 4; i++) rowH = Math.max(rowH, branch(c, env, px + i * (bw + gap), yy, bw, b0 + i, p, byId)); yy += rowH + 12; }
+  function trainingTab(c, hit, U, x, y, w, h, p) {
+    var cols0 = trainItems(p), T = ST(), titles = ['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY'];
+    pane(c, hit, U, 'training', x, y, w, h, function (env, px, py, pw) {
+      var inner = pw - 8, cols = inner >= 700 ? 4 : inner >= 420 ? 2 : 1, gap = 8, bw = (inner - gap * (cols - 1)) / cols, yy = py + 2, b0, i;
+      for (b0 = 0; b0 < 4; b0 += cols) {
+        var rowH = 0;
+        for (i = 0; i < cols && b0 + i < 4; i++) {
+          var col = b0 + i, bx = px + i * (bw + gap), list = cols0[col], cy = yy, spent = 0, n;
+          slab(c, bx, cy, bw, 40, 8, 'flat');
+          carve(c, titles[col], bx + 12, cy + (col === 3 ? 14 : 20), 14, col === 3 ? classColor(p) : GOLD2, 'left', 'bold', 1);
+          if (col === 3) plain(c, T.colTitle(p.classId, 3), bx + 12, cy + 30, 11.5, DIM, 'left', 'bold');
+          cy += 40 + 8;
+          list.forEach(function (it, k) {
+            var hh = trainCard(c, env, bx, cy, bw, p, it, k ? list[k - 1] : null);
+            var nxt = list[k + 1], link = nxt && nxt.kind === 'talent' && nxt.nd.parent === it.id; // an arrow where one talent leads to the next
+            if (link) { var on = it.kind === 'talent' && T.rank(p, it.id) > 0; c.save(); c.strokeStyle = on ? GOLD : 'rgba(255,240,205,0.3)'; c.fillStyle = c.strokeStyle; c.lineWidth = on ? 3 : 2; c.beginPath(); c.moveTo(bx + 24, cy + hh); c.lineTo(bx + 24, cy + hh + 11); c.stroke(); c.beginPath(); c.moveTo(bx + 18, cy + hh + 7); c.lineTo(bx + 30, cy + hh + 7); c.lineTo(bx + 24, cy + hh + 13); c.closePath(); c.fill(); c.restore(); cy += hh + 12; }
+            else cy += hh + 8;
+          });
+          rowH = Math.max(rowH, cy - yy);
+        }
+        yy += rowH + 6;
+      }
       return yy;
     });
   }
 
-  /* ---------- TRAINING: repeatable improvements ---------- */
-  function trainingTab(c, hit, U, x, y, w, h, p) {
-    var K = SK(); if (!K || !K.TRAIN) { plain(c, 'Training unavailable', x + w / 2, y + h / 2, 14, DIM, 'center'); return; }
-    pane(c, hit, U, 'training', x, y, w, h, function (env, px, py, pw) {
-      var inner = pw - 8, yy = py + 2, cc = classColor(p), gap = 8;
-      yy += block(c, 'Each rank costs 1 skill point and can be bought again and again. How many ranks you may own grows with your character level.', px + 6, yy, inner - 8, 12.5, DIM, 17) + 8;
-      var cols = inner >= 700 ? 2 : 1, rw = (inner - gap * (cols - 1)) / cols, rh = 92;
-      K.TRAIN.forEach(function (tr, i) {
-        var rx = px + (i % cols) * (rw + gap), ry = yy + Math.floor(i / cols) * (rh + gap), r = (p.skills && p.skills.ranks['t:' + tr.id]) || 0, cb = K.canTrain(p, tr), allowed = K.trainMax(p, tr), maxed = r >= tr.max;
-        slab(c, rx, ry, rw, rh, 8, cb.ok ? 'raised' : 'inset', cb.ok ? 'rgba(155,227,107,0.07)' : null);
-        medal(c, rx + 28, ry + 30, 16, { state: maxed ? 'max' : r > 0 ? 'own' : cb.ok ? 'avail' : 'lock', rune: runeFor('t:' + tr.id), col: cc, t: now() });
-        flashRing(c, 't:' + tr.id, rx + 28, ry + 30, 16);
-        carve(c, fit(c, tr.name, rw - 190, 15), rx + 54, ry + 20, 15, r > 0 ? GOLD2 : TEXT, 'left', 'bold', 0.3);
-        plain(c, fit(c, tr.desc, rw - 150, 12.5, 'normal'), rx + 54, ry + 40, 12.5, DIM);
-        carve(c, r + ' / ' + allowed, rx + rw - 76, ry + 20, 16, r > 0 ? GOLD2 : DIM, 'right', 'bold', 0.2);
-        button(c, env, rx + rw - 66, ry + 8, 58, 52, maxed ? 'MAX' : '+1', function () { if (K.train(p, tr)) { markFlash('t:' + tr.id); say(lastU, tr.name.toUpperCase() + ' RANK ' + ((p.skills.ranks['t:' + tr.id]) || 0) + '  ·  ' + ST().points(p) + ' POINTS LEFT'); queueSave(); } }, { on: cb.ok, px: maxed ? 12 : 20, sub: maxed ? null : '1 pt' });
-        pips(c, rx + 54, ry + 54, rw - 54 - 76, 9, r, tr.max, maxed ? GOLD : cc);
-        // where the level cap sits on that bar
-        c.save(); c.fillStyle = '#fff3d6'; var capX = rx + 54 + (rw - 54 - 76) * Math.min(1, allowed / tr.max); c.fillRect(Math.min(capX, rx + rw - 76) - 1, ry + 51, 2, 15); c.restore();
-        var note = maxed ? 'Fully trained (' + tr.max + ' ranks).' : r >= allowed ? 'Level cap reached.  ' + cb.reason + '.' : cb.ok ? 'Ready to train.' : cb.reason + '.';
-        plain(c, fit(c, note + (maxed ? '' : '   Most ranks ' + tr.max + '.'), rw - 24, 11.5, 'normal'), rx + 14, ry + rh - 12, 11.5, cb.ok ? '#bfe9a8' : '#c9b89c');
-      });
-      return yy + Math.ceil(K.TRAIN.length / cols) * (rh + gap);
-    });
-  }
-
   /* ---------- header, tabs and the screen ---------- */
-  function idBlock(c, x, y, p, two) { // class and level; two lines in the compact header
+  function idBlock(c, x, y, p, two) { // class and level
     var t = now(), cc = classColor(p), cls = String(p.classId || 'hero').toUpperCase();
-    if (two) {
-      medal(c, x + 18, y + 22, 13, { state: 'own', rune: CLASS_RUNE[p.classId] || 'othala', col: cc, t: t });
-      carve(c, cls, x + 40, y + 14, 11.5, cc, 'left', 'bold', 0.3); plain(c, 'LEVEL ' + lv(p), x + 40, y + 32, 13.5, TEXT, 'left', 'bold'); return;
-    }
-    medal(c, x + 16, y + 14, 11, { state: 'own', rune: CLASS_RUNE[p.classId] || 'othala', col: cc, t: t });
-    carve(c, cls, x + 36, y + 14, 14.5, cc, 'left', 'bold', 1.2);
-    plain(c, 'LEVEL ' + lv(p), x + 36 + textW(c, cls, 14.5) + cls.length * 1.2 + 14, y + 14, 13.5, TEXT, 'left', 'bold');
+    medal(c, x + 18, y + 22, 13, { state: 'own', rune: CLASS_RUNE[p.classId] || 'othala', col: cc, t: t });
+    carve(c, cls, x + 40, y + 15, 12, cc, 'left', 'bold', 0.4); plain(c, 'LEVEL ' + lv(p), x + 40, y + 33, 14, TEXT, 'left', 'bold');
   }
-  function pointsChip(c, x, y, w, h, p, two) { // the shared skill point pool, on every tab
-    var t = now(), pts = ST().points(p), r = Math.min(13, h / 2);
-    rrPath(c, x, y, w, h, r); c.fillStyle = pts > 0 ? hex(GOOD, 0.16) : 'rgba(0,0,0,0.35)'; c.fill(); c.lineWidth = 1.4; c.strokeStyle = pts > 0 ? hex(GOOD, 0.4 + 0.4 * Math.sin(t * 4)) : 'rgba(255,240,205,0.2)'; c.stroke();
-    if (two) { carve(c, String(pts), x + w / 2, y + 14, 17, pts > 0 ? '#d6ffbe' : DIM, 'center', 'bold', 0); carve(c, pts === 1 ? 'SKILL POINT' : 'SKILL POINTS', x + w / 2, y + h - 10, 10.5, pts > 0 ? '#d6ffbe' : DIM, 'center', 'bold', 0.3); return; }
-    carve(c, w < 130 ? (pts > 0 ? pts + (pts === 1 ? ' POINT' : ' POINTS') : 'NO POINTS') : pts > 0 ? pts + (pts === 1 ? ' SKILL POINT' : ' SKILL POINTS') : 'NO SKILL POINTS', x + w / 2, y + h / 2 + 0.5, 12.5, pts > 0 ? '#d6ffbe' : DIM, 'center', 'bold', 0.6);
+  function poolChip(c, env, x, y, w, h, n, label, on, cb) { // one of the two point pools; tap to go to the tab that spends it
+    var t = now(), r = 10;
+    rrPath(c, x, y, w, h, r); c.fillStyle = n > 0 ? hex(GOOD, 0.16) : 'rgba(0,0,0,0.35)'; c.fill(); c.lineWidth = on ? 2 : 1.3; c.strokeStyle = n > 0 ? hex(GOOD, 0.45 + 0.4 * Math.sin(t * 4)) : on ? GOLD : 'rgba(255,240,205,0.2)'; c.stroke();
+    carve(c, String(n), x + w / 2, y + 14, 17, n > 0 ? '#d6ffbe' : DIM, 'center', 'bold', 0);
+    carve(c, label, x + w / 2, y + h - 9, 10, n > 0 ? '#d6ffbe' : DIM, 'center', 'bold', 0.3);
+    env.tap(x, y, w, h, cb);
   }
-  var TABS = [['abilities', 'ABILITIES'], ['talents', 'TALENTS'], ['training', 'TRAINING']];
+  var TABS = [['abilities', 'ABILITIES'], ['training', 'TRAINING']];
   function tabRow(c, hit, U, x, y, w, p) {
-    var tw = (w - 8) / 3, mark = anyAffordable(p), t = now(), env = fixedEnv(hit, U), cc = classColor(p);
+    var tw = (w - 4) / 2, mark = anyAffordable(p), t = now(), env = fixedEnv(hit, U), cc = classColor(p);
     TABS.forEach(function (tb, i) {
       var tx = x + i * (tw + 4), on = st.tab === tb[0], hv = hov(env, tx, y, tw, 44);
       slab(c, tx, y + (on ? 0 : 3), tw, on ? 44 : 41, 7, on ? 'raised' : 'inset', hv && !on ? 'rgba(255,230,160,0.1)' : null);
       if (on) { c.save(); c.fillStyle = cc; c.shadowColor = cc; c.shadowBlur = 8; c.fillRect(tx + 10, y + 40, tw - 20, 3); c.restore(); }
       carve(c, tb[1], tx + tw / 2, y + (on ? 21 : 24), tw < 120 ? 12 : 14, on ? GOLD2 : DIM, 'center', 'bold', tw < 120 ? 0.2 : 1);
       if (mark[tb[0]] && !on) { c.fillStyle = 'rgba(155,227,107,' + (0.6 + 0.4 * Math.sin(t * 4)) + ')'; c.beginPath(); c.arc(tx + tw - 12, y + 14, 4.5, 0, TAU); c.fill(); }
-      env.tap(tx, y, tw, 44, function () { st.tab = tb[0]; st.mode = null; });
+      env.tap(tx, y, tw, 44, function () { st.tab = tb[0]; });
     });
   }
   function ensureHero(p) {
     if (st.hero === p && st.cls === p.classId) return;
-    st.hero = p; st.cls = p.classId; st.view = 'list'; st.ab = null; st.mode = null; st.node = null; st.chgLook = null; st.sub = 'details'; st.sc = {}; st.drag = null; st.lastAb = null; G = null;
+    st.hero = p; st.cls = p.classId; st.view = 'tree'; st.ab = null; st.chgLook = null; st.sc = {}; G = null;
   }
   S.draw = function (c, hit, x, y, w, h, p, U) {
     if (!p) { plain(c, 'No hero yet', x + w / 2, y + h / 2, 14, DIM, 'center'); return; }
@@ -989,45 +816,43 @@
     hit = hit || function () {}; U = U || {}; lastU = U; st.mouse = U.mouse || null; panes = [];
     ensureHero(p); SK().ensure(p);
     c.save();
-    var compact = h < 380, by; // short landscape phones: one row holds who you are, the tabs and your points
-    if (compact) {
-      var lw = 150, rw = 108;
-      idBlock(c, x, y, p, true); tabRow(c, hit, U, x + lw, y, w - lw - rw, p); pointsChip(c, x + w - rw + 4, y + 3, rw - 4, 40, p, true);
+    var compact = h < 380, by, env = fixedEnv(hit, U), sp = SK().points(p), tp = ST().points(p);
+    if (compact) { // short landscape phones: one row holds who you are, the tabs and both point pools
+      var lw = 150, rw = 168;
+      idBlock(c, x, y, p, true); tabRow(c, hit, U, x + lw, y, w - lw - rw, p);
+      poolChip(c, env, x + w - rw + 4, y + 3, 78, 40, sp, 'SKILL POINTS', st.tab === 'abilities', function () { st.tab = 'abilities'; });
+      poolChip(c, env, x + w - 82, y + 3, 82, 40, tp, 'TRAINING', st.tab === 'training', function () { st.tab = 'training'; });
       by = y + 50;
     } else {
-      idBlock(c, x, y, p, false); var cw0 = w < 430 ? 112 : 150; pointsChip(c, x + w - cw0, y + 1, cw0, 26, p, false); tabRow(c, hit, U, x, y + 32, w, p);
-      by = y + 32 + 50;
+      idBlock(c, x, y, p, false);
+      poolChip(c, env, x + w - 192, y, 94, 42, sp, 'SKILL POINTS', st.tab === 'abilities', function () { st.tab = 'abilities'; });
+      poolChip(c, env, x + w - 94, y, 94, 42, tp, 'TRAINING POINTS', st.tab === 'training', function () { st.tab = 'training'; });
+      tabRow(c, hit, U, x, y + 48, w, p);
+      by = y + 48 + 50;
     }
     var bh = y + h - by;
     c.save();
-    if (st.tab === 'talents') talentsTab(c, hit, U, x, by, w, bh, p);
-    else if (st.tab === 'training') trainingTab(c, hit, U, x, by, w, bh, p);
-    else abilitiesTab(c, hit, U, x, by, w, bh, p);
+    if (st.tab === 'training') trainingTab(c, hit, U, x, by, w, bh, p); else abilitiesTab(c, hit, U, x, by, w, bh, p);
     c.restore();
-    if (st.drag && SK().AB[st.drag.id]) { // the carried card follows the finger
-      var ab = SK().AB[st.drag.id]; c.save(); c.globalAlpha = 0.95; c.shadowColor = ab.col; c.shadowBlur = 14; iconBadge(c, st.drag.x, st.drag.y - 10, 22, ab, 'max', true, now()); c.shadowBlur = 0;
-      carve(c, ab.name.toUpperCase(), st.drag.x, st.drag.y + 22, 12, GOLD2, 'center', 'bold', 0.5); c.restore();
-    }
-    if (st.toast && now() - st.toast.t < 2.2) { // a short message that fades
-      var al = Math.min(1, (2.2 - (now() - st.toast.t)) / 0.5), tw2 = Math.min(w - 20, 380); c.save(); c.globalAlpha = al; slab(c, x + (w - tw2) / 2, y + h - 52, tw2, 38, 8, 'raised'); carve(c, fit(c, st.toast.s, tw2 - 20, 12.5), x + w / 2, y + h - 32, 12.5, GOLD2, 'center', 'bold', 0.6); c.restore();
+    if (st.toast && now() - st.toast.t < 2.4) { // a short message that fades
+      var al = Math.min(1, (2.4 - (now() - st.toast.t)) / 0.5), tw2 = Math.min(w - 20, 420); c.save(); c.globalAlpha = al; slab(c, x + (w - tw2) / 2, y + h - 52, tw2, 38, 8, 'raised'); carve(c, fit(c, st.toast.s, tw2 - 20, 12.5), x + w / 2, y + h - 32, 12.5, GOLD2, 'center', 'bold', 0.6); c.restore();
     }
     c.restore();
   };
-  S.key = function (code) { // 1 / 2 / 3 switch Abilities / Talents / Training
-    var i = ['Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3'].indexOf(code);
+  S.key = function (code) { // 1 / 2 switch Abilities / Training
+    var i = ['Digit1', 'Digit2', 'Numpad1', 'Numpad2'].indexOf(code);
     if (i < 0) return false;
-    st.tab = TABS[i % 3][0]; st.mode = null; return true;
+    st.tab = TABS[i % 2][0]; return true;
   };
-  S.back = function () { // Escape / back: step out of what is open before the screen closes. true when it did something
-    if (st.drag) { st.drag = null; G = null; return true; }
-    if (st.mode) { st.mode = null; return true; }
-    if (st.tab === 'abilities' && st.view !== 'list') { st.view = st.narrow || st.view === 'detail' ? 'list' : 'detail'; return true; }
+  S.back = function () { // Escape: leave the attack picker before the window closes
+    if (st.tab === 'abilities' && st.view === 'charge') { st.view = 'tree'; return true; }
     return false;
   };
-  S.onOpen = function () { st.tab = 'abilities'; st.mode = null; st.drag = null; G = null; if (st.narrow) st.view = 'list'; }; // Skills always opens on Abilities; the selection and scroll stay
-  S.title = function () { return st.tab === 'talents' ? 'TALENTS' : st.tab === 'training' ? 'TRAINING' : 'ABILITIES'; };
+  S.onOpen = function () { st.tab = 'abilities'; G = null; }; // Skills always opens on Abilities; the selection and scroll stay
+  S.title = function () { return st.tab === 'training' ? 'TRAINING' : 'ABILITIES'; };
   S.setTab = function (id) { if (TABS.some(function (t) { return t[0] === id; })) st.tab = id; };
   S.state = function () { return st; };
-  S.icon = function (c, a, cx, cy, R, state) { iconBadge(c, cx, cy, R, a, state || 'own', false, now()); }; // the ability's pictogram, for other screens
+  S.dragEnd = S.dragEnd; // (taps fire on release; see gest above)
+  S.icon = function (c, a, cx, cy, R, state) { iconBadge(c, cx, cy, R, a, state || 'own', false, now()); }; // the spell's pictogram, for other screens
   S.roman = roman; S.rune = rune; S.RUNE_NAMES = RUNE_NAMES;
 })(typeof window !== 'undefined' ? window : globalThis);

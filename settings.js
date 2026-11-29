@@ -30,9 +30,17 @@
     var ST = CC.SkillTree, C = CC.Classes, i, guard = 0;
     if (p.perkOpen && C && C.choosePerk) C.choosePerk(0, p);
     if (!ST || !ST.points || !p) return;
-    while (ST.points(p) > 0 && guard++ < 40) {
+    var SKL = CC.Skills;
+    while (SKL && SKL.points && SKL.points(p) > 0 && guard++ < 120) { // skill points: level the equipped spells in turn, learning a new one when nothing else will take a point
+      var ids = (p.slots || []).filter(Boolean).concat((SKL.list(p.classId) || []).map(function (a) { return a.id; })), done = false;
+      for (i = 0; i < ids.length; i++) { if (SKL.canBuy(p, ids[i]).ok && SKL.buy(p, ids[i])) { done = true; break; } }
+      if (!done) break;
+    }
+    guard = 0;
+    while (ST.points(p) > 0 && guard++ < 40) { // training points: the first affordable talent, then repeatable training
       var list = ST.nodes(p.classId) || [], bought = false;
       for (i = 0; i < list.length; i++) { if (ST.canBuy(p, list[i].id).ok && ST.buy(p, list[i].id)) { bought = true; break; } }
+      if (!bought && SKL && SKL.TRAIN) for (i = 0; i < SKL.TRAIN.length; i++) { if (SKL.canTrain(p, SKL.TRAIN[i]).ok && SKL.train(p, SKL.TRAIN[i])) { bought = true; break; } }
       if (!bought) break;
     }
   }

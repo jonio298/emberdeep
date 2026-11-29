@@ -1620,11 +1620,11 @@
         ctx.strokeStyle='#b96367';ctx.strokeRect(b.x+7,b.y+7,20,16);
         label(String(count),b.x+17,b.y+15,11,count>0?'#fff2e6':'#ad9394');
       } else if (sInfo) { // the ability sitting in this slot (choose them on the Skills screen)
-        var sl = sInfo.empty ? ['EMPTY'] : sInfo.locked ? ['LVL ' + sInfo.lvl, 'UNLOCK'] : [String(sInfo.name).toUpperCase()];
-        if (!sInfo.empty && !sInfo.locked) { font(9); if (ctx.measureText(sl[0]).width > b.r * 1.75 && sl[0].indexOf(' ') > 0) { var sp0 = sl[0].indexOf(' ', Math.floor(sl[0].length / 2) - 3); if (sp0 < 0) sp0 = sl[0].indexOf(' '); sl = [sl[0].slice(0, sp0), sl[0].slice(sp0 + 1)]; } }
-        if (sInfo.locked || sInfo.empty) { ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.3); ctx.fillStyle = 'rgba(8,6,14,0.55)'; ctx.fill(); }
-        label(txt, b.x, b.y - (sl.length > 1 ? 14 : 9), 11, sInfo.locked || sInfo.empty ? '#9a93b0' : '#d9d2ff');
-        for (var sli = 0; sli < sl.length; sli++) label(sl[sli], b.x, b.y + (sl.length > 1 ? 0 : 6) + sli * 10, 9, sInfo.locked ? '#ffd36b' : sInfo.empty ? '#8a84a0' : '#fff');
+        var sl = sInfo.empty ? ['EMPTY'] : sInfo.locked ? ['LVL ' + sInfo.lvl, 'UNLOCK'] : sInfo.unlearned ? ['LEARN IT'] : [String(sInfo.name).toUpperCase()];
+        if (!sInfo.empty && !sInfo.locked && !sInfo.unlearned) { font(9); if (ctx.measureText(sl[0]).width > b.r * 1.75 && sl[0].indexOf(' ') > 0) { var sp0 = sl[0].indexOf(' ', Math.floor(sl[0].length / 2) - 3); if (sp0 < 0) sp0 = sl[0].indexOf(' '); sl = [sl[0].slice(0, sp0), sl[0].slice(sp0 + 1)]; } }
+        if (sInfo.locked || sInfo.empty || sInfo.unlearned) { ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.3); ctx.fillStyle = 'rgba(8,6,14,0.55)'; ctx.fill(); }
+        label(txt, b.x, b.y - (sl.length > 1 ? 14 : 9), 11, sInfo.locked || sInfo.empty || sInfo.unlearned ? '#9a93b0' : '#d9d2ff');
+        for (var sli = 0; sli < sl.length; sli++) label(sl[sli], b.x, b.y + (sl.length > 1 ? 0 : 6) + sli * 10, 9, sInfo.locked || sInfo.unlearned ? '#ffd36b' : sInfo.empty ? '#8a84a0' : '#fff');
       } else if ((name === 'spell1' || name === 'spell2') && p && p.spells) {
         // the spell's own name on the button; the second spell shows LVL 4 UNLOCK until it is earned
         var si = name === 'spell1' ? 0 : 1, locked = si === 1 && (p.level || 1) < 4, sn = String(p.spells[si] || '').toUpperCase(), lines;
@@ -1896,7 +1896,7 @@
       call('Multiplayer','drawScreen',ctx,W,H);
       if (m === 'town') drawFallbackTownPanel();
       var mpHudShift = CC.Multiplayer && CC.Multiplayer.active ? 22 : 0; // room for the SESSION button
-      var skillPts = CC.SkillTree && CC.state.player ? CC.SkillTree.points(CC.state.player) : 0;
+      var skillPts = (CC.SkillTree && CC.state.player ? CC.SkillTree.points(CC.state.player) : 0) + (CC.Skills && CC.Skills.points && CC.state.player && !CC.state.player.stub ? CC.Skills.points(CC.state.player) : 0); // training points + spell skill points
       // Compact Save / Tent / Pause strip, anchored to the same responsive
       // bounds as the top-right character HUD (never overlaps the minimap).
       var mm = CC.Minimap;

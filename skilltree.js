@@ -1,4 +1,7 @@
-/* Emberdeep skill tree: one skill point per level above 1, up to level 99 (98 points): the passive tree below (level-30 sized), the repeatable Training skills and the ability trees (CC.Skills, abilities.js) soak them up.
+/* Emberdeep training tree. Every character level gives one TRAINING point (spent here: the passive talents and the repeatable Training skills, shown together
+ * on the Skills screen under Offense, Defense, Utility and Class Mastery) and one SKILL point (spent on spell levels, CC.Skills in abilities.js).
+ * A few older talents that Training now covers (Might, Precision, Executioner, Toughness, Plating) are retired: they cannot be bought any more but keep
+ * working for heroes who already own them. Mending and Bloodlust now ask for Training ranks instead of the retired talents.
  *
  * Four columns, six rows: three shared columns (Offense, Defense, Utility: four skills each, the last a capstone) and a class column of six skills that
  * power up the hero's two spells. Every skill also has a character level it needs, so the strong ones come late. Charge attacks unlock at levels
@@ -100,6 +103,8 @@
   };
 
   var COLS = ['Offense', 'Defense', 'Utility', 'Mastery'];
+  var RETIRED = { might: 1, precision: 1, executioner: 1, tough: 1, plating: 1 }; // covered by Training (Might, Accuracy, Ferocity, Vigor, Bulwark)
+  var REQ = { mending: { t: 'vigor', r: 3, name: 'Vigor' }, bloodlust: { t: 'might', r: 5, name: 'Might' } }; // a Training rank instead of a retired parent
   var cache = {};
 
   function classKey(c) { return MASTERY[c] ? c : 'swordsman'; }
@@ -110,7 +115,7 @@
     var list = [];
     COMMON.forEach(function (col, ci) {
       col.forEach(function (n, tier) {
-        list.push({ id: n[0], name: n[1], desc: n[2], col: ci, tier: tier, max: n[3], apply: n[4], lvl: n[5], mastery: false, capstone: tier === 3, parent: tier ? col[tier - 1][0] : null });
+        list.push({ id: n[0], name: n[1], desc: n[2], col: ci, tier: tier, max: n[3], apply: n[4], lvl: n[5], mastery: false, capstone: tier === 3, parent: tier && !REQ[n[0]] ? col[tier - 1][0] : null, req: REQ[n[0]] || null, retired: !!RETIRED[n[0]] });
       });
     });
     var m = MASTERY[key].nodes;
@@ -133,7 +138,8 @@
     return p.skills;
   }
   function total(p) { return p ? Math.max(0, Math.min(MAX_LEVEL, p.level || 1) - 1) : 0; }
-  function spent(p) { return state(p).spent; }
+  // training points spent: every owned rank that is not a spell level (computed from the ranks, so it can never drift)
+  function spent(p) { var r = state(p).ranks, n = 0, k; for (k in r) if (k.indexOf('sp:') !== 0 && k.indexOf('ab:') !== 0) n += r[k]; return n; }
   function points(p) { return Math.max(0, total(p) - spent(p)); }
   function rank(p, id) { return state(p).ranks[id] || 0; }
 
@@ -141,10 +147,12 @@
     if (!p) return { ok: false, reason: 'No hero' };
     var n = node(p.classId, id);
     if (!n) return { ok: false, reason: 'Unknown skill' };
+    if (n.retired) return { ok: false, reason: 'Replaced by Training' };
     if (rank(p, id) >= n.max) return { ok: false, reason: 'Maxed' };
     if (n.parent && rank(p, n.parent) < 1) return { ok: false, reason: 'Needs ' + node(p.classId, n.parent).name };
+    if (n.req && rank(p, 't:' + n.req.t) < n.req.r) return { ok: false, reason: 'Needs ' + n.req.name + ' ' + n.req.r };
     if ((p.level || 1) < n.lvl) return { ok: false, reason: 'Needs level ' + n.lvl };
-    if (points(p) < 1) return { ok: false, reason: 'No skill points' };
+    if (points(p) < 1) return { ok: false, reason: 'No training points' };
     return { ok: true, reason: '' };
   }
 

@@ -37,306 +37,252 @@ function boot(classId = 'wizard', level = 30, W = 900, H = 2200) {
   const hit = (x, y, w, h, cb, drag) => hits.push({ x, y, w, h, cb, drag: !!drag });
   const U = { mouse: { x: -1, y: -1 }, clock: 0, say() {} };
   const draw = () => { reset(); hits = []; CC.SkillScreen.draw(ctx, hit, 8, 8, W - 16, H - 16, player, U); };
-  // pointer helpers: the topmost hit under the point gets the press; moves go to that same callback; release reports to dragEnd
   const top = (x, y) => hits.filter(q => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h).pop();
   const tapAt = (x, y) => { const q = top(x, y); if (!q) return false; q.cb(x, y); CC.SkillScreen.dragEnd(x, y, true); return true; };
   const find = label => texts.find(t => t.s === label && top(t.x, t.y)) || texts.find(t => t.s === label);
   const has = label => texts.some(t => t.s === label);
+  const said = re => re.test(texts.map(t => t.s).join(' '));
   const arr = a => JSON.stringify(a);
   const tapText = label => { const t = find(label); assert.ok(t, 'text not found: ' + label); assert.ok(tapAt(t.x, t.y), 'nothing to tap at ' + label); draw(); };
-  const drawWith = fn => { fn(); draw(); };
+  const tapRight = label => { const t = texts.filter(q => q.s === label && top(q.x, q.y)).sort((a, b) => b.x - a.x)[0]; assert.ok(t, 'no ' + label); tapAt(t.x, t.y); draw(); };
+  const select = id => { CC.SkillScreen.state().ab = id; draw(); };
   draw();
-  return { arr, CC, player, draw, tapAt, top, find, has, tapText, texts, hits: () => hits, SS: CC.SkillScreen, Sk: CC.Skills, T: CC.SkillTree, drawWith };
+  return { arr, CC, player, draw, tapAt, top, find, has, said, tapText, tapRight, select, texts, hits: () => hits, SS: CC.SkillScreen, Sk: CC.Skills, T: CC.SkillTree };
 }
 
 const ROMAN = /^(?:LEVEL |LV |RANK |SLOT |BUTTON )?[IVXLC]{1,6}(?:\s*\/\s*[IVXLC]{1,6})?$/;
+const give = (env, id, lv) => { env.player.skills.ranks['sp:' + id] = lv; };
+const totalLevels = env => env.Sk.list(env.player.classId).reduce((n, a) => n + env.Sk.level(env.player, a.id), 0);
 
-test('the new three tabs draw for every class with plain numbers, no Roman numerals', () => {
+test('both tabs draw for every class with plain numbers, no Roman numerals', () => {
   for (const cls of CLASSES) {
     const env = boot(cls, 30);
-    for (const tab of ['abilities', 'talents', 'training']) {
+    for (const tab of ['abilities', 'training']) {
       env.SS.setTab(tab); env.draw();
-      assert.ok(env.has('ABILITIES') && env.has('TALENTS') && env.has('TRAINING'), cls + ' ' + tab);
+      assert.ok(env.has('ABILITIES') && env.has('TRAINING'), cls + ' ' + tab);
       assert.ok(env.has('LEVEL 30'), cls + ' ' + tab + ' shows the level as 30');
-      const roman = env.texts.filter(t => ROMAN.test(t.s) && !/^[CLV]$/.test(t.s));
-      assert.deepEqual(roman.map(t => t.s), [], cls + ' ' + tab + ' has Roman numerals');
+      assert.deepEqual(env.texts.filter(t => ROMAN.test(t.s) && !/^[CLV]$/.test(t.s)).map(t => t.s), [], cls + ' ' + tab + ' has Roman numerals');
     }
   }
 });
 
-test('the Charges tab is gone and there are exactly three tabs', () => {
+test('two tabs only: Talents and Training are one screen with four categories', () => {
   const env = boot('thief', 20);
-  assert.equal(env.has('CHARGES'), false); assert.equal(env.has('PASSIVES'), false);
-  env.SS.setTab('charges'); assert.equal(env.SS.state().tab, 'abilities');
+  assert.equal(env.has('TALENTS'), false); assert.equal(env.has('CHARGES'), false);
+  env.SS.setTab('training'); env.draw();
+  for (const n of ['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY']) assert.ok(env.has(n), n);
+  for (const n of ['Might', 'Ferocity', 'Accuracy', 'Sorcery', 'Bloodlust', 'Vigor', 'Bulwark', 'Mending', 'Unbreakable', 'Tempo', 'Swiftness', 'Focus', 'Scholar', 'Quickening', 'Knife Mastery', 'Shadow Reset']) assert.ok(env.has(n), n);
+  assert.equal(env.has('Toughness') || env.has('Plating') || env.has('Precision') || env.has('Executioner'), false, 'the duplicate talents are retired');
 });
 
-test('the collection lists every ability of the class, straight from the real definitions', () => {
+test('the spell tree: every spell of the class has a place, arrows only come from earlier spells', () => {
   for (const cls of CLASSES) {
-    const env = boot(cls, 50);
-    env.draw();
-    for (const a of env.Sk.list(cls)) assert.ok(env.has(a.name), cls + ' lists ' + a.name);
-    assert.ok(env.has(env.Sk.list(cls).length + ' of ' + env.Sk.list(cls).length + ' unlocked') || env.texts.some(t => /of \d+ unlocked/.test(t.s)));
+    const env = boot(cls, 99);
+    const tree = env.Sk.TREE[cls], list = env.Sk.list(cls);
+    assert.equal(Object.keys(tree).length, list.length, cls + ' places every spell');
+    const seen = new Set();
+    for (const a of list) {
+      const n = tree[a.id]; assert.ok(n, a.id + ' is in the tree'); const key = n.c + ',' + n.r; assert.equal(seen.has(key), false, a.id + ' has its own cell'); seen.add(key);
+      for (const q of n.req) { assert.ok(tree[q], 'prerequisite ' + q + ' exists'); assert.ok(env.Sk.AB[q].lvl <= a.lvl, q + ' unlocks no later than ' + a.id); assert.ok(tree[q].r < n.r, q + ' sits above ' + a.id); }
+    }
+    env.draw(); for (const a of list) assert.ok(a.name.split(' ').every(w => env.texts.some(t => t.s === w || t.s.split(' ').includes(w))), cls + ' shows ' + a.name);
   }
-  const nec = boot('necromancer', 45); assert.equal(nec.Sk.list('necromancer').length, 15);
+  assert.equal(boot('necromancer', 45).Sk.list('necromancer').length, 15);
 });
 
-test('locked abilities are inspectable but cannot be equipped or upgraded', () => {
-  const env = boot('necromancer', 20);
-  env.tapText('Soul Stitch'); // level 13: unlocked; pick a locked one instead
-  env.tapText('The Undertaker'); // level 45
-  assert.equal(env.SS.state().ab, 'undertaker');
-  env.draw();
-  assert.ok(env.has('LOCKED  ·  UNLOCKS AT LEVEL 45  ·  YOU ARE LEVEL 20') || env.texts.some(t => /LOCKED/.test(t.s)));
-  const before = env.player.slots.slice();
-  // the Equip button is disabled (no hit on its label), and no assignment is possible
-  const lbl = env.find('LOCKED'); assert.ok(lbl, 'the action button reads LOCKED');
-  env.tapAt(lbl.x, lbl.y); env.draw();
-  assert.equal(env.SS.state().mode, null);
-  assert.equal(env.arr(env.player.slots), env.arr(before));
-  assert.equal(env.Sk.canBuy(env.player, 'undertaker', 'pow').ok, false);
+test('learning needs the character level and the spell before it; one point is one level up to 99', () => {
+  const env = boot('necromancer', 50); const { Sk, player: p } = env;
+  assert.equal(Sk.level(p, 'necromancer_spell1'), 1, 'the first spell starts learned, for free');
+  assert.equal(Sk.canBuy(p, 'maw').ok, false); assert.match(Sk.canBuy(p, 'maw').reason, /Learn Bone Spear first/);
+  assert.equal(Sk.canBuy(p, 'spear').ok, true);
+  const before = Sk.points(p); assert.equal(before, 49);
+  assert.ok(Sk.buy(p, 'spear')); assert.equal(Sk.level(p, 'spear'), 1); assert.equal(Sk.points(p), before - 1);
+  assert.equal(Sk.canBuy(p, 'maw').ok, true, 'one level in Bone Spear opens the Coffin Maw');
+  const low = boot('necromancer', 5); assert.match(low.Sk.canBuy(low.player, 'spear').reason, /Unlocks at level 8/);
+  const hi = boot('wizard', 99); give(hi, 'wizard_spell1', 97);
+  assert.equal(hi.Sk.level(hi.player, 'wizard_spell1'), 98); assert.ok(hi.Sk.buy(hi.player, 'wizard_spell1')); assert.equal(hi.Sk.level(hi.player, 'wizard_spell1'), 99);
+  assert.equal(hi.Sk.canBuy(hi.player, 'wizard_spell1').ok, false); assert.match(hi.Sk.canBuy(hi.player, 'wizard_spell1').reason, /Maxed/);
 });
 
-test('tap and hold sit side by side with the real mana and cooldown', () => {
+test('skill points and training points are two pools, one of each per character level', () => {
+  const env = boot('swordsman', 20); const { Sk, T, player: p } = env;
+  assert.equal(Sk.points(p), 19); assert.equal(T.points(p), 19);
+  assert.ok(Sk.buy(p, 'leap')); assert.equal(Sk.points(p), 18); assert.equal(T.points(p), 19, 'training points are untouched');
+  const might = Sk.TRAIN.find(t => t.id === 'might'); assert.ok(Sk.train(p, might)); assert.equal(T.points(p), 18); assert.equal(Sk.points(p), 18);
+});
+
+test('levels add damage, reach and haste; effects grow every 10 levels; synergy is +5% per partner level above 1', () => {
+  const env = boot('wizard', 60); const { Sk, player: p } = env;
+  assert.equal(Sk.dmgMul(p, 'wizard_spell1').toFixed(2), '1.00');
+  give(env, 'wizard_spell1', 19);
+  assert.equal(Sk.dmgMul(p, 'wizard_spell1').toFixed(2), (1 + 1.9).toFixed(2));
+  give(env, 'wizard_spell1', 49);
+  assert.equal(Sk.dmgMul(p, 'wizard_spell1').toFixed(2), (1 + 1.9 + 30 * 0.07).toFixed(2));
+  assert.equal(Sk.effRank(p, 'wizard_spell1'), 5); give(env, 'wizard_spell1', 9); assert.equal(Sk.effRank(p, 'wizard_spell1'), 1);
+  assert.ok(Sk.radMul(p, 'wizard_spell1') > 1 && Sk.radMul(p, 'wizard_spell1') <= 1.4); assert.ok(Sk.cdMul(p, 'wizard_spell1') < 1 && Sk.cdMul(p, 'wizard_spell1') >= 0.75);
+  const syn = Sk.AB.wizard_spell1.syn; give(env, syn, 11);
+  assert.equal(Sk.synBonus(p, 'wizard_spell1').toFixed(2), (0.05 * (Sk.level(p, syn) - 1)).toFixed(2));
+});
+
+test('an unlearned spell cannot be cast and shows as not learned on its button', () => {
+  const env = boot('necromancer', 50); const { Sk, player: p } = env;
+  p.slots = ['necromancer_spell1', 'curse', null, null];
+  assert.equal(Sk.cast(p, 'curse'), false); assert.equal(Sk.slotInfo(p, 'spell2').unlearned, true);
+  give(env, 'curse', 1); p.mana = 500; p.cd = {}; assert.equal(Sk.cast(p, 'curse'), true); assert.equal(Sk.slotInfo(p, 'spell2').unlearned, false);
+});
+
+test('learning a spell puts it on the first empty button', () => {
+  const env = boot('wizard', 30); const { Sk, player: p } = env;
+  p.slots = ['wizard_spell1', null, null, null]; p.slotSeen = { wizard_spell1: 1 };
+  assert.ok(Sk.buy(p, 'wizard_spell2')); assert.equal(p.slots[1], 'wizard_spell2');
+});
+
+test('old saves: spell upgrades are refunded once, used spells stay learned, talents and training are kept', () => {
+  const env = boot('necromancer', 40); const { Sk, T, player: p } = env;
+  p.skills = { ranks: { 'ab:necromancer_spell1:pow': 6, 'ab:necromancer_spell1:eff': 2, 'ab:necromancer_spell2:eff': 1, 'ab:spear:pow': 3, 'm_bone': 2, 't:might': 4, tough: 1 }, spent: 19 };
+  p.flags = { legion: 4, vampirism: 1, other: 1 }; p.slots = ['necromancer_spell1', 'necromancer_spell2', 'spear', null]; p.slotSeen = {};
+  Sk.ensure(p);
+  assert.equal(p.skills.v, 2);
+  assert.equal(Object.keys(p.skills.ranks).some(k => k.startsWith('ab:')), false, 'old upgrade ranks are gone');
+  assert.equal(p.flags.legion, 2); assert.equal(p.flags.vampirism, 0); assert.equal(p.flags.other, 1);
+  assert.equal(Sk.level(p, 'spear'), 1); assert.equal(Sk.level(p, 'necromancer_spell2'), 1); assert.equal(Sk.level(p, 'necromancer_spell1'), 1);
+  assert.equal(Sk.points(p), 39 - 2, 'two learned spells cost a point each; the first spell is free');
+  assert.equal(T.rank(p, 'm_bone'), 2); assert.equal(T.rank(p, 'tough'), 1); assert.equal(T.points(p), 39 - 7, 'training points: 2 + 4 + 1 already spent');
+  Sk.ensure(p); assert.equal(Sk.points(p), 37, 'it only happens once');
+});
+
+test('retired talents cannot be bought but keep working; Bloodlust and Mending ask for Training ranks', () => {
+  const env = boot('swordsman', 40); const { T, Sk, player: p } = env;
+  for (const id of ['might', 'precision', 'executioner', 'tough', 'plating']) assert.equal(T.canBuy(p, id).ok, false, id);
+  assert.match(T.canBuy(p, 'bloodlust').reason, /Needs Might 5/); assert.match(T.canBuy(p, 'mending').reason, /Needs Vigor 3/);
+  for (const t of ['might', 'vigor']) { const tr = Sk.TRAIN.find(q => q.id === t); for (let i = 0; i < 5; i++) Sk.train(p, tr); }
+  assert.equal(T.canBuy(p, 'bloodlust').ok, true); assert.equal(T.canBuy(p, 'mending').ok, true);
+  assert.ok(T.buy(p, 'bloodlust')); assert.equal(T.rank(p, 'bloodlust'), 1);
+});
+
+test('tapping the + on a spell icon learns it: one click, one level, one point', () => {
+  const env = boot('wizard', 30); const { player: p, Sk } = env;
+  p.slots = ['wizard_spell1', null, null, null]; p.slotSeen = { wizard_spell1: 1 }; env.draw();
+  const before = Sk.points(p), levels = totalLevels(env);
+  const plus = env.texts.filter(t => t.s === '+' && env.top(t.x, t.y)); assert.ok(plus.length >= 1, 'a + shows on learnable spells');
+  env.tapAt(plus[0].x, plus[0].y); env.draw();
+  assert.equal(Sk.points(p), before - 1); assert.equal(totalLevels(env), levels + 1, 'exactly one level was added');
+});
+
+test("a spell's page: LEARN, then LEVEL UP, with the reason when it cannot", () => {
+  const env = boot('wizard', 30); const { player: p, Sk } = env;
+  env.select('orb'); assert.ok(env.said(/Learn Icicle Cannon first/));
+  env.tapRight('LEARN'); assert.equal(Sk.level(p, 'orb'), 0, 'the disabled button does nothing');
+  give(env, 'wizard_spell2', 1); env.select('bolt'); env.tapRight('LEARN'); assert.equal(Sk.level(p, 'bolt'), 1);
+  assert.ok(env.said(/LEVEL 1 \/ 99/)); env.tapRight('LEVEL UP'); assert.equal(Sk.level(p, 'bolt'), 2); assert.ok(env.said(/LEVEL 2 \/ 99/));
+  env.select('orb'); env.tapRight('LEARN'); assert.equal(Sk.level(p, 'orb'), 1, 'its prerequisite is learned, so it opens');
+});
+
+test('one tap puts a learned spell on a button, and a second spell on the same button trades places', () => {
+  const env = boot('wizard', 30); const { player: p } = env;
+  give(env, 'bolt', 1); give(env, 'arcaneward', 1); p.slots = ['wizard_spell1', 'wizard_spell2', 'bolt', null]; p.slotSeen = { wizard_spell1: 1, wizard_spell2: 1, bolt: 1, orb: 1, arcaneward: 1 }; env.draw();
+  env.select('arcaneward');
+  const row = () => env.texts.filter(t => /^[1-4]$/.test(t.s) && env.top(t.x, t.y) && t.x > 450 && t.y > 200 && t.y < 460).sort((a, b) => a.x - b.x).filter((t, i, all) => all.findIndex(q => q.s === t.s) === i);
+  assert.ok(row().length >= 4, 'the four button choices are in the page');
+  let r = row(); env.tapAt(r[3].x, r[3].y); env.draw(); assert.equal(p.slots[3], 'arcaneward');
+  r = row(); env.tapAt(r[0].x, r[0].y); env.draw(); assert.equal(p.slots[0], 'arcaneward'); assert.equal(p.slots[3], 'wizard_spell1', 'the one that was there trades places');
+  assert.equal(new Set(p.slots.filter(Boolean)).size, p.slots.filter(Boolean).length, 'never a duplicate');
+  env.tapText('TAKE OFF BUTTON 1'); assert.equal(p.slots[0], null);
+  env.select('orb'); assert.equal(row().length, 0, 'a spell you have not learned has no button row'); assert.ok(env.has('Learn it first, then it can go on a button.'));
+});
+
+test('tap and hold show the real mana and cooldown', () => {
   for (const cls of CLASSES) {
-    const env = boot(cls, 60);
-    const p = env.player; p.stats.cdr = 0.2; env.Sk.ensure(p);
+    const env = boot(cls, 60); const p = env.player; p.stats.cdr = 0.2;
     for (const a of env.Sk.list(cls)) {
-      env.SS.state().ab = a.id; env.SS.state().view = 'list'; env.draw();
-      const inf = env.CC.SpellCharge.abilityInfo(p, a.id);
-      assert.ok(inf, a.id + ' has info');
-      assert.ok(env.has('TAP') && env.has('HOLD'), a.id + ' shows TAP and HOLD');
-      assert.ok(env.has('Hold the same ability button, aim, then release to cast the charged version. It is not a separate ability: there is nothing extra to equip.') || env.texts.some(t => /Hold the same ability button/.test(t.s)) || !inf.hold, a.id);
-      if (inf.tap.mana != null) assert.ok(env.texts.some(t => t.s === String(Math.round(inf.tap.mana * 10) / 10)), a.id + ' tap mana ' + inf.tap.mana);
-      if (inf.tap.cd != null) assert.ok(env.has(String(Math.round(inf.tap.cd * 10) / 10) + 's'), a.id + ' tap cooldown ' + inf.tap.cd);
-      if (inf.hold && inf.hold.mana != null) assert.ok(env.texts.some(t => t.s === String(Math.round(inf.hold.mana * 10) / 10)), a.id + ' hold mana ' + inf.hold.mana);
-      if (inf.hold && inf.hold.cd != null) assert.ok(env.has(String(Math.round(inf.hold.cd * 10) / 10) + 's'), a.id + ' hold cooldown ' + inf.hold.cd);
+      env.select(a.id);
+      const inf = env.CC.SpellCharge.abilityInfo(p, a.id); assert.ok(inf, a.id);
+      assert.ok(env.has('TAP') && env.has('HOLD'), a.id);
+      if (inf.tap.mana != null) assert.ok(env.texts.some(t => t.s === String(Math.round(inf.tap.mana * 10) / 10)), a.id + ' tap mana');
+      if (inf.tap.cd != null) assert.ok(env.has(String(Math.round(inf.tap.cd * 10) / 10) + 's'), a.id + ' tap cooldown');
+      if (inf.hold && inf.hold.mana != null) assert.ok(env.texts.some(t => t.s === String(Math.round(inf.hold.mana * 10) / 10)), a.id + ' hold mana');
+      if (inf.hold && inf.hold.cd != null) assert.ok(env.has(String(Math.round(inf.hold.cd * 10) / 10) + 's'), a.id + ' hold cooldown');
     }
   }
 });
 
-test('SpellCharge.abilityInfo follows the same maths as a real cast (Haste ranks and hero cooldown reduction)', () => {
-  const env = boot('necromancer', 60);
-  const p = env.player; p.stats.cdr = 0.2; p.skills.ranks['ab:curse:cdr'] = 3;
-  const inf = env.CC.SpellCharge.abilityInfo(p, 'curse'), a = env.Sk.AB.curse;
-  p.mana = 500; p.cd = {}; p.cdMax = p.cdMax || {};
-  const before = p.mana;
-  assert.ok(env.Sk.cast(p, 'curse'), 'the real cast went off');
-  assert.equal(before - p.mana, inf.tap.mana);
-  assert.ok(Math.abs(p.cd.ab_curse - inf.tap.cd) < 1e-9, 'cooldown ' + p.cd.ab_curse + ' vs ' + inf.tap.cd);
-  const reg = env.CC.SpellPairs.get('curse');
-  if (reg && inf.hold) assert.equal(inf.hold.mana, Math.ceil(inf.tap.mana * (reg.manaMul || 1.65)));
-  assert.equal(inf.tap.baseCd, a.cd);
+test('abilityInfo follows the same maths as a real cast (spell level and hero cooldown reduction)', () => {
+  const env = boot('necromancer', 60); const p = env.player; p.stats.cdr = 0.2; give(env, 'curse', 20);
+  const inf = env.CC.SpellCharge.abilityInfo(p, 'curse'), a = env.Sk.AB.curse; p.mana = 500; p.cd = {}; p.cdMax = p.cdMax || {};
+  const before = p.mana; assert.ok(env.Sk.cast(p, 'curse'));
+  assert.equal(before - p.mana, inf.tap.mana); assert.ok(Math.abs(p.cd.ab_curse - inf.tap.cd) < 1e-9, p.cd.ab_curse + ' vs ' + inf.tap.cd);
+  assert.equal(inf.tap.baseCd, a.cd); assert.ok(inf.tap.cd < a.cd);
+  const reg = env.CC.SpellPairs.get('curse'); if (reg && inf.hold) assert.equal(inf.hold.mana, Math.ceil(inf.tap.mana * (reg.manaMul || 1.65)));
 });
 
-test('every ability reports a hold (a distinct charged version) or says it has none', () => {
-  for (const cls of CLASSES) {
-    const env = boot(cls, 60);
-    for (const a of env.Sk.list(cls)) {
-      const inf = env.CC.SpellCharge.abilityInfo(env.player, a.id);
-      assert.ok(inf && inf.tap && inf.tap.mana != null && inf.tap.cd != null, a.id);
-      assert.ok(inf.hold && inf.hold.name && inf.hold.mana > 0 && inf.hold.cd > 0, a.id + ' hold');
-    }
-  }
+test('every spell reports a hold with a real cost', () => {
+  for (const cls of CLASSES) { const env = boot(cls, 60); for (const a of env.Sk.list(cls)) { const inf = env.CC.SpellCharge.abilityInfo(env.player, a.id); assert.ok(inf && inf.tap.mana != null && inf.tap.cd != null, a.id); assert.ok(inf.hold && inf.hold.mana > 0 && inf.hold.cd > 0, a.id + ' hold'); } }
 });
 
-test('equip: choose a button for an ability, empty buttons assign at once', () => {
-  const env = boot('wizard', 30); const p = env.player;
-  p.slots = ['wizard_spell1', 'wizard_spell2', 'bolt', null]; env.draw();
-  env.drawWith(() => { env.SS.state().ab = 'arcaneward'; });
-  env.tapText('EQUIP'); // the action button in the ability's page
-  assert.equal(env.SS.state().mode.type, 'assign');
-  assert.ok(env.has('Choose a button for Arcane Ward'));
-  env.tapText('EMPTY'); // button 4
-  assert.equal(p.slots[3], 'arcaneward'); assert.equal(env.SS.state().mode, null);
+test('synergies show both ways and the partner can be opened', () => {
+  const env = boot('wizard', 30); env.select('bolt');
+  assert.ok(env.said(/Frost Nova boosts Icicle Cannon: \+5% damage for every level it has above 1/));
+  assert.ok(env.said(/Icicle Cannon boosts Arcane Orb the same way/));
+  env.tapText('SHOW FROST NOVA'); assert.equal(env.SS.state().ab, 'wizard_spell2');
 });
 
-test('equip onto an occupied button asks first, shows what is replaced, and Back changes nothing', () => {
-  const env = boot('wizard', 30); const p = env.player;
-  p.slots = ['wizard_spell1', 'wizard_spell2', 'bolt', 'orb']; env.draw();
-  env.drawWith(() => { env.SS.state().ab = 'arcaneward'; });
-  env.tapText('EQUIP');
-  const bar = env.texts.filter(t => t.s === 'Fireball').sort((a, b) => a.y - b.y)[0]; env.tapAt(bar.x, bar.y); env.draw();
-  assert.equal(env.SS.state().mode.pick, 0);
-  assert.ok(env.texts.some(t => /Arcane Ward replaces Fireball on button 1/.test(t.s)), 'explains the replacement');
-  assert.equal(p.slots[0], 'wizard_spell1', 'nothing changed yet');
-  env.tapText('BACK'); assert.equal(env.SS.state().mode.pick, null); assert.equal(p.slots[0], 'wizard_spell1');
-  env.SS.back(); assert.equal(env.SS.state().mode, null); // Escape cancels
-  assert.equal(env.arr(p.slots), env.arr(['wizard_spell1', 'wizard_spell2', 'bolt', 'orb']));
-  // confirming replaces it; the replaced ability stays unlocked and is simply no longer on a button
-  env.tapText('EQUIP'); const bar2 = env.texts.filter(t => t.s === 'Fireball').sort((a, b) => a.y - b.y)[0]; env.tapAt(bar2.x, bar2.y); env.draw(); env.tapText('CONFIRM');
-  assert.equal(p.slots[0], 'arcaneward'); assert.equal(p.slots.includes('wizard_spell1'), false);
+test('Hold Basic Attack: the ATK chip opens the picker; inspect, then select an unlocked charge', () => {
+  const env = boot('swordsman', 12); const p = env.player;
+  env.tapText('ATK HOLD'); assert.equal(env.SS.state().view, 'charge');
+  for (const n of ['Earthsplitter', 'Blade Storm', 'Dragon Rush', 'Sky Cleaver']) assert.ok(env.has(n), n);
+  env.tapText('Blade Storm'); assert.equal(env.T.chargeSelected(p), 0, 'inspecting does not select');
+  env.tapText('SELECT BLADE STORM'); assert.equal(p.chargeSel, 1);
+  env.tapText('Dragon Rush'); assert.ok(env.said(/Unlocks at character level 20/)); assert.equal(env.T.selectCharge(p, 2), false);
+  assert.equal(env.SS.back(), true); assert.equal(env.SS.state().view, 'tree'); assert.equal(env.SS.back(), false);
 });
 
-test('moving an ability that is already on a button swaps the two (CC.Skills.assign semantics)', () => {
-  const env = boot('wizard', 30); const p = env.player;
-  p.slots = ['wizard_spell1', 'wizard_spell2', 'bolt', 'orb']; env.draw();
-  env.drawWith(() => { env.SS.state().ab = 'wizard_spell2'; });
-  env.tapText('MOVE');
-  const bar = env.texts.filter(t => t.s === 'Fireball').sort((a, b) => a.y - b.y)[0]; env.tapAt(bar.x, bar.y); env.draw();
-  assert.ok(env.texts.some(t => /Fireball trades to button 2; Frost Nova takes button 1/.test(t.s)));
-  env.tapText('CONFIRM');
-  assert.equal(env.arr(p.slots.slice(0, 2)), env.arr(['wizard_spell2', 'wizard_spell1']));
-  assert.equal(new Set(p.slots.filter(Boolean)).size, p.slots.filter(Boolean).length, 'no duplicates');
-});
-
-test('clear a button: asks first, keeps the ability unlocked, KEEP cancels', () => {
-  const env = boot('wizard', 30); const p = env.player;
-  env.drawWith(() => { env.SS.state().ab = 'bolt'; });
-  env.tapText('CLEAR'); assert.equal(env.SS.state().mode.type, 'clear'); assert.equal(p.slots[2], 'bolt');
-  env.tapText('KEEP'); assert.equal(env.SS.state().mode, null); assert.equal(p.slots[2], 'bolt');
-  env.tapText('CLEAR'); env.tapText('CLEAR'.padEnd(5)); // the confirm button reads CLEAR too
-  assert.equal(p.slots[2], null);
-  assert.ok(env.Sk.AB.bolt.lvl <= p.level);
-});
-
-test('tapping an empty loadout card lets you pick an ability for that button', () => {
-  const env = boot('wizard', 30); const p = env.player;
-  p.slots = ['wizard_spell1', 'wizard_spell2', 'bolt', null]; env.draw();
-  env.tapText('EMPTY'); // the loadout card for button 4
-  assert.equal(env.SS.state().mode.type, 'fill'); assert.equal(env.SS.state().mode.slot, 3);
-  assert.ok(env.has('Choose an ability for button 4'));
-  env.tapText('Arcane Orb');
-  assert.equal(p.slots[3], 'orb'); assert.equal(env.SS.state().mode, null);
-});
-
-test('carrying a card onto a button assigns it; letting go elsewhere changes nothing; nothing is ever cleared by a drop', () => {
-  const env = boot('wizard', 30); const p = env.player;
-  p.slots = ['wizard_spell1', 'wizard_spell2', 'bolt', null]; env.draw();
-  const card = env.texts.filter(t => t.s === 'Arcane Orb').find(t => env.top(t.x, t.y)); const q = env.top(card.x, card.y);
-  const realNow = Date.now; let fake = realNow(); Date.now = () => fake;
-  try { q.cb(card.x, card.y); fake += 400; q.cb(card.x + 40, card.y + 40); } finally { Date.now = realNow; }
-  assert.ok(env.SS.state().drag, 'picked up after a short hold');
-  env.draw(); // the drop buttons appear above the lists
-  const target = env.texts.filter(t => t.s === 'EMPTY').sort((a, b) => a.y - b.y)[0];
-  env.SS.dragEnd(target.x, target.y, true);
-  assert.equal(p.slots[3], 'orb');
-  // a drop in empty space does nothing, not even a clear
-  const snap = env.arr(p.slots);
-  env.SS.state().drag = { id: 'wizard_spell1', from: 0, x: 5, y: 5 };
-  env.SS.dragEnd(2, 2, true); assert.equal(env.arr(p.slots), snap);
-  // a quick drag is a scroll, not a pick-up
-  env.draw(); const c2 = env.texts.filter(t => t.s === 'Frost Nova').find(t => env.top(t.x, t.y)); const q2 = env.top(c2.x, c2.y);
-  q2.cb(c2.x, c2.y); q2.cb(c2.x, c2.y + 50); assert.equal(env.SS.state().drag, null); env.SS.dragEnd(c2.x, c2.y + 50, true); assert.equal(env.arr(p.slots), snap);
+test('training: + spends exactly one training point on a repeatable skill, and a talent', () => {
+  const env = boot('swordsman', 30); const { player: p, T, Sk } = env;
+  env.SS.setTab('training'); env.draw();
+  const pts = T.points(p), plus = env.texts.filter(t => t.s === '+' && env.top(t.x, t.y));
+  assert.ok(plus.length >= 4);
+  env.tapAt(plus[0].x, plus[0].y); env.draw(); assert.equal(T.points(p), pts - 1); assert.equal(p.skills.ranks['t:might'], 1);
+  assert.equal(Sk.points(p), 29, 'skill points are untouched');
+  assert.equal(T.canBuy(p, 'swift').ok, true); T.buy(p, 'swift'); env.draw(); assert.equal(T.rank(p, 'swift'), 1);
 });
 
 test('a drag that scrolls never taps or buys', () => {
-  const env = boot('wizard', 30, 700, 500); const p = env.player;
+  const env = boot('swordsman', 30, 700, 420); const { player: p, T } = env;
   env.SS.setTab('training'); env.draw();
-  const pts = env.T.points(p), spent = p.skills.spent;
-  const row = env.texts.find(t => t.s === 'Might'); const q = env.top(row.x + 10, row.y + 6);
+  const pts = T.points(p), row = env.texts.find(t => t.s === 'Might' && env.top(t.x, t.y)); const q = env.top(row.x + 10, row.y + 6);
   q.cb(row.x, row.y); q.cb(row.x, row.y - 60); q.cb(row.x, row.y - 120); env.SS.dragEnd(row.x, row.y - 120, true);
-  assert.equal(p.skills.spent, spent); assert.equal(env.T.points(p), pts);
-  env.draw();
-  assert.ok(env.SS.state().sc.training.v > 0, 'the list scrolled');
+  assert.equal(T.points(p), pts); env.draw(); assert.ok(env.SS.state().sc.training.v > 0, 'the list scrolled');
 });
 
-test('training: one tap spends exactly one point and the header updates at once', () => {
-  const env = boot('swordsman', 30); const p = env.player;
-  env.SS.setTab('training'); env.draw();
-  const pts = env.T.points(p);
-  assert.ok(env.has(pts + ' SKILL POINTS'));
-  const plus = env.texts.filter(t => t.s === '+1')[0]; assert.ok(plus);
-  env.tapAt(plus.x, plus.y); env.draw();
-  assert.equal(env.T.points(p), pts - 1);
-  assert.ok(env.has((pts - 1) + ' SKILL POINTS') || env.has((pts - 1) === 1 ? '1 SKILL POINT' : 'NO SKILL POINTS'));
-  assert.equal(p.skills.ranks['t:might'], 1);
+test('narrow screens stack the tree over the spell page; wide ones put them side by side', () => {
+  const narrow = boot('thief', 30, 400, 1000); assert.equal(narrow.SS.state().narrow, true);
+  assert.ok(narrow.has('LEVEL UP') || narrow.has('LEARN')); assert.ok(narrow.has('Throwing Knives'));
+  const wide = boot('necromancer', 45, 900); assert.equal(wide.SS.state().narrow, false);
+  wide.tapText('Unburial'); assert.equal(wide.SS.state().ab, 'unbury');
+  wide.SS.setTab('training'); wide.SS.onOpen(); wide.draw(); assert.equal(wide.SS.state().tab, 'abilities'); assert.equal(wide.SS.state().ab, 'unbury');
 });
 
-test('talents: inspect first, then Learn spends one point; prerequisites and level gates stay', () => {
-  const env = boot('wizard', 12); const p = env.player;
-  env.SS.setTab('talents'); env.draw();
-  for (const t of ['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY']) assert.ok(env.has(t), t);
-  const pts = env.T.points(p);
-  env.tapText('Might'); // inspect only
-  assert.equal(env.T.rank(p, 'might'), 0); assert.equal(env.T.points(p), pts);
-  assert.ok(env.has('LEARN  ·  1 POINT'));
-  env.tapText('LEARN  ·  1 POINT');
-  assert.equal(env.T.rank(p, 'might'), 1); assert.equal(env.T.points(p), pts - 1);
-  // Executioner needs Precision and level 9; Bloodlust needs level 20
-  assert.equal(env.T.canBuy(p, 'bloodlust').ok, false);
-  env.tapText('Bloodlust'); assert.ok(env.texts.some(t => /Character level 20/.test(t.s)));
-  assert.ok(env.texts.some(t => /Learn Executioner first/.test(t.s)));
-});
-
-test('ability upgrades: +1 buys one rank, shows the next rank and the real gates', () => {
-  const env = boot('wizard', 30); const p = env.player;
-  env.drawWith(() => { env.SS.state().ab = 'wizard_spell1'; });
-  env.tapText('UPGRADES');
-  assert.ok(env.has('SKILL POINTS'));
-  for (const n of ['Power', 'Reach', 'Haste', 'Immolation', 'Mastery']) assert.ok(env.has(n), n);
-  assert.ok(env.texts.some(t => /Next rank: Damage ×1\.00 → ×1\.10/.test(t.s)));
-  const pts = env.T.points(p), plus = env.texts.filter(t => t.s === '+1')[0];
-  env.tapAt(plus.x, plus.y); env.draw();
-  assert.equal(env.Sk.rank(p, 'wizard_spell1', 'pow'), 1); assert.equal(env.T.points(p), pts - 1);
-  assert.ok(env.has('1 / 20'));
-  assert.ok(env.texts.some(t => /Power rank 5 {2}\(you have 1\)/.test(t.s)), 'Mastery shows its real requirements');
-  assert.ok(env.texts.some(t => /Synergy|SYNERGY/.test(t.s)) || env.has('SYNERGY  ·  FROST NOVA'));
-});
-
-test('upgrades of a locked ability cannot be bought', () => {
-  const env = boot('swordsman', 10); const p = env.player;
-  env.drawWith(() => { env.SS.state().ab = 'cry'; env.SS.state().sub = 'upgrades'; });
-  const before = p.skills.spent; const plus = env.texts.filter(t => t.s === '+1');
-  for (const t of plus) env.tapAt(t.x, t.y);
-  assert.equal(p.skills.spent, before);
-  assert.ok(env.texts.some(t => /UPGRADES OPEN AT LEVEL 26/.test(t.s)));
-});
-
-test('Hold Basic Attack: change opens the picker; inspect, then select an unlocked charge; locked ones cannot be chosen', () => {
-  const env = boot('swordsman', 12); const p = env.player;
-  assert.ok(env.has('HOLD BASIC ATTACK') && env.has('Earthsplitter'));
-  env.tapText('CHANGE'); assert.equal(env.SS.state().view, 'charge');
-  for (const n of ['Earthsplitter', 'Blade Storm', 'Dragon Rush', 'Sky Cleaver']) assert.ok(env.has(n), n);
-  env.tapText('Blade Storm'); assert.equal(env.T.chargeSelected(p), 0, 'inspecting does not select');
-  assert.ok(env.has('SELECT BLADE STORM'));
-  env.tapText('SELECT BLADE STORM'); assert.equal(env.T.chargeSelected(p), 1); assert.equal(p.chargeSel, 1);
-  env.tapText('Dragon Rush'); assert.ok(env.texts.some(t => /Unlocks at character level 20/.test(t.s)));
-  assert.equal(env.T.selectCharge(p, 2), false);
-  assert.equal(p.slots.length, 4); // the four spell slots are untouched by this
-});
-
-test('narrow screens show one view at a time with a Back button; Escape steps back before closing', () => {
-  const env = boot('thief', 30, 400, 700);
-  assert.equal(env.SS.state().narrow, true);
-  env.tapText('Shadow Step'); assert.equal(env.SS.state().view, 'detail');
-  assert.ok(env.has('BACK') && env.has('TAP') && env.has('HOLD'));
-  assert.equal(env.SS.back(), true); assert.equal(env.SS.state().view, 'list');
-  assert.equal(env.SS.back(), false, 'with nothing open, Escape is left to close the window');
-});
-
-test('wide screens split list and page; Skills opens on Abilities and keeps the selection', () => {
-  const env = boot('necromancer', 45, 900);
-  assert.equal(env.SS.state().narrow, false);
-  assert.ok(env.has('EQUIPPED') && env.has('TAP') && env.has('HOLD')); // list and page side by side
-  env.tapText('Unburial'); assert.equal(env.SS.state().ab, 'unbury');
-  env.SS.setTab('talents'); env.SS.onOpen(); env.draw();
-  assert.equal(env.SS.state().tab, 'abilities'); assert.equal(env.SS.state().ab, 'unbury');
-});
-
-test('changing hero resets the selection; keys 1 2 3 switch tabs', () => {
+test('keys 1 and 2 switch tabs; changing hero resets the selection', () => {
   const env = boot('wizard', 30);
-  env.tapText('Arcane Orb'); assert.equal(env.SS.state().ab, 'orb');
-  assert.equal(env.SS.key('Digit2'), true); assert.equal(env.SS.state().tab, 'talents');
-  assert.equal(env.SS.key('Digit3'), true); assert.equal(env.SS.state().tab, 'training');
-  assert.equal(env.SS.key('Digit1'), true); assert.equal(env.SS.state().tab, 'abilities');
-  assert.equal(env.SS.key('KeyZ'), false);
-  env.player.classId = 'thief'; env.CC.state.player = { ...env.player, classId: 'thief', slots: null, slotSeen: null };
-  env.CC.state.player.skills = { ranks: {}, spent: 0 };
-  env.drawWith(() => {});
-  env.SS.draw(makeCtx().ctx, () => {}, 0, 0, 900, 600, env.CC.state.player, { mouse: { x: 0, y: 0 } });
-  assert.ok(env.Sk.AB[env.SS.state().ab].cls === 'thief');
+  assert.equal(env.SS.key('Digit2'), true); assert.equal(env.SS.state().tab, 'training'); assert.equal(env.SS.key('Digit1'), true); assert.equal(env.SS.state().tab, 'abilities'); assert.equal(env.SS.key('Digit3'), false);
+  env.select('orb'); env.player.classId = 'thief'; env.player.slots = null; env.player.slotSeen = null; env.draw();
+  assert.equal(env.Sk.AB[env.SS.state().ab].cls, 'thief');
 });
 
-test('short landscape phones: 640x360, 844x390, 932x430 all draw and keep the tabs and the close-to-back path', () => {
+test('short landscape phones draw both tabs with the pools and tabs in one row', () => {
   for (const [W, H] of [[640, 360], [844, 390], [932, 430]]) {
     const env = boot('necromancer', 45, Math.min(W - 16, 900), Math.min(H - 16, 720) - 58);
-    for (const tab of ['abilities', 'talents', 'training']) { env.SS.setTab(tab); env.draw(); assert.ok(env.has('ABILITIES') && env.has('TALENTS') && env.has('TRAINING'), W + 'x' + H + ' ' + tab); }
-    env.SS.setTab('abilities'); env.draw();
-    const unburial = env.find('Unburial'); assert.ok(unburial);
+    for (const tab of ['abilities', 'training']) { env.SS.setTab(tab); env.draw(); assert.ok(env.has('ABILITIES') && env.has('TRAINING'), W + 'x' + H + ' ' + tab); assert.ok(env.has('SKILL POINTS'), W + 'x' + H); }
   }
 });
 
-test('the HUD slot labels are plain 1 to 4', () => {
+test('test mode learns the spells it slots', () => {
+  const env = boot('necromancer', 70); const { Sk, player: p } = env;
+  Sk.autoSlot(p); for (const id of p.slots) assert.ok(Sk.level(p, id) >= 1, id + ' is learned');
+});
+
+test('the HUD slot labels are plain 1 to 4 and unlearned spells say so', () => {
   const src = read('main.js');
   assert.ok(src.includes("name==='spell1'?'1':name==='spell2'?'2':name==='spell3'?'3':name==='spell4'?'4'"));
+  assert.ok(src.includes('LEARN IT'));
 });

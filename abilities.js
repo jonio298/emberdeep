@@ -1,16 +1,16 @@
-/* CC.Skills - abilities, spell skill trees, synergies, repeatable training, unique perks and the four skill slots.
+/* CC.Skills - abilities, the spell tree (Diablo II style), synergies, repeatable training and the four skill slots.
  *
- * Every class has FIVE abilities (the original two spells plus three more that unlock at levels 8, 16 and 26). Each ability has its own mini tree:
- *   Power   +10% damage per rank (repeatable, gated by level so damage cannot be stacked early)
- *   Reach   +8% area per rank        Haste   -5% cooldown per rank
- *   Effect  adds a status/effect (burn, freeze, bleed, poison, vulnerable, chain...) that grows per rank
- *   Master  a capstone (level 40+): +60% damage and a stronger effect
- *   Synergy (automatic, like Diablo II): every point you put into a partner ability's Power or Effect adds +5% damage to this one.
- * "Training" are class-independent repeatable passives (damage, health, crit...), each rank gated by character level up to level 99.
- * Four slots (keys Q, E, R, T / buttons I-IV) hold any unlocked ability; choose them on the Skills screen (Abilities page).
+ * SPELLS: every spell has a LEVEL from 1 to 99. One skill point buys one level (click +). A hero gets one skill point per character level.
+ *   Learning a spell (level 0 -> 1) needs its character level AND at least one level in each prerequisite spell (the arrows on the Skills screen).
+ *   Each class starts with its first spell already at level 1.
+ *   Each level adds damage (10% for levels 2-20, then 7%, then 4% a level), reach (+2% a level up to +40%) and haste (-1% cooldown a level up to -25%);
+ *   the spell's Effect (burn, freeze, bleed, poison...) grows one rank every 10 levels. SYNERGY: every level a partner spell has above 1 adds +5% damage.
+ * TRAINING (class-independent repeatable passives) and the passive masteries live in CC.SkillTree / TRAIN below and are bought with TRAINING points
+ *   (also one per character level) - a separate pool from skill points.
+ * Four slots (keys Q, E, R, T / buttons 1-4) hold any learned spell; choose them on the Skills screen.
  *
  * Hooks: classes.js calls S.preHit / S.onHit from hitEnemy, S.route for the cast keys, S.update each frame; classes.js PERKS get the unique perks
- * appended here; main.js draws S.draw (ground effects) and the slot buttons through S.slotInfo / S.cdKey; ui.js hands the Skills tab to S.ui.
+ * appended here; main.js draws S.draw (ground effects) and the slot buttons through S.slotInfo / S.cdKey.
  */
 (function (root) {
   'use strict';
@@ -71,42 +71,64 @@
   function list(cls) { var c = ORDER[cls] ? cls : 'swordsman'; return ORDER[c].map(function (id) { return AB[full(c, id)]; }); }
   S.list = list;
 
-  /* ---------- ranks, gates and modifiers ---------- */
-  function sk(p) { if (!p.skills) p.skills = { ranks: {}, spent: 0 }; return p.skills; }
-  function rk(p, key) { return p && p.skills && p.skills.ranks[key] || 0; }
-  var KEYS = ['pow', 'rad', 'cdr', 'eff', 'ult'];
-  var NODE = { // per key: name, desc, max, level needed for the next rank (r = ranks already bought)
-    pow: { name: 'Power', desc: '+10% damage per rank', max: 20, need: function (a, r) { return a.lvl + 3 * r + 1; } },
-    rad: { name: 'Reach', desc: '+8% area / reach per rank', max: 5, need: function (a, r) { return a.lvl + 5 * r + 2; } },
-    cdr: { name: 'Haste', desc: '-5% cooldown per rank', max: 5, need: function (a, r) { return a.lvl + 6 * r + 3; } },
-    eff: { name: 'Effect', desc: '', max: 3, need: function (a, r) { return a.lvl + 4 + 6 * r; } },
-    ult: { name: 'Mastery', desc: 'Capstone: +60% damage and a much stronger effect', max: 1, need: function (a) { return Math.max(40, a.lvl + 24); } }
+  /* ---------- spell levels: one point is one level, 1 to 99 ---------- */
+  function sk(p) { if (!p.skills) p.skills = { ranks: {}, spent: 0 }; if (!p.skills.ranks) p.skills.ranks = {}; return p.skills; }
+  function rk(p, key) { return p && p.skills && p.skills.ranks && p.skills.ranks[key] || 0; }
+  var MAXLV = 99;
+  function spKey(id) { return 'sp:' + id; }
+  function free(id) { return /_spell1$/.test(id) ? 1 : 0; } // each class starts with its first spell learned
+  S.MAXLV = MAXLV;
+  S.level = function (p, id) { id = N(p, id); return p && AB[id] ? rk(p, spKey(id)) + free(id) : 0; };
+  S.spent = function (p) { var r = p && p.skills && p.skills.ranks, n = 0, k; if (r) for (k in r) if (k.indexOf('sp:') === 0) n += r[k]; return n; };
+  S.points = function (p) { return Math.max(0, ST().total(p) - S.spent(p)); }; // skill points: one per character level above 1
+  S.dmgBonus = function (L) { if (L <= 1) return 0; var n = L - 1; return 0.10 * Math.min(n, 19) + 0.07 * Math.max(0, Math.min(n, 49) - 19) + 0.04 * Math.max(0, n - 49); };
+  S.nextDmgBonus = function (L) { return S.dmgBonus(L + 1) - S.dmgBonus(L); };
+  function tree(cls, map) { // id: [column, row, [prerequisite spells]] -> full ids
+    var out = {}; Object.keys(map).forEach(function (k) { out[full(cls, k)] = { c: map[k][0], r: map[k][1], req: (map[k][2] || []).map(function (q) { return full(cls, q); }) }; }); return out;
+  }
+  // the spell trees: column, row, prerequisites (each needs at least level 1)
+  var TREE = {
+    swordsman: tree('swordsman', { spell1: [0, 0], spell2: [2, 0], leap: [0, 1, ['spell1']], wave: [2, 1, ['spell2']], cry: [1, 2, ['leap', 'wave']] }),
+    wizard: tree('wizard', { spell1: [0, 0], spell2: [2, 0], arcaneward: [0, 1, ['spell1']], bolt: [2, 1, ['spell2']], orb: [2, 2, ['bolt']] }),
+    thief: tree('thief', { spell1: [0, 0], spell2: [2, 0], razorwire: [0, 1, ['spell1']], step: [2, 1, ['spell2']], venom: [1, 2, ['razorwire', 'step']] }),
+    necromancer: tree('necromancer', { spell1: [1, 0], spell2: [3, 0], spear: [1, 1, ['spell1']], stitch: [3, 1, ['spell2']],
+      maw: [0, 2, ['spear']], blast: [2, 2, ['spear']], bell: [3, 2, ['stitch']],
+      unbury: [0, 3, ['maw']], serpent: [1, 3, ['maw']], cannon: [2, 3, ['blast']], curse: [3, 3, ['bell']], undertaker: [4, 3, ['bell']],
+      puppet: [0, 4, ['unbury']], echo: [2, 4, ['cannon']], borrowed: [3, 4, ['curse']] })
   };
-  S.NODE = NODE; S.KEYS = KEYS;
-  function nodeId(ab, k) { return 'ab:' + ab + ':' + k; }
-  S.rank = function (p, ab, k) { return rk(p, nodeId(N(p, ab), k)); };
-  function synBonus(p, ab) { ab = N(p, ab); var a = AB[ab], q = a && AB[a.syn]; return q ? 0.05 * (rk(p, nodeId(q.id, 'pow')) + rk(p, nodeId(q.id, 'eff'))) : 0; }
+  S.TREE = TREE;
+  S.node = function (p, id) { var c = p && p.classId || (AB[id] && AB[id].cls) || 'swordsman'; id = full(c, id); return (TREE[c] || TREE.swordsman)[id] || { c: 0, r: 0, req: [] }; };
+  S.req = function (p, id) { return S.node(p, N(p, id)).req.slice(); };
+  function synBonus(p, ab) { ab = N(p, ab); var a = AB[ab], q = a && AB[a.syn]; return q ? 0.05 * Math.max(0, S.level(p, q.id) - 1) : 0; }
   S.synBonus = synBonus;
-  S.dmgMul = function (p, ab) { ab = N(p, ab); return 1 + 0.1 * rk(p, nodeId(ab, 'pow')) + synBonus(p, ab) + (p.mods && p.mods.allSpellPct || 0) + (rk(p, nodeId(ab, 'ult')) ? 0.6 : 0); };
-  S.radMul = function (p, ab) { ab = N(p, ab); return 1 + 0.08 * rk(p, nodeId(ab, 'rad')); };
-  S.cdMul = function (p, ab) { ab = N(p, ab); return 1 - 0.05 * rk(p, nodeId(ab, 'cdr')); };
-  S.effRank = function (p, ab) { ab = N(p, ab); return rk(p, nodeId(ab, 'eff')) + (rk(p, nodeId(ab, 'ult')) ? 2 : 0); };
-  S.canBuy = function (p, ab, k) {
-    ab = N(p, ab); var a = AB[ab], n = NODE[k], r = rk(p, nodeId(ab, k));
+  S.dmgMul = function (p, ab) { ab = N(p, ab); return 1 + S.dmgBonus(S.level(p, ab)) + synBonus(p, ab) + (p.mods && p.mods.allSpellPct || 0); };
+  S.radMul = function (p, ab) { ab = N(p, ab); var L = S.level(p, ab); return 1 + (L > 1 ? Math.min(0.4, 0.02 * (L - 1)) : 0); };
+  S.cdMul = function (p, ab) { ab = N(p, ab); var L = S.level(p, ab); return 1 - (L > 1 ? Math.min(0.25, 0.01 * (L - 1)) : 0); };
+  S.effRank = function (p, ab) { ab = N(p, ab); var L = S.level(p, ab); return L >= 1 ? Math.min(5, Math.floor(L / 10)) : 0; };
+  S.rank = function (p, ab, k) { // old-style readers (smokebomb.js): the same numbers, as ranks
+    ab = N(p, ab); var L = S.level(p, ab);
+    return k === 'pow' ? Math.max(0, L - 1) : k === 'rad' ? Math.round((S.radMul(p, ab) - 1) / 0.08) : k === 'cdr' ? Math.round((1 - S.cdMul(p, ab)) / 0.05) : k === 'eff' ? S.effRank(p, ab) : 0;
+  };
+  S.canBuy = function (p, ab) { // can one more point go into this spell? (learning it, or levelling it)
+    ab = N(p, ab); var a = AB[ab];
     if (!p || !a) return { ok: false, reason: 'Unknown' };
+    var L = S.level(p, ab);
     if ((p.level || 1) < a.lvl) return { ok: false, reason: 'Unlocks at level ' + a.lvl };
-    if (r >= n.max) return { ok: false, reason: 'Maxed' };
-    if (k === 'ult' && (rk(p, nodeId(ab, 'pow')) < 5 || rk(p, nodeId(ab, 'eff')) < 2)) return { ok: false, reason: 'Needs Power 5, Effect 2' };
-    var need = n.need(a, r); if ((p.level || 1) < need) return { ok: false, reason: 'Next rank at level ' + need };
-    if (ST().points(p) < 1) return { ok: false, reason: 'No skill points' };
+    if (L < 1) { var miss = S.req(p, ab).filter(function (q) { return S.level(p, q) < 1; }); if (miss.length) return { ok: false, reason: 'Learn ' + miss.map(function (q) { return AB[q].name; }).join(' and ') + ' first' }; }
+    if (L >= MAXLV) return { ok: false, reason: 'Maxed (level ' + MAXLV + ')' };
+    if (S.points(p) < 1) return { ok: false, reason: 'No skill points' };
     return { ok: true, reason: '' };
   };
-  function spendPoint(p, key) { var s = sk(p); s.ranks[key] = (s.ranks[key] || 0) + 1; s.spent++; var C = CC.Classes; if (C && C.applyItemStats) C.applyItemStats(p); }
-  S.buy = function (p, ab, k) {
-    ab = N(p, ab); if (!S.canBuy(p, ab, k).ok) return false;
-    spendPoint(p, nodeId(ab, k));
-    var a = AB[ab]; if (k === 'eff' && a.eff.id === 'legion') { p.flags.legion = (p.flags.legion || 0) + 1; } if (k === 'eff' && a.eff.id === 'leech') { p.flags.vampirism = (p.flags.vampirism || 0) + 1; }
-    txt(p.x, p.y - 22, a.name + ' ' + NODE[k].name + ' ' + rk(p, nodeId(ab, k)), '#9be36b', 11); return true;
+  function spendPoint(p, key) { var s = sk(p); s.ranks[key] = (s.ranks[key] || 0) + 1; s.spent = (s.spent || 0) + 1; var C = CC.Classes; if (C && C.applyItemStats) C.applyItemStats(p); }
+  S.buy = function (p, ab) {
+    ab = N(p, ab); if (!S.canBuy(p, ab).ok) return false;
+    var a = AB[ab], before = S.effRank(p, ab); p.flags = p.flags || {};
+    spendPoint(p, spKey(ab));
+    var gained = S.effRank(p, ab) - before;
+    if (gained > 0 && a.eff.id === 'legion') p.flags.legion = (p.flags.legion || 0) + gained;
+    if (gained > 0 && a.eff.id === 'leech') p.flags.vampirism = (p.flags.vampirism || 0) + gained;
+    var L = S.level(p, ab); txt(p.x, p.y - 22, a.name + ' ' + (L === 1 ? 'learned' : 'level ' + L), '#9be36b', 11);
+    S.ensure(p); return true;
   };
   // Training: class-independent repeatable passives; the number of ranks you may own grows with level, so damage cannot be piled up early
   var TRAIN = [
@@ -125,7 +147,7 @@
     var r = rk(p, 't:' + t.id);
     if (r >= t.max) return { ok: false, reason: 'Maxed' };
     if (r >= S.trainMax(p, t)) return { ok: false, reason: 'Next rank at level ' + S.trainNext(t, r) };
-    if (ST().points(p) < 1) return { ok: false, reason: 'No skill points' };
+    if (ST().points(p) < 1) return { ok: false, reason: 'No training points' };
     return { ok: true, reason: '' };
   };
   S.train = function (p, t) { if (!S.canTrain(p, t).ok) return false; t.apply(p.mods); spendPoint(p, 't:' + t.id); txt(p.x, p.y - 22, t.name + ' ' + rk(p, 't:' + t.id), '#9be36b', 11); return true; };
@@ -148,14 +170,33 @@
     }
     return true;
   };
+  // Old saves (before spell levels): every spell upgrade is refunded once, and the spells the hero was using stay learned at level 1.
+  S.migrate2 = function (p) {
+    if (!p) return false;
+    var s = sk(p); if (s.v >= 2) return false;
+    s.v = 2; p.flags = p.flags || {};
+    var ranks = s.ranks, k, had = {}, refunded = 0, m;
+    for (k in ranks) {
+      m = /^ab:([^:]+):(.+)$/.exec(k); if (!m) continue;
+      had[m[1]] = 1; refunded += ranks[k];
+      var oa = AB[m[1]]; if (m[2] === 'eff' && oa) { if (oa.eff.id === 'legion') p.flags.legion = Math.max(0, (p.flags.legion || 0) - ranks[k]); if (oa.eff.id === 'leech') p.flags.vampirism = Math.max(0, (p.flags.vampirism || 0) - ranks[k]); }
+      delete ranks[k];
+    }
+    s.spent = Math.max(0, (s.spent || 0) - refunded);
+    (p.slots || []).forEach(function (id) { if (id) had[id] = 1; });
+    list(p.classId || 'swordsman').forEach(function (a) { if (had[a.id] && (p.level || 1) >= a.lvl && !free(a.id)) ranks[spKey(a.id)] = Math.max(1, ranks[spKey(a.id)] || 0); });
+    if (refunded > 0 && p.x !== undefined) txt(p.x, p.y - 30, 'Spell upgrades refunded: ' + refunded + ' points', '#9be36b', 11);
+    var C = CC.Classes; if (C && C.applyItemStats && p.stats) { try { C.applyItemStats(p); } catch (e) { /* the next stat refresh will catch up */ } }
+    return true;
+  };
   S.ensure = function (p) {
-    S.migrate(p);
+    S.migrate(p); S.migrate2(p);
     if (!p) return;
     var c0 = p.classId || 'swordsman', f1 = full(c0, 'spell1'), f2 = full(c0, 'spell2');
     if (!p.slots || p.slots.some(function (id) { return id && !AB[id]; })) p.slots = [f1, f2, null, null];
-    if (!p.slotSeen) p.slotSeen = {}; p.slotSeen[f1] = 1; p.slotSeen[f2] = 1;
-    list(p.classId).forEach(function (a) { // a newly unlocked ability drops into the first empty slot
-      if ((p.level || 1) >= a.lvl && !p.slotSeen[a.id]) { p.slotSeen[a.id] = 1; var i = p.slots.indexOf(null); if (i >= 0 && p.slots.indexOf(a.id) < 0) { p.slots[i] = a.id; txt(p.x, p.y - 40, a.name + ' unlocked!', '#9fe3ff', 12); } }
+    if (!p.slotSeen) p.slotSeen = {}; p.slotSeen[f1] = 1; if (p.slots.indexOf(f2) >= 0) p.slotSeen[f2] = 1;
+    list(p.classId).forEach(function (a) { // a spell you have just learned drops into the first empty slot
+      if (S.level(p, a.id) >= 1 && !p.slotSeen[a.id]) { p.slotSeen[a.id] = 1; var i = p.slots.indexOf(null); if (i >= 0 && p.slots.indexOf(a.id) < 0) { p.slots[i] = a.id; txt(p.x, p.y - 40, a.name + ' ready!', '#9fe3ff', 12); } }
     });
   };
   S.assign = function (p, slot, id) {
@@ -165,8 +206,9 @@
   // Put the four highest-level unlocked abilities in the four slots (used by test mode after it sets a level).
   S.autoSlot = function (p) {
     if (!p) return false;
-    var lv = p.level || 1, pick = list(p.classId).filter(function (a) { return lv >= a.lvl; }).sort(function (a, b) { return b.lvl - a.lvl; }).slice(0, 4);
+    var lv = p.level || 1, pick = list(p.classId).filter(function (a) { return lv >= a.lvl; }).sort(function (a, b) { return b.lvl - a.lvl; }).slice(0, 4), rr = sk(p).ranks;
     p.slots = [0, 1, 2, 3].map(function (i) { return pick[i] ? pick[i].id : null; });
+    pick.forEach(function (a) { if (!free(a.id) && !rr[spKey(a.id)]) rr[spKey(a.id)] = 1; }); // test mode: the spells it slots are learned
     if (!p.slotSeen) p.slotSeen = {};
     list(p.classId).forEach(function (a) { if (lv >= a.lvl) p.slotSeen[a.id] = 1; else delete p.slotSeen[a.id]; });
     return true;
@@ -178,7 +220,7 @@
     S.ensure(p); var id = p.slots[SLOT_ACT.indexOf(name)], a = AB[id];
     if (!a) return { name: '', empty: true, cost: null, cdMax: 0 };
     var cost = a.kind === 'orig' ? (p.cost && p.cost[a.orig]) : a.cost;
-    return { name: a.name, empty: false, cost: cost, locked: (p.level || 1) < a.lvl, lvl: a.lvl, key: S.cdKey(p, name), cdMax: p.cdMax && p.cdMax[S.cdKey(p, name)] || a.cd, col: a.col };
+    return { name: a.name, empty: false, cost: cost, locked: (p.level || 1) < a.lvl, unlearned: S.level(p, a.id) < 1, lvl: a.lvl, key: S.cdKey(p, name), cdMax: p.cdMax && p.cdMax[S.cdKey(p, name)] || a.cd, col: a.col };
   };
   // the cast keys: slot i fires the ability sitting in it
   S.route = function (p, inp, fn) {
@@ -186,6 +228,7 @@
     for (var i = 0; i < 4; i++) {
       if (!inp[SLOT_ACT[i]]) continue;
       var id = p.slots[i], a = AB[id]; if (!a) continue;
+      if (S.level(p, id) < 1) { if (!S._nl || S._nl < Date.now()) { txt(p.x, p.y - 18, a.name + ' is not learned', '#ffd36b', 10); S._nl = Date.now() + 900; } continue; }
       if (a.orig === 'spell1') { if (p.cd.spell1 <= 0) fn.doSpell1(p); }
       else if (a.orig === 'spell2') { if (p.cd.spell2 <= 0 && p.level >= 4) fn.doSpell2(p); }
       else S.cast(p, id);
@@ -221,6 +264,7 @@
   /* ---------- casting the new abilities ---------- */
   S.cast = function (p, id) {
     id = N(p, id); var a = AB[id]; if (!a || a.cls !== p.classId || a.kind === 'orig' || (p.level || 1) < a.lvl) return false;
+    if (S.level(p, id) < 1) return false; // not learned yet
     var key = 'ab_' + id; p.cd[key] = p.cd[key] || 0; if (p.cd[key] > 0) return false;
     if (p.mana < a.cost) { if (!S._nm || S._nm < Date.now()) { txt(p.x, p.y - 18, 'No mana', '#6bb8ff', 10); S._nm = Date.now() + 600; } return false; }
     var dir = H().aimDir ? H().aimDir(p, 240) : { x: p.face || 1, y: 0, a: 0 }, rm = S.radMul(p, id), ok = true, t, i, e;
@@ -235,7 +279,7 @@
         H().shoot(p, dir.a, 250, 0.95, 1.7 * S.dmgMul(p, id), 11 * rm, 'wave', 'wave', '#9fd8ff', { pierce: true, ability: id }); break;
       }
       case 'cry': {
-        var r = S.effRank(p, id); p.skBuff = { t: 8, dmg: 0.25 + 0.05 * rk(p, nodeId(id, 'pow')) * 0.5, spd: 0.15 };
+        var r = S.effRank(p, id); p.skBuff = { t: 8, dmg: 0.25 + Math.min(0.25, 0.005 * Math.max(0, S.level(p, id) - 1)), spd: 0.15 };
         if (a.eff.id === 'heal' && r > 0 && CC.Classes.heal) CC.Classes.heal(p, p.maxHp * 0.06 * r);
         ring(p, p.x, p.y, 70, '#ff9a5a'); burst(p.x, p.y, '#ff9a5a', 24, 120); txt(p.x, p.y - 26, 'WAR CRY!', '#ffb070', 13); shake(4); break;
       }
@@ -297,7 +341,7 @@
       var ab = opts && opts.ability || (cls === 'swordsman' && melee && p.whirlT > 0 ? 'spell2' : TYPE_AB[cls] && TYPE_AB[cls][type]); if (ab) ab = full(cls, ab);
       if (ab && !(opts && opts.ability)) S.eff(p, e, ab);
       if (f.magicBlade && cls === 'swordsman' && melee && basic) { // the glowing blade adds 3-7 magic damage, scaled by Arcane Edge, spell mastery and level
-        var syn = 0; list('swordsman').forEach(function (a) { syn += rk(p, nodeId(a.id, 'pow')) * 0.02; });
+        var syn = 0; list('swordsman').forEach(function (a) { syn += Math.max(0, S.level(p, a.id) - 1) * 0.004; });
         var mg = Math.round((3 + R() * 4) * (1 + 0.5 * (f.arcane || 0)) * (1 + syn + (p.mods.allSpellPct || 0)) + (p.level || 1) * 0.12);
         if (CC.Enemies && CC.Enemies.damage && e.hp > 0) CC.Enemies.damage(e, mg, 'magic');
         txt(e.x + 8, e.y - (e.r || 8) - 12, '+' + mg, '#6fd2ff', 9); burst(e.x, e.y, '#6fd2ff', 5, 80);
@@ -337,67 +381,6 @@
     }
   };
 
-
-  /* ---------- the Skills screen: sub-tabs for Passives (ui.js's tree), Training, and Abilities with the slot picker ---------- */
-  var uiMode = 'passives', selAb = null, selSlot = 0, ROMAN = ['I', 'II', 'III', 'IV'];
-  S.uiBar = function (c, addHit, x, y, w, p, U) {
-    var tabs = [['passives', 'Passives'], ['training', 'Training'], ['abilities', 'Abilities']], bw = Math.min(104, (w - 8) / 3 - 4), i;
-    for (i = 0; i < 3; i++) (function (t, k) { U.button(c, addHit, x + 4 + k * (bw + 4), y + 2, bw, 22, t[1], true, function () { uiMode = t[0]; }, uiMode === t[0] ? '#7a5a22' : '#3a3046'); })(tabs[i], i);
-    return uiMode;
-  };
-  S.uiPage = function (mode, c, addHit, x, y, w, h, p, U) {
-    var COL = U.COL, tx = U.tx, btn = U.button, pts = ST().points(p), i, yy;
-    tx(c, pts > 0 ? 'POINTS TO SPEND: ' + pts : 'Skill points: 0', x + 6, y + 10, 13, pts > 0 ? COL.good : COL.dim);
-    tx(c, 'LV ' + (p.level || 1) + '/' + ST().MAX_LEVEL, x + w - 6, y + 10, 11, p.color || COL.text, 'right');
-    if (mode === 'training') {
-      tx(c, 'Repeatable skills. Each rank is gated by level, so power comes with growth, not all at once.', x + 6, y + 30, 10, COL.dim);
-      var rh = Math.max(38, Math.min(54, (h - 60) / TRAIN.length));
-      TRAIN.forEach(function (t, k) {
-        var ry = y + 44 + k * rh, r = rk(p, 't:' + t.id), cb = S.canTrain(p, t), allowed = S.trainMax(p, t);
-        c.fillStyle = 'rgba(255,255,255,0.05)'; c.fillRect(x + 4, ry, w - 8, rh - 4);
-        tx(c, t.name + '   ' + r + ' / ' + allowed + (allowed < t.max ? '  (max ' + t.max + ')' : ''), x + 12, ry + 12, 13, COL.text);
-        tx(c, t.desc + (r >= allowed && r < t.max ? '   Next rank at level ' + S.trainNext(t, r) : ''), x + 12, ry + 30, 10, cb.ok ? COL.good : COL.dim);
-        btn(c, addHit, x + w - 70, ry + 5, 58, rh - 14, '+1', cb.ok, function () { S.train(p, t); }, '#39644a');
-      });
-      return;
-    }
-    // abilities
-    S.ensure(p); var lst = list(p.classId); if (!selAb || !AB[selAb] || AB[selAb].cls !== p.classId) selAb = lst[0].id;
-    var bw = (w - 8) / 4;
-    tx(c, 'SKILL SLOTS  (keys Q E R T)   tap a slot, then an ability', x + 6, y + 30, 10, COL.dim);
-    for (i = 0; i < 4; i++) (function (k) {
-      var sx = x + 4 + k * bw, id = p.slots[k], a = AB[id], on = selSlot === k;
-      c.fillStyle = on ? 'rgba(224,168,74,0.25)' : 'rgba(255,255,255,0.06)'; c.fillRect(sx + 1, y + 40, bw - 3, 38); c.strokeStyle = on ? COL.accent : COL.line; c.lineWidth = on ? 2 : 1; c.strokeRect(sx + 1.5, y + 40.5, bw - 4, 37);
-      tx(c, ROMAN[k], sx + 8, y + 50, 11, COL.accent); tx(c, a ? a.name : '— empty —', sx + bw / 2, y + 64, bw < 100 ? 9 : 10, a ? '#fff' : COL.dim, 'center');
-      addHit(sx + 1, y + 40, bw - 3, 38, function () { selSlot = k; });
-    })(i);
-    var aw = (w - 8) / 5; yy = y + 86;
-    lst.forEach(function (a, k) {
-      var locked = (p.level || 1) < a.lvl, on = selAb === a.id;
-      btn(c, addHit, x + 4 + k * aw, yy, aw - 3, 24, locked ? 'Lv ' + a.lvl : a.name.split(' ')[0], true, function () { selAb = a.id; }, on ? '#7a5a22' : locked ? '#2a2630' : '#3a3046');
-    });
-    var a = AB[selAb], locked = (p.level || 1) < a.lvl; yy += 32;
-    tx(c, a.name, x + 8, yy + 6, 15, a.col); tx(c, a.cost + ' mana  ·  ' + a.cd + 's cooldown', x + w - 8, yy + 6, 10, COL.dim, 'right');
-    var pr = CC.SpellPairs && CC.SpellPairs.get ? CC.SpellPairs.get(a.id) : null; // a registered tap/hold pair (spells_*.js)
-    var hi = !pr && a.orig && CC.SpellCharge && CC.SpellCharge.heldInfo ? CC.SpellCharge.heldInfo(p.classId, a.orig) : null; // the original spells' built-in hold
-    tx(c, 'TAP:  ' + (pr && pr.tapDesc || a.desc), x + 8, yy + 24, 10, COL.text);
-    tx(c, pr ? 'HOLD:  ' + (pr.chargeName || pr.name) + '  -  ' + (pr.chargeDesc || 'a stronger version') : hi ? 'HOLD:  ' + hi.name + '  -  aim it' + (hi.mult ? ', +' + Math.round((hi.mult - 1) * 100) + '% damage' : '') + ', costs more mana' : 'HOLD:  a stronger version (costs more mana)', x + 8, yy + 38, 10, pr || hi ? a.col : COL.dim);
-    var cur = p.slots.indexOf(a.id);
-    if (locked) tx(c, 'Unlocks at level ' + a.lvl, x + 8, yy + 56, 11, '#ffd36b');
-    else btn(c, addHit, x + 4, yy + 44, w - 8, 22, cur >= 0 ? 'In slot ' + ROMAN[cur] + '  -  move to slot ' + ROMAN[selSlot] : 'Put in slot ' + ROMAN[selSlot], cur !== selSlot, function () { S.assign(p, selSlot, a.id); }, '#39644a');
-    yy += 74;
-    var rh = Math.max(30, Math.min(46, (y + h - yy - 40) / 5));
-    KEYS.forEach(function (k, n) {
-      var nd = NODE[k], r = rk(p, nodeId(a.id, k)), cb = S.canBuy(p, a.id, k), ry = yy + n * rh;
-      c.fillStyle = 'rgba(255,255,255,0.05)'; c.fillRect(x + 4, ry, w - 8, rh - 3);
-      var nm = k === 'eff' ? a.eff.name : nd.name, ds = k === 'eff' ? a.eff.desc : nd.desc;
-      tx(c, nm + '   ' + r + ' / ' + nd.max, x + 12, ry + 11, 12, r > 0 ? COL.text : COL.dim);
-      tx(c, cb.ok || r >= nd.max ? ds : ds + '  -  ' + cb.reason, x + 12, ry + rh - 13, 9, cb.ok ? COL.good : COL.dim);
-      btn(c, addHit, x + w - 60, ry + 4, 50, rh - 11, '+', cb.ok, function () { S.buy(p, a.id, k); }, '#39644a');
-    });
-    var q = AB[a.syn], sb = synBonus(p, a.id);
-    tx(c, 'Synergy: +5% damage per point in ' + (q ? q.name : '') + ' (Power / Effect)  ->  now +' + Math.round(sb * 100) + '%   ·   total damage x' + S.dmgMul(p, a.id).toFixed(2), x + 8, yy + 5 * rh + 8, 10, '#9fd8ff');
-  };
 
   /* ---------- perks: lots more, and unique ones ---------- */
   function fl(p, k) { p.flags[k] = (p.flags[k] || 0) + 1; }

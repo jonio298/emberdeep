@@ -154,7 +154,7 @@ function levelOk(p,r){
  if(!p||!p.cd||!r)return false;
  if(r.legacy==='spell2'&&p.level<4)return false;
  var si=r.slot!=='dash'&&CC.Skills&&CC.Skills.slotInfo&&p.slots?CC.Skills.slotInfo(p,r.slot):null;
- return !(si&&(si.locked||si.empty));
+ return !(si&&(si.locked||si.empty||si.unlearned));
 }
 // Spells: tap and charged versions share ONE cooldown, p.cd[key]. Dash only: p.cdC.dash is a separate charged cooldown (p.cdCMax holds its length).
 function chargedReady(p,slot){p.cdC=p.cdC||{};return (p.cdC[slot]||0)<=.01;}
