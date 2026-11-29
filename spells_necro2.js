@@ -900,9 +900,9 @@
   function plume(c, x, y, u, big) { // a plume of black smoke boiling up (u 0 -> 1)
     for (let i = 0; i < 18; i++) puff(c, x + Math.sin(i * 2.1) * u * (22 + (i % 4) * 5) * big, y - 12 - u * (24 + (i % 5) * 16) * big, (7 + u * 12) * big, i % 3 ? '#0c0810' : '#3a1018', (1 - u) * 0.85);
   }
-  function slashFx(c, cam, t, tt, pos, st, t0) { // the slash streak across a foe, then the body cut in two (or a red wound)
+  function slashFx(c, cam, t, tt, pos, st, t0, noStreak) { // the slash streak across a foe, then the body cut in two (or a red wound)
     const X = pos.x - cam.x, Y = pos.y - cam.y;
-    if (tt > t0 - 0.1 && tt < t0 + 0.9) { // a long tapered streak that tears across the foe
+    if (!noStreak && tt > t0 - 0.1 && tt < t0 + 0.9) { // a long tapered streak that tears across the foe
       const u = ease(clamp((tt - (t0 - 0.1)) / 0.12, 0, 1)), fa = 1 - clamp((tt - t0 - 0.1) / 0.7, 0, 1), x0 = X - 58, y0 = Y - 54, x1 = X + 60, y1 = Y + 36, ex = x0 + (x1 - x0) * u, ey = y0 + (y1 - y0) * u;
       c.save(); c.globalCompositeOperation = 'lighter';
       const blade = (W, col) => { const dx = ex - x0, dy = ey - y0, d = Math.hypot(dx, dy) || 1, qx = -dy / d, qy = dx / d, N = 14; c.fillStyle = col; c.beginPath(); for (let k = 0; k <= N; k++) { const s = k / N, w = Math.pow(Math.sin(Math.PI * s), 0.8) * W * (k === 0 || k === N ? 0.1 : 1), cx = x0 + dx * s + Math.sin(s * 9) * 1.5, cy = y0 + dy * s + Math.sin(s * 9) * 1.5; k ? c.lineTo(cx + qx * w, cy + qy * w) : c.moveTo(cx + qx * w, cy + qy * w); } for (let k = N; k >= 0; k--) { const s = k / N, w = Math.pow(Math.sin(Math.PI * s), 0.8) * W * 0.6 * (k === 0 || k === N ? 0.1 : 1); c.lineTo(x0 + dx * s - qx * w, y0 + dy * s - qy * w); } c.closePath(); c.fill(); }; // a tapered crescent of light, fat in the middle and sharp at both ends
@@ -948,8 +948,9 @@
     }
     c.restore();
   }
-  function trench(p, id, ang, where) { // the charge: the Reaper (15% bigger) lifts his scythe, hesitates and slashes the 3 nearest foes in a flash each; he vanishes in smoke, reappears before you and cuts a long half moon into the ground: fire and tortured hands
-    const b0 = base(p, id), R = reach(p, id), up = rank(p, id) >= 1, L = 262 * R, r0 = L / Math.PI, dx = Math.cos(ang), dy = Math.sin(ang), a0 = ang - Math.PI / 2;
+  function trench(p, id, ang, where) { // the charge: the Reaper (15% bigger) lifts his scythe, hesitates and slashes the 3 nearest foes in a flash each; he vanishes in smoke, teleports onto ANOTHER foe (the one nearest you) and cuts a long half moon round it into the ground: it hits whatever it crosses, and the tortured hands burn
+    const b0 = base(p, id), R = reach(p, id), up = rank(p, id) >= 1, L = 262 * R, r0 = L / Math.PI, dx = Math.cos(ang), dy = Math.sin(ang);
+    let a0 = ang - Math.PI / 2, g3 = null; // g3: the foe nearest you that the Reaper teleports onto for the half-moon slash
     const SZ = 0.95 * 1.15, T = [1.15, 1.43, 1.71], TV = 1.95, TB = 2.45, TS = 2.75, SWEEP = 0.5, TEND = 3.65, life = 9, n = 30, struck = new Set(), handsAt = [];
     const list = foes().sort((q, w) => dist(q, where) - dist(w, where)).slice(0, 3), targets = [];
     for (let i = 0; i < 3; i++) { const e = list.length ? list[i % list.length] : null; targets.push({ e, pos: e ? { x: e.x, y: e.y, r: e.r || 8, col: e.color } : { x: where.x + (i - 1) * 34, y: where.y, r: 8 }, st: { struck: false, killed: false } }); }
@@ -971,13 +972,20 @@
           if (living(g.e) && !g.st.struck) { g.pos.x = g.e.x; g.pos.y = g.e.y; }
           if (!g.st.struck && a.t >= T[i]) { g.st.struck = true; const r = reaperStrike(p, id, g.e, g.pos, R, b0, 3, 60); g.st.killed = r.killed; }
         });
-        if (!C && a.t >= TB) { C = { x: p.x + dx * 34, y: p.y + dy * 34 }; burst(C.x, C.y, '#1a0a12', 12, 110); }
+        if (!C && a.t >= TB) { // teleport onto another foe: the one nearest the player that was not just slashed (else the nearest of all; with none, in front of you)
+          const used = new Set(targets.map(g => g.e)), byDist = (q, w) => dist(q, p) - dist(w, p), cand = foes().filter(e => !used.has(e)).sort(byDist)[0] || foes().sort(byDist)[0] || null;
+          if (cand) { g3 = { e: cand, pos: { x: cand.x, y: cand.y, r: cand.r || 8, col: cand.color }, st: { struck: false, killed: false } }; C = { x: cand.x, y: cand.y }; a0 = Math.atan2(cand.y - p.y, cand.x - p.x) - Math.PI / 2; }
+          else C = { x: p.x + dx * 34, y: p.y + dy * 34 };
+          burst(C.x, C.y, '#1a0a12', 12, 110);
+        }
+        if (g3 && !g3.st.struck && a.t >= TS) { g3.st.struck = true; if (living(g3.e)) { g3.pos.x = g3.e.x; g3.pos.y = g3.e.y; } const r = reaperStrike(p, id, g3.e, g3.pos, R, b0, 3, 60); g3.st.killed = r.killed; } // the crescent slash lands on that foe too
         if (C && a.t >= TS) { if (!flashed) { flashed = true; shake(7); burst(C.x + dx * r0, C.y + dy * r0, '#ff7a2a', 16, 150); } reachL = L * ease(clamp((a.t - TS) / SWEEP, 0, 1)); }
         for (let s = 0; s < 6; s++) { /* stop where the trench meets stone */ if (!C || reachL < 2) break; const q = th(Math.min(reachL, L) * (s + 1) / 6); if (solid(C.x + Math.cos(q) * r0, C.y + Math.sin(q) * r0)) { reachL = Math.min(reachL, L * s / 6); break; } }
         if (reachL < 2) return;
-        for (const f of foes()) if (!struck.has(f) && inTrench(f.x, f.y, f.r || 8)) { struck.add(f); hit(f, b0 * 2.3, 'bone'); status(f, 'slow', 2.5, 0.5); burst(f.x, f.y, '#8a6a46', 6, 90); }
+        for (const f of foes()) if (!struck.has(f) && inTrench(f.x, f.y, f.r || 8)) { struck.add(f); hit(f, b0 * 2.3, 'bone'); applyElement(p, 'fire', f, b0); status(f, 'slow', 2.5, 0.5); burst(f.x, f.y, '#ff7a2a', 6, 90); } // the slash cuts whatever it crosses and sets it alight
         tick -= dt; spawnT -= dt;
-        if (tick <= 0) { tick = 0.5; for (const f of foes()) if (inTrench(f.x, f.y, f.r || 8)) { hit(f, b0 * 0.32, 'bone'); status(f, 'slow', 0.8, 0.55); } }
+        if (tick <= 0) { tick = 0.5; for (const f of foes()) if (inTrench(f.x, f.y, f.r || 8)) { hit(f, b0 * 0.32, 'fire'); applyElement(p, 'fire', f, b0); status(f, 'slow', 0.8, 0.55); } } // hellfire
+        for (const h of handsAt) { h.burn = (h.burn || 0) - dt; if (h.burn <= 0 && a.t > h.t0 + 0.3) { h.burn = 0.7; for (const f of near(h.x, h.y, 30)) { hit(f, b0 * 0.4, 'fire'); applyElement(p, 'fire', f, b0); } } } // the hands of the tortured burn whatever they grab
         if (a.t > TS + 0.1 && spawnT <= 0 && handsAt.length < 14) { spawnT = 0.22; const s = rnd(0.05, 1) * reachL, q = th(s), sd = Math.random() < 0.5 ? -1 : 1, ev = r0 + sd * rnd(5, 10); handsAt.push({ x: C.x + Math.cos(q) * ev, y: C.y + Math.sin(q) * ev, t0: a.t, s: rnd(0.7, 1.0), lean: sd * rnd(0.55, 1.0), face: Math.random() < 0.3 }); }
       },
       onDeath(dead) {
@@ -1020,6 +1028,7 @@
           if (tt >= TV) plume(c, X, Y - 50, clamp((tt - TV) / 0.45, 0, 1), 1.2); // he vanishes in a plume of smoke
         }
         targets.forEach((g, i) => slashFx(c, cam, t, tt, g.pos, g.st, T[i]));
+        if (g3) slashFx(c, cam, t, tt, g3.pos, g3.st, TS, true); // (the half moon is its slash; a foe it kills is cut in two)
         if (C && tt >= TB && tt < TEND + 0.6) { // part two: he appears before you and cuts the half moon into the earth
           const form = ease(clamp((tt - TB) / 0.25, 0, 1)), sweep = ease(clamp((tt - TS) / SWEEP, 0, 1)), fa = 1 - clamp((tt - TEND) / 0.5, 0, 1), X = C.x - cam.x, Y = C.y - cam.y;
           const sa = -0.9 + sweep * 2.1 - Math.sin(tt * 5) * 0.04 * (1 - sweep);
@@ -1111,7 +1120,7 @@
     ['rift', 'Nether Rift', 'Hell Barrage', 'A portal to hell opens beside the nearest foe: a demon hand rips up to 3 foes in, then they are hurled out of a second portal at their friends, hurting both with splash damage.', 'A portal 60% bigger grabs up to 6 foes and fires them out of the exit like a machine gun.', { shape: 'circle', range: 170, radius: 110, color: '#ff6a2a' }, 28],
     ['echo', 'Death Echo', 'Curse of Echoes', 'Pulse soul-smoke into every cursed foe for a small hit. With no cursed foes: No Targets.', 'Curse every foe in the circle: a glowing purple skull fades over 5 seconds, and a foe that dies cursed explodes in purple smoke, hurting those near it.', { shape: 'circle', range: 170, radius: 100, color: '#c0a0ff' }, 12],
     ['puppet', 'Flesh Marionette', 'Puppet Troupe', 'Strings seize a foe and force it to attack others.', 'Take control of several foes at once.', { shape: 'circle', range: 150, radius: 112, color: '#ffb0dc' }, 32],
-    ['undertaker', 'The Reaper', 'Grim Harvest', 'The Reaper descends on the nearest foe and cuts it down with one great slash. A foe has a 1 in 10 chance to die at once (bosses are only hurt).', 'The Reaper lifts his scythe, hesitates, then slashes the 3 nearest foes (the screen flashes dark each time, big splash damage). He vanishes in smoke, reappears before you and cuts a long half moon into the earth: hellfire and the hands of tortured souls pour out.', { shape: 'line', range: 220, radius: 34, color: '#9aa8c8' }, 34]
+    ['undertaker', 'The Reaper', 'Grim Harvest', 'The Reaper descends on the nearest foe and cuts it down with one great slash. A foe has a 1 in 10 chance to die at once (bosses are only hurt).', 'The Reaper lifts his scythe, hesitates, then slashes the 3 nearest foes (the screen flashes dark each time, big splash damage). He vanishes in smoke, teleports onto the next foe nearest you and cuts a long half moon round it into the earth: it hits everything it crosses, and hellfire and the burning hands of tortured souls pour out.', { shape: 'line', range: 220, radius: 34, color: '#9aa8c8' }, 34]
   ];
   function register(registry = CC.SpellPairs) {
     if (!registry?.register) return;

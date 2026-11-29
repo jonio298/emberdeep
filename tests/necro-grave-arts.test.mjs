@@ -213,21 +213,23 @@ test('The Reaper: the Reaper slashes the nearest foe (1 in 10 instant death, nev
   assert.ok(w.hits.some(h => h.e === e) && !w.hits.some(h => h.e === far), 'the slash falls on the nearest foe'); w.drawAll();
   const w3 = world(); w3.CC.NecroSpells2.tuning.reapChance = 1; const v = w3.enemy(120, 0, { hp: 99999, maxHp: 99999 }), bs = w3.enemy(300, 0, { boss: true, hp: 99999, maxHp: 99999 }); w3.tap('undertaker'); w3.step(1.3); w3.drawAll();
   assert.ok(v.dead, 'a 1 in 10 roll kills outright'); const w4 = world(); w4.CC.NecroSpells2.tuning.reapChance = 1; const bo = w4.enemy(120, 0, { boss: true, hp: 99999, maxHp: 99999 }); w4.tap('undertaker'); w4.step(1.3); assert.ok(!bo.dead && w4.hits.length > 0, 'a boss is only hurt');   const w5 = world(); w5.CC.NecroSpells2.tuning.reapChance = 0; const q = w5.enemy(120, 0, { hp: 99999, maxHp: 99999 }); w5.tap('undertaker'); w5.step(1.3); assert.ok(!q.dead, 'otherwise just a big hit');
-  const w2 = world(1); w2.CC.NecroSpells2.tuning.reapChance = 0; const f1 = w2.enemy(117, 0, { hp: 99999, maxHp: 99999 }), f2 = w2.enemy(117, 200, { hp: 99999, maxHp: 99999 });
-  w2.charge('undertaker', { x: 117, y: 0, dx: 1, dy: 0 }); w2.step(2.2); assert.ok(w2.hits.some(h => h.e === f1 && h.type === 'bone'), 'the slashes hit the nearest foe');
-  w2.step(1.5); w2.hits.length = 0; w2.step(0.7); assert.ok(w2.CC.NecroSpells2.actors.some(a => a.kind === 'trench'), 'the half moon stays for a while'); assert.ok(w2.hits.some(h => h.e === f1), 'a foe standing in it keeps burning');
+  const w2 = world(1); w2.CC.NecroSpells2.tuning.reapChance = 0; const big = { hp: 99999, maxHp: 99999 }; const f1 = w2.enemy(117, 0, big), f2 = w2.enemy(117, 40, big), f3 = w2.enemy(117, -40, big), f4 = w2.enemy(30, 0, big);
+  w2.charge('undertaker', { x: 117, y: 0, dx: 1, dy: 0 }); w2.step(2.2); assert.ok(w2.hits.some(h => h.e === f1 && h.type === 'bone'), 'the slashes hit the nearest foes'); assert.ok(!w2.hits.some(h => h.e === f4), 'not yet the foe nearest you');
+  w2.step(1.0); assert.ok(w2.hits.some(h => h.e === f4 && h.damage > 50), 'the Reaper teleports onto the foe nearest you and slashes it'); w2.step(0.6); w2.hits.length = 0; w2.step(0.7);
+  assert.ok(w2.CC.NecroSpells2.actors.some(a => a.kind === 'trench'), 'the half moon stays for a while'); assert.ok(w2.hits.some(h => h.e === f1 && h.type === 'fire'), 'a foe on the half moon keeps burning');
   w2.CC.Enemies._kill(f1); assert.ok(w2.CC.NecroSpells2.actors.some(a => a.kind === 'soul'), 'souls rise from a death in the half moon');
   w2.hits.length = 0; w2.step(1.5); assert.ok(w2.hits.some(h => h.type === 'curse'), 'and hunt other foes');
 });
 
-test('The Reaper charge: he lifts the scythe, hesitates, slashes the 3 nearest foes hard with splash, vanishes, then cuts a half moon before you; the chasm lies on the ground layer', () => {
+test('The Reaper charge: he lifts the scythe, hesitates, slashes the 3 nearest foes hard with splash, vanishes, then teleports onto the foe nearest you and cuts a half moon round it; the chasm lies on the ground layer', () => {
   const w = world(); w.CC.NecroSpells2.tuning.reapChance = 0; const a = w.enemy(100, 0, { hp: 99999, maxHp: 99999 }), b = w.enemy(100, 40, { hp: 99999, maxHp: 99999 }), c3 = w.enemy(100, -40, { hp: 99999, maxHp: 99999 }), d = w.enemy(100, 62, { hp: 99999, maxHp: 99999 }), far = w.enemy(420, 0);
   assert.equal(w.charge('undertaker', { x: 100, y: 0, dx: 1, dy: 0 }), true); const tr = () => w.CC.NecroSpells2.actors.find(x => x.kind === 'trench');
   w.step(1.05); assert.equal(w.hits.length, 0, 'the Reaper hesitates first'); w.drawAll();
   w.step(0.8); for (const e of [a, b, c3]) assert.ok(w.hits.some(h => h.e === e && h.damage > 50), 'a hard slash on each of the three nearest'); assert.ok(w.hits.some(h => h.e === d), 'splash round the slashes'); assert.ok(!w.hits.some(h => h.e === far));
   assert.equal(typeof tr().ground, 'function', 'the chasm has a ground pass'); const cv = canvas(); w.drawAll(); tr().ground(cv, { x: 0, y: 0 }, 1);
   w.step(1.2); w.drawAll(); w.step(1.2); w.drawAll(); tr().ground(cv, { x: 0, y: 0 }, 1); w.CC.NecroSpells2.drawGround(cv, { x: 0, y: 0 });
-  const e5 = w.enemy(117, 0, { hp: 99999, maxHp: 99999 }); w.hits.length = 0; w.step(0.7); assert.ok(w.hits.some(h => h.e === e5), 'a foe on the half moon is caught by it');
+  assert.ok(w.hits.some(h => h.e === d && h.damage > 50), 'the half-moon slash lands on the next foe, the one nearest you');
+  const e5 = w.enemy(171, 106, { hp: 99999, maxHp: 99999 }); w.hits.length = 0; w.step(0.7); assert.ok(w.hits.some(h => h.e === e5 && h.type === 'fire'), 'a foe on the half moon is caught and burned by it');
 });
 
 
