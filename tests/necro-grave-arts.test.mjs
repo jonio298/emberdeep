@@ -223,6 +223,16 @@ test('The Reaper: the Reaper slashes the nearest foe (1 in 10 instant death, nev
   w2.hits.length = 0; w2.step(1.5); assert.ok(w2.hits.some(h => h.type === 'curse'), 'and hunt other foes');
 });
 
+test('The Reaper charge: the same slash first (on the nearest foe), then he dashes and the earth splits behind him; the chasm lies on the ground layer', () => {
+  const w = world(); const e = w.enemy(100, 0, { hp: 99999, maxHp: 99999 });
+  assert.equal(w.charge('undertaker', { x: 100, y: 0, dx: 1, dy: 0 }), true); const tr = () => w.CC.NecroSpells2.actors.find(a => a.kind === 'trench');
+  w.step(0.9); assert.equal(w.hits.length, 0, 'the Reaper hovers first'); w.step(0.25); assert.ok(w.hits.some(h => h.e === e), 'the slash lands on the foe');
+  assert.equal(typeof tr().ground, 'function', 'the chasm has a ground pass'); const c = canvas(); tr().ground(c, { x: 0, y: 0 }, 1); w.drawAll();
+  w.step(0.3); const hitsBefore = w.hits.length; w.step(0.3); w.step(1.2); w.drawAll(); w.CC.NecroSpells2.drawGround(c, { x: 0, y: 0 });
+  assert.ok(tr(), 'the chasm stays'); const f = w.enemy(200, 4, { hp: 99999, maxHp: 99999 }); w.step(0.7); assert.ok(w.hits.some(h => h.e === f), 'a foe on the line is caught by the chasm');
+});
+
+
 test('everything is dropped when the hero dies or the zone changes', () => {
   const w = world(); for (let i = 0; i < 3; i++) w.enemy(60 + i * 10, 0);
   w.tap('maw'); w.tap('bell'); w.charge('stitch', { x: 70, y: 0, dx: 1, dy: 0 }); assert.ok(w.CC.NecroSpells2.actors.length > 2);

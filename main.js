@@ -1437,6 +1437,7 @@
       if (endless) CC.Endless.drawLighting(ctx, cam);
       drawDecals();
       call('Wounds','drawGround',ctx,cam);
+      call('NecroSpells2','drawGround',ctx,cam); // floor effects (the Reaper's chasm) lie under the player
       call('Breakables','draw',ctx,cam);
       call('SmokeBomb','drawBack',ctx,cam); // the dark body of the thief's smoke, on the ground under everyone
       if (!endless) {
