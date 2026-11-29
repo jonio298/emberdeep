@@ -43,7 +43,7 @@
     s.testMode = true;
     var p = C.create(cls);
     if (old) { p.x = old.x; p.y = old.y; p.face = old.face; }
-    p.level = Math.max(1, Math.min(50, level | 0 || 1)); p.xp = 0; p.xpNext = C.xpToNext(p.level);
+    p.level = Math.max(1, Math.min(99, level | 0 || 1)); p.xp = 0; p.xpNext = C.xpToNext(p.level);
     C.applyItemStats(p); p.hp = p.maxHp; p.mana = p.maxMana;
     s.player = p; s.classId = cls;
     applySpellNames(p); if (CC.Skills && CC.Skills.autoSlot) CC.Skills.autoSlot(p);
@@ -51,11 +51,36 @@
   }
   function setLevel(level) {
     var p = hero(), C = CC.Classes; if (!p) return; st().testMode = true;
-    p.level = Math.max(1, Math.min(50, level | 0 || 1)); p.xp = 0; p.xpNext = C.xpToNext(p.level);
+    p.level = Math.max(1, Math.min(99, level | 0 || 1)); p.xp = 0; p.xpNext = C.xpToNext(p.level);
     C.applyItemStats(p); p.hp = p.maxHp; p.mana = p.maxMana; applySpellNames(p); if (CC.Skills && CC.Skills.autoSlot) CC.Skills.autoSlot(p); // the highest-level spells go to the slots for any level set
     if (p.level >= 10 && !p.chargeSel && !p.testChargeCls) p.chargeSel = Math.min(3, Math.floor(p.level / 10));
     say('Level ' + p.level);
   }
+  // MAX EVERYTHING: a fresh hero of the same class at level 99 with every spell at level 99, every passive and every class mastery at its last rank, all charge attacks open.
+  // Ranks are set directly (no points are spent), and every rank's effect is applied exactly as buying it would.
+  function maxHero() {
+    var s = st(), old = hero(), C = CC.Classes, T2 = CC.SkillTree, K = CC.Skills; if (!s || !old || !C || !T2 || !K) return false;
+    var cls = old.classId; s.testMode = true;
+    var p = C.create(cls); p.x = old.x; p.y = old.y; p.face = old.face;
+    p.level = T2.MAX_LEVEL; p.xp = 0; p.xpNext = C.xpToNext(p.level); p.skills = { ranks: {}, spent: 0, v: 2 }; p.flags = p.flags || {};
+    var ranks = p.skills.ranks;
+    K.list(cls).forEach(function (a) { // every spell to level 99 (the class's first spell starts one level in)
+      ranks['sp:' + a.id] = K.MAXLV - (/_spell1$/.test(a.id) ? 1 : 0);
+      if (a.eff.id === 'legion') p.flags.legion = (p.flags.legion || 0) + K.effRank(p, a.id);
+    });
+    T2.nodes(cls).forEach(function (n) { // passives and masteries (the retired talents stay unowned)
+      if (n.retired) return;
+      for (var r = 0; r < n.max; r++) n.apply(p, r);
+      ranks[n.id] = n.max;
+    });
+    K.TRAIN.forEach(function (t) { for (var r = 0; r < t.max; r++) t.apply(p.mods); ranks['t:' + t.id] = t.max; });
+    p.testSpell1 = p.testSpell2 = null; p.testChargeCls = null; p.chargeSel = 3;
+    C.applyItemStats(p); p.hp = p.maxHp; p.mana = p.maxMana;
+    s.player = p; s.classId = cls; applySpellNames(p); if (K.autoSlot) K.autoSlot(p);
+    say('MAX: level ' + p.level + ', every skill, passive and mastery');
+    return true;
+  };
+  TM.maxHero = maxHero;
   // Spell I / II may belong to any class; the HUD names, costs and cooldowns follow
   function applySpellNames(p) {
     var D = CC.Classes.DEFS, c1 = p.testSpell1 || p.classId, c2 = p.testSpell2 || p.classId;
@@ -188,8 +213,10 @@
     // --- hero
     inn.appendChild(el('h3', { text: 'HERO' }));
     inn.appendChild(row('Class', [select('tm-class', CLASSES.map(function (c) { return [c, CNAME[c]]; }), p && p.classId), btn('New hero', function () { setHero(val('tm-class'), +val('tm-level')); }, 'go')]));
-    inn.appendChild(row('Level', [el('input', { id: 'tm-level', type: 'number', min: 1, max: 50, value: p ? p.level : 1 }), btn('Set', function () { setLevel(+val('tm-level')); }, 'go')]));
-    inn.appendChild(el('div', { cls: 'row' }, [1, 4, 10, 20, 30, 50].map(function (n) { return btn('L' + n, function () { panel.querySelector('#tm-level').value = n; setLevel(n); }); })));
+    inn.appendChild(row('Level', [el('input', { id: 'tm-level', type: 'number', min: 1, max: 99, value: p ? p.level : 1 }), btn('Set', function () { setLevel(+val('tm-level')); }, 'go')]));
+    inn.appendChild(el('div', { cls: 'row' }, [1, 4, 10, 20, 30, 50, 99].map(function (n) { return btn('L' + n, function () { panel.querySelector('#tm-level').value = n; setLevel(n); }); })));
+
+    inn.appendChild(el('div', { cls: 'row' }, [btn('MAX EVERYTHING: level 99 + every spell, passive & mastery', function () { maxHero(); }, 'go')]));
 
     // --- weapon
     inn.appendChild(el('h3', { text: 'WEAPON' }));
