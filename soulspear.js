@@ -44,13 +44,14 @@
     burst(sx, sy, '#7dff9a', 10, 120); shake(3); sfx('ghost_moan', p.x, p.y, 0.55);
     return f;
   };
+  function impactFx(f, x, y, big) { (f.hits = f.hits || []).push({ x: x, y: y, t: 0, max: big ? 0.8 : 0.5, big: !!big, seed: Math.random() * 10 }); if (f.hits.length > 24) f.hits.shift(); }
   function land(f) { // the spear arrives: every foe it ran through takes the impact and is held
-    f.landed = true; f.flash = 1;
+    f.landed = true; f.flash = 1; impactFx(f, f.tx, f.ty, true);
     f.victims.forEach(function (q) {
       var e = q.e; if (!alive(e)) return;
       hit(e, f.dmg * TUNE.impact, 'drain');
       if (alive(e) && !immune(e) && !e._soulPinned) { e._soulPinned = f; q.held = true; q.x = e.x; q.y = e.y; q.spd = e.spd; e.spd = 0; }
-      burst(e.x, e.y, '#7dff9a', 9, 100);
+      burst(e.x, e.y, '#7dff9a', 9, 100); impactFx(f, e.x, e.y, true);
     });
     shake(4); sfx('ghost_moan', f.tx, f.ty, 0.5);
   }
@@ -59,7 +60,7 @@
     var p = hero();
     f.victims.forEach(function (q) {
       var e = q.e; if (!alive(e)) return;
-      hit(e, f.dmg * TUNE.tick, 'drain'); burst(e.x, e.y, '#7dff9a', 4, 60);
+      hit(e, f.dmg * TUNE.tick, 'drain'); burst(e.x, e.y, '#7dff9a', 4, 60); impactFx(f, e.x, e.y, false);
       if (p && CC.Classes && CC.Classes.heal) CC.Classes.heal(p, p.maxHp * 0.004);
     });
     f.flash = 1; sfx('ghost_moan', f.tx, f.ty, 0.25);
@@ -79,7 +80,7 @@
     for (i = spears.length - 1; i >= 0; i--) {
       var f = spears[i];
       if (f.fly > 0) { f.fly -= dt; if (f.fly <= 0 && !f.miss) land(f); continue; }
-      f.t -= dt; f.flash = Math.max(0, f.flash - dt * 2.4);
+      f.t -= dt; f.flash = Math.max(0, f.flash - dt * 2.4); if (f.hits) { for (var hi = f.hits.length - 1; hi >= 0; hi--) { f.hits[hi].t += dt; if (f.hits[hi].t >= f.hits[hi].max) f.hits.splice(hi, 1); } }
       if (!f.miss) {
         f.victims.forEach(function (q) { if (q.held && alive(q.e)) { q.e.x = q.x; q.e.y = q.y; q.e.spd = 0; } }); // held fast
         var el = f.max - f.t, every = f.life / TUNE.ticks;
@@ -143,6 +144,25 @@
     ctx.globalAlpha = fade; strand(ctx, tailx, taily, tipx - cx * 10, tipy - cy * 10, 1.5, t * 9, 8 * pw, 0.2 * fade, '#33ff77'); strand(ctx, tailx, taily, tipx - cx * 10, tipy - cy * 10, 0.6, t * 9, 3.5 * pw, 0.55 * fade, '#6dff9f'); strand(ctx, tailx, taily, tipx - cx * 10, tipy - cy * 10, 0, 0, 1.6, 0.85 * fade, '#dfffe9');
     ctx.globalAlpha = fade; head(ctx, tipx, tipy, cx, cy, 1.25 * pw);
     glow(ctx, tipx, tipy, 22 + 12 * f.flash, (0.3 + 0.3 * f.flash) * fade, '120,255,160');
+    // smoke coils round the shaft: three strands in a helix that drift and fade, with puffs shed along it
+    var SL = Math.hypot(tipx - tailx, tipy - tipy + (tipy - taily)) || 1, nx = -cy, ny = cx, len = Math.hypot(tipx - tailx, tipy - taily) || 1, ux = (tipx - tailx) / len, uy = (tipy - taily) / len;
+    for (q = 0; q < 3; q++) {
+      ctx.beginPath(); ctx.strokeStyle = q === 1 ? '#c8ffd8' : '#5dff94'; ctx.lineWidth = 3.2 - q * 0.6; ctx.globalAlpha = (0.5 - q * 0.08) * fade;
+      for (k = 0; k <= 30; k++) { var u2 = k / 30, ph2 = u2 * 9 - t * 5 + q * 2.094 + f.seed, amp = 9 + 4 * Math.sin(u2 * 5 + t * 2) + 6 * f.flash, px2 = tailx + ux * len * u2 + nx * Math.sin(ph2) * amp, py2 = taily + uy * len * u2 + ny * Math.sin(ph2) * amp; k ? ctx.lineTo(px2, py2) : ctx.moveTo(px2, py2); }
+      ctx.stroke();
+    }
+    for (q = 0; q < 16; q++) { // soft smoke blobs spiralling off the shaft
+      var s2 = (t * 0.5 + q / 16) % 1, u3 = (q * 0.37 + 0.05) % 1, ang3 = u3 * 9 - t * 5 + q, rr3 = 8 + 20 * s2, bx3 = tailx + ux * len * u3 + nx * Math.sin(ang3) * rr3 + Math.sin(t * 2 + q) * 3, by3 = taily + uy * len * u3 + ny * Math.sin(ang3) * rr3 - s2 * 22;
+      ctx.globalAlpha = (1 - s2) * 0.55 * fade; glow(ctx, bx3, by3, 7 + 9 * s2, 0.8, q % 3 ? '120,255,170' : '200,255,220');
+    }
+    // impacts: a shock ring, a burst of smoke blobs and sparks where the spear and each pulse land
+    (f.hits || []).forEach(function (hq) {
+      var u4 = hq.t / hq.max; if (u4 >= 1) return; var hx2 = hq.x - cam.x, hy2 = hq.y - cam.y, e4 = 1 - (1 - u4) * (1 - u4);
+      ctx.globalAlpha = (1 - u4) * 0.9; ctx.strokeStyle = '#eafff0'; ctx.lineWidth = (hq.big ? 3.5 : 2) * (1 - u4) + 0.6; ctx.beginPath(); ctx.ellipse(hx2, hy2 + 4, (hq.big ? 46 : 28) * e4, (hq.big ? 46 : 28) * e4 * 0.55, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = '#5dff94'; ctx.lineWidth = 2; ctx.globalAlpha = (1 - u4) * 0.7; ctx.beginPath(); ctx.ellipse(hx2, hy2 + 4, (hq.big ? 30 : 18) * e4, (hq.big ? 30 : 18) * e4 * 0.55, 0, 0, TAU); ctx.stroke();
+      for (var b = 0; b < (hq.big ? 10 : 5); b++) { var ab = b * TAU / (hq.big ? 10 : 5) + hq.seed, db = (hq.big ? 34 : 20) * e4; ctx.globalAlpha = (1 - u4) * 0.7; glow(ctx, hx2 + Math.cos(ab) * db, hy2 + Math.sin(ab) * db * 0.7 - 10 * u4, (hq.big ? 11 : 7) * (0.6 + u4), 0.85, '110,255,160'); }
+      ctx.globalAlpha = (1 - u4) * 0.9; glow(ctx, hx2, hy2 - 6, (hq.big ? 30 : 18) * (1 - u4 * 0.5), 0.8, '210,255,225');
+    });
     // ropes of smoke tie the foes to each other and to the spear
     for (k = 0; k < pts.length; k++) {
       var A = pts[k], B = k + 1 < pts.length ? pts[k + 1] : { x: tipx, y: tipy };

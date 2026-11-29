@@ -8,7 +8,7 @@
  *   borrowed   Borrowed Death    a ghostly copy of a foe strikes its owner / copies of many foes turn on their living twins         (Inherited Spark: copies carry the original's element)
  *   echo       Death Echo        a marked foe's death repeats as a spectral blast / a cursed ground where every death echoes harder (Chain Echo: echoes set off other marks)
  *   puppet     Flesh Marionette  strings take over a foe, forcing it to attack others / several foes at once                        (Burst Seams: puppets explode when the spell ends)
- *   undertaker The Undertaker    a hooded figure swings a burial shovel / carves a trench that leaves grasping hands behind         (Grave Dust: foes slain in the trench release homing souls)
+ *   undertaker The Reaper        a hooded skeleton cuts a scythe swipe / carves a trench that leaves grasping hands behind         (Grave Dust: foes slain in the trench release homing souls)
  * The taps run through CC.Skills.cast (kind 'necro2'), so mana, cooldowns, Power/Reach/Haste and the Effect rune all work like any other ability.
  * Everything here is a short-lived "actor": {kind,t,life,update(dt),draw(ctx,cam,time),onDeath(enemy),end()}; clear() ends them all (death, restart, zone change).
  */
@@ -356,36 +356,50 @@
   }
 
   /* ================= 4. GRAVE BELL ================= */
-  function bellShape(c, x, y, s, swing, cracks, alpha, seed) { // a spectral bell hung from (x,y)
-    c.save(); c.translate(x, y); c.rotate(swing); c.scale(s, s); c.globalAlpha *= alpha;
-    c.strokeStyle = '#5a6a60'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -12); c.lineTo(0, -1); c.stroke();
-    const g = c.createLinearGradient(-14, 0, 14, 0); g.addColorStop(0, 'rgba(70,170,140,0.9)'); g.addColorStop(0.45, 'rgba(190,255,230,0.95)'); g.addColorStop(1, 'rgba(50,130,110,0.9)');
-    c.fillStyle = g; c.strokeStyle = '#d6fff0'; c.lineWidth = 1.4;
+  function bellShape(c, x, y, s, swing, cracks, alpha, seed, t) { // a spectral bell hung from (x,y): see-through, ribbed and runed, with a skull on its flank and ectoplasm dripping from the rim
+    t = t || 0; c.save(); c.translate(x, y); c.rotate(swing); c.scale(s, s); c.globalAlpha *= alpha;
+    // the hanging chain
+    c.strokeStyle = 'rgba(160,220,200,0.8)'; c.lineWidth = 2; for (let k = 0; k < 3; k++) { c.beginPath(); c.ellipse(0, -20 + k * 5.5, 2.6, 3.3, 0, 0, TAU); c.stroke(); }
+    c.strokeStyle = '#5a6a60'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -5); c.lineTo(0, -1); c.stroke();
+    // the body: a translucent glass of green light, brighter at the lip
+    const g = c.createLinearGradient(-15, 0, 15, 0); g.addColorStop(0, 'rgba(60,160,130,0.55)'); g.addColorStop(0.4, 'rgba(200,255,235,0.8)'); g.addColorStop(0.6, 'rgba(150,240,210,0.65)'); g.addColorStop(1, 'rgba(40,120,100,0.55)');
+    c.fillStyle = g; c.strokeStyle = 'rgba(220,255,245,0.95)'; c.lineWidth = 1.4;
     c.beginPath(); c.moveTo(-5, 0); c.bezierCurveTo(-6, 11, -11, 18, -15, 27); c.lineTo(15, 27); c.bezierCurveTo(11, 18, 6, 11, 5, 0); c.closePath(); c.fill(); c.stroke();
-    ellipse(c, 0, 27, 15, 3.6, '#0f2a24', '#d6fff0', 1.2); ellipse(c, 0, 0, 5, 1.8, '#9ff0d6', '#d6fff0', 1);
-    ellipse(c, 0, 29 + swing * -5, 3.2, 3.6, '#bfeedd', '#2a5a4a', 1);
+    c.save(); c.clip(); // ribs, rune bands and the skull emblem are cut into the glass
+    c.strokeStyle = 'rgba(8,40,32,0.55)'; c.lineWidth = 1; for (const yy of [8, 15, 22]) { c.beginPath(); c.moveTo(-16, yy); c.quadraticCurveTo(0, yy + 3, 16, yy); c.stroke(); }
+    c.strokeStyle = 'rgba(230,255,245,0.55)'; for (let k = -3; k <= 3; k++) { c.beginPath(); c.moveTo(k * 1.6, 1); c.quadraticCurveTo(k * 4.2, 14, k * 5.4, 27); c.stroke(); }
+    c.fillStyle = 'rgba(8,40,32,0.7)'; for (let k = 0; k < 6; k++) { const rx = -11 + k * 4.4, ry = 24.6; c.fillRect(rx, ry - 1.6, 1, 3.2); c.fillRect(rx + 1, ry - 1.6, 1.6, 1); c.fillRect(rx + 1, ry + 0.4, 1.6, 1); }
+    c.fillStyle = 'rgba(10,50,40,0.75)'; c.beginPath(); c.arc(0, 13, 3.6, 0, TAU); c.fill(); c.fillRect(-1.8, 15, 3.6, 2.6); c.fillStyle = 'rgba(190,255,235,0.95)'; c.fillRect(-2, 12, 1.5, 1.6); c.fillRect(0.6, 12, 1.5, 1.6);
+    c.restore();
+    ellipse(c, 0, 27, 15, 3.6, 'rgba(8,40,32,0.85)', '#d6fff0', 1.2); ellipse(c, 0, 0, 5, 1.8, 'rgba(160,255,225,0.9)', '#d6fff0', 1);
+    ellipse(c, 0, 29 + swing * -5, 3.2, 3.6, 'rgba(200,240,225,0.95)', '#2a5a4a', 1);
     c.strokeStyle = '#05100c'; c.lineWidth = 1.5; c.lineJoin = 'round'; // cracks creep up from the rim
-    for (let i = 0; i < cracks; i++) { const bx = -10 + ((i * 7 + seed * 3) % 20), ln = 10 + i * 4; c.beginPath(); c.moveTo(bx, 27); c.lineTo(bx + 2, 27 - ln * 0.4); c.lineTo(bx - 2, 27 - ln * 0.7); c.lineTo(bx + 1, 27 - ln); c.stroke(); }
+    for (let i = 0; i < cracks; i++) { const bx = -10 + ((i * 7 + seed * 3) % 20), ln = 10 + i * 4; c.beginPath(); c.moveTo(bx, 27); c.lineTo(bx + 2, 27 - ln * 0.4); c.lineTo(bx - 2, 27 - ln * 0.7); c.lineTo(bx + 1, 27 - ln); c.stroke(); c.save(); c.strokeStyle = 'rgba(190,255,235,0.8)'; c.lineWidth = 0.7; c.stroke(); c.restore(); }
+    // ectoplasm drips and wisps trail from the lip
+    for (let k = 0; k < 5; k++) { const ph = (t * 0.7 + k * 0.21 + seed * 0.1) % 1, wx = -12 + k * 6 + Math.sin(t * 3 + k) * 2; c.globalAlpha *= 1; c.save(); c.globalAlpha *= (1 - ph) * 0.7; c.fillStyle = 'rgba(170,255,225,0.9)'; c.beginPath(); c.ellipse(wx, 29 + ph * 20, 1.6 * (1 - ph * 0.5), 3 + ph * 3, 0, 0, TAU); c.fill(); c.restore(); }
     c.restore();
   }
   function bell(p, id, x, y, big) {
     const R = reach(p, id), b0 = base(p, id), up = rank(p, id) >= 1;
     const tolls = big ? [{ at: 0.6, r: 72, m: 1.35 }, { at: 1.25, r: 108, m: 1.95 }, { at: 1.9, r: 148, m: 2.9 }] : [{ at: 0.42, r: 74, m: 1.9 }];
     const life = big ? 3.4 : 1.7, scale = big ? 1.9 : 1, seed = Math.floor(rnd(0, 9));
-    const a = spawn({ kind: 'bell', life, rung: 0, ripples: [], shards: null,
+    const a = spawn({ kind: 'bell', life, rung: 0, ripples: [], ghosts: [], shards: null,
       update(dt) {
         while (a.rung < tolls.length && a.t >= tolls[a.rung].at) {
           const T = tolls[a.rung], last = a.rung === tolls.length - 1, rr = T.r * R; a.rung++;
           for (const e of near(x, y, rr)) {
-            hit(e, b0 * T.m, 'bone'); status(e, 'stun', last ? 0.55 : 0.38); push(e, x, y, last ? 12 : 8);
+            hit(e, b0 * T.m * 1.6, 'bone'); status(e, 'stun', last ? 0.7 : 0.5); (Math.hypot(e.x - x, e.y - y) < 8 ? push(e, p.x, p.y, last ? 46 : 28) : push(e, x, y, last ? 46 : 28)); // heavier toll: knocked back hard
+            if (living(e) && !heavy(e)) { e.confuseT = Math.max(e.confuseT || 0, last ? 3.2 : 2.2); e.blindT = Math.max(e.blindT || 0, 1.2); } // and dazed: they stumble about confused
             if (last && up && living(e) && !heavy(e) && !e.elite && e.maxHp && e.hp <= e.maxHp * (big ? 0.3 : 0.2)) { hit(e, e.hp + 5, 'curse'); text(e.x, e.y - 18, 'TOLLED', '#d6fff0'); }
           }
           a.ripples.push({ t: 0, r: rr, last });
+          for (let g = 0; g < (last ? 9 : 6); g++) a.ghosts.push({ ang: g * TAU / (last ? 9 : 6) + rnd(0, 0.5), t: 0, r: rr, seed: rnd(0, 9) }); // wailing spirits are flung out with the ring
           burst(x, y, TEAL, 10 + a.rung * 4, 120); shake(3 + a.rung * 2);
           text(x, y - 56 * scale, last && big ? 'FINAL TOLL' : 'TOLL', '#d6fff0');
           if (last) a.shards = Array.from({ length: 12 }, () => ({ vx: rnd(-90, 90), vy: rnd(-140, -30), rot: rnd(0, TAU), vr: rnd(-8, 8) }));
         }
         for (const r of a.ripples) r.t += dt;
+        for (const g of a.ghosts) g.t += dt;
       },
       draw(c, cam, t) {
         const X = x - cam.x, Y = y - cam.y, tt = a.t, lastAt = a.rung ? tolls[a.rung - 1].at : 0, hover = 52 * scale;
@@ -394,10 +408,14 @@
           for (let k = 0; k < 3; k++) { const uu = clamp(u - k * 0.08, 0, 1); ring(c, X, Y, r.r * uu, r.r * uu * 0.62, k ? 'rgba(125,255,216,0.5)' : '#d6fff0', 3.2 * (1 - uu) + 0.6, 1 - uu); }
           c.save(); c.globalAlpha *= (1 - u) * 0.18; c.fillStyle = TEAL; c.beginPath(); c.ellipse(X, Y, r.r * u, r.r * u * 0.62, 0, 0, TAU); c.fill(); c.restore();
         }
+        for (const g of a.ghosts) { // ghost faces rush outward on the shockwave and fade
+          const u = clamp(g.t / 0.9, 0, 1); if (u >= 1) continue; const d = g.r * (0.15 + 0.85 * ease(u));
+          ghostBody(c, X + Math.cos(g.ang) * d, Y + Math.sin(g.ang) * d * 0.62 - 10, 8, 'rgba(190,255,230,1)', 0.75 * (1 - u), 0.2 + u, t, g.seed);
+        }
         if (tt < life - 0.5 || !a.shards) {
           const drop = Math.max(0, 0.26 - tt) * 520 * scale, swing = Math.sin((tt - lastAt) * 22) * 0.3 * Math.exp(-(tt - lastAt) * 3.2) * (a.rung ? 1 : 0);
           ellipse(c, X, Y, 15 * scale, 5 * scale, 'rgba(0,0,0,0.3)'); glow(c, X, Y - hover + 18 * scale, 40 * scale, TEAL, 0.35);
-          bellShape(c, X, Y - hover - drop, scale, swing + Math.sin(t * 2.4) * 0.03, a.rung + (big ? 1 : 0), 0.92, seed);
+          glow(c, X, Y - hover + 8 * scale, 62 * scale, '#b9ffd8', 0.22); bellShape(c, X, Y - hover - drop, scale, swing + Math.sin(t * 2.4) * 0.03, a.rung + (big ? 1 : 0), 0.95, seed, t);
         }
         if (a.shards) { const ft = tt - tolls[tolls.length - 1].at; if (ft > 0.25) for (const s of a.shards) { const f = ft - 0.25, fa = 1 - clamp(f / 0.9, 0, 1); if (fa <= 0) continue; c.save(); c.globalAlpha *= fa; c.translate(X + s.vx * f, Y - hover + s.vy * f + 300 * f * f); c.rotate(s.rot + s.vr * f); tri(c, 0, 0, 7, 10, 'rgba(190,255,230,0.9)', '#2a5a4a'); c.restore(); } }
       } });
@@ -571,43 +589,69 @@
       } });
     return a;
   }
+  function echoSkull(c, X, Y, t, alpha, seed) { // a glowing purple skull, jaw working, eyes burning, wisps curling off it
+    glow(c, X, Y, 22, VIOLET, 0.55 * alpha); glow(c, X, Y, 11, '#e4ccff', 0.35 * alpha);
+    c.save(); c.translate(X, Y + Math.sin(t * 3 + seed) * 1.8); c.globalAlpha *= alpha;
+    for (let k = 0; k < 4; k++) { const ph = (t * 0.8 + k / 4 + seed) % 1; c.save(); c.globalAlpha *= (1 - ph) * 0.8; c.strokeStyle = '#c9a8ff'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-6 + k * 4, -2 - ph * 6); c.quadraticCurveTo(-8 + k * 5 + Math.sin(ph * 6 + k) * 3, -10 - ph * 16, -5 + k * 3, -18 - ph * 22); c.stroke(); c.restore(); }
+    c.fillStyle = '#efdcff'; c.strokeStyle = '#7a4acb'; c.lineWidth = 1; c.beginPath(); c.arc(0, -1, 6.2, 0, TAU); c.fill(); c.stroke();
+    const jaw = 1.2 + 1.6 * (0.5 + 0.5 * Math.sin(t * 6 + seed)); c.fillRect(-3.4, 4 + jaw * 0.4, 6.8, 3.2); c.strokeRect(-3.4, 4 + jaw * 0.4, 6.8, 3.2);
+    c.fillStyle = '#1a0a30'; c.fillRect(-4, -3, 3, 3.2); c.fillRect(1, -3, 3, 3.2); c.fillRect(-0.8, 1.6, 1.6, 2);
+    const eg = 0.6 + 0.4 * Math.sin(t * 9 + seed); c.fillStyle = 'rgba(200,120,255,' + eg + ')'; c.fillRect(-3, -2.2, 1.6, 1.6); c.fillRect(1.6, -2.2, 1.6, 1.6);
+    c.strokeStyle = 'rgba(70,30,130,0.8)'; c.beginPath(); for (let k = -2; k <= 2; k++) { c.moveTo(k * 1.4, jaw * 0.4 + 4); c.lineTo(k * 1.4, jaw * 0.4 + 7.2); } c.stroke();
+    c.restore();
+  }
   function markFoe(p, id, e, life) {
-    for (const m of marks) if (m.e === e) { m.life = life; return; }
-    const m = { e, life }; marks.add(m);
+    for (const m of marks) if (m.e === e) { m.life = life; m.max = life; return; }
+    const m = { e, life, max: life, seed: rnd(0, 9) }; marks.add(m);
     const mk = spawn({ kind: 'mark', cheap: true, life: life + 1, e,
       update(dt) { m.life -= dt; if (!living(e) || m.life <= 0) mk.done = true; },
       end() { marks.delete(m); },
       onDeath(dead) { if (dead === e) { echoBlast(p, id, e.x, e.y, e.r || 8, '#d2beff', 1); mk.done = true; } },
       draw(c, cam, t) {
         if (!living(e)) return;
-        const X = e.x - cam.x, Y = e.y - cam.y - (e.r || 8) - 12; glow(c, X, Y, 12, VIOLET, 0.5);
-        c.save(); c.translate(X, Y + Math.sin(t * 3) * 1.5); c.fillStyle = '#e4ccff'; c.beginPath(); c.arc(0, -1, 4, 0, TAU); c.fill(); c.fillRect(-2, 2, 4, 2.4);
-        c.fillStyle = '#1a1030'; c.fillRect(-2.4, -2, 1.7, 1.7); c.fillRect(0.7, -2, 1.7, 1.7); c.restore();
-        ring(c, e.x - cam.x, e.y - cam.y + (e.r || 8) * 0.6, (e.r || 8) + 5 + Math.sin(t * 4) * 1.5, ((e.r || 8) + 5) * 0.6, VIOLET, 1.2, 0.7);
+        const al = clamp(m.life / m.max, 0, 1) * 0.95 + 0.05, X = e.x - cam.x, Y = e.y - cam.y - (e.r || 8) - 18; // fully bright at first, fading slowly to nothing
+        echoSkull(c, X, Y, t, al, m.seed);
+        ring(c, e.x - cam.x, e.y - cam.y + (e.r || 8) * 0.6, (e.r || 8) + 5 + Math.sin(t * 4) * 1.5, ((e.r || 8) + 5) * 0.6, VIOLET, 1.2, 0.7 * al);
       } });
     if (!actors.includes(mk)) marks.delete(m);
   }
-  function echoTap(p, id, dir) {
-    const t = target(p, dir); if (!t) return false;
-    markFoe(p, id, t, 10); text(t.x, t.y - 26, 'MARKED', '#e4ccff'); return true;
-  }
-  function echoCharge(p, id, where) {
-    const rad = 100 * reach(p, id); let n = 0;
-    const z = spawn({ kind: 'echozone', life: 10, seed: rnd(0, 9),
-      onDeath(dead) {
-        if (dist(dead, where) > rad + (dead.r || 8) || z.cooldown) return;
-        n++; echoBlast(p, id, dead.x, dead.y, dead.r || 8, '#d2beff', clamp(1 + 0.3 * (n - 1), 1, 2.6)); text(dead.x, dead.y - 20, n > 1 ? 'ECHO x' + n : 'ECHO', '#e4ccff');
+  const CURSE_SECONDS = 5;
+  // tap: nothing without a curse; otherwise purple soul-smoke swirls out of you and then every cursed foe takes a small hit
+  function echoTap(p, id) {
+    const cursed = [...marks].filter(m => living(m.e)).map(m => m.e);
+    if (!cursed.length) { text(p.x, p.y - 22, 'No Targets', '#e4ccff'); return false; }
+    const b0 = base(p, id) * 0.55;
+    const a = spawn({ kind: 'echoswirl', life: 0.95, fired: false, seed: rnd(0, 9),
+      update() {
+        if (!a.fired && a.t >= 0.4) { a.fired = true; for (const e of cursed) if (living(e)) { hit(e, b0, 'curse'); burst(e.x, e.y, VIOLET, 8, 90); } shake(2); }
       },
-      update() { }, draw(c, cam, t) {
-        const X = where.x - cam.x, Y = where.y - cam.y, u = clamp(z.t / 0.4, 0, 1), out = 1 - clamp((z.t - z.life + 1) / 1, 0, 1);
+      draw(c, cam, t) {
+        const px = p.x - cam.x, py = p.y - cam.y - 6, u = clamp(a.t / 0.4, 0, 1), out = 1 - clamp((a.t - 0.4) / 0.5, 0, 1);
+        for (let k = 0; k < 3; k++) { // a swirl of violet smoke spins round the necromancer, then streams to each cursed foe
+          for (let i = 0; i < 16; i++) { const f = i / 16, ang = t * 9 + f * 9 + k * 2.1, rad = (6 + 30 * (1 - f)) * (1 - u * 0.2); puff(c, px + Math.cos(ang) * rad, py + Math.sin(ang) * rad * 0.6, 5 * (1 - f * 0.6) * out, k ? '#b27bff' : '#d9b8ff', 0.5 * out * (1 - f * 0.5)); }
+        }
+        glow(c, px, py, 46 * (1 - u * 0.4), VIOLET, 0.5 * out);
+        for (const e of cursed) { if (!living(e)) continue; const ex = e.x - cam.x, ey = e.y - cam.y - 8, v = clamp((a.t - 0.12) / 0.3, 0, 1);
+          for (let i = 0; i < 9; i++) { const f = clamp(v - i * 0.05, 0, 1); puff(c, px + (ex - px) * f + Math.sin(f * 9 + i + t * 6) * 7, py + (ey - py) * f + Math.cos(f * 7 + i) * 4, 4.5 * (1 - f * 0.4) * out, i % 2 ? '#c9a2ff' : '#e4ccff', 0.6 * out); }
+          if (a.fired) { const w = clamp((a.t - 0.4) / 0.4, 0, 1); ring(c, ex, ey + 8, 6 + 28 * w, (6 + 28 * w) * 0.6, '#e4ccff', 2.2 * (1 - w) + 0.5, 1 - w); glow(c, ex, ey, 26 * (1 - w * 0.4), VIOLET, 0.7 * (1 - w)); }
+        }
+      } });
+    p.castFlash = 0.25; text(p.x, p.y - 26, 'ECHO', '#e4ccff'); return true;
+  }
+  // hold: curse every foe in the circle with a glowing skull that fades over 5 seconds; one that dies cursed explodes in purple smoke
+  function echoCharge(p, id, where) {
+    const rad = 100 * reach(p, id), foes = near(where.x, where.y, rad).filter(e => living(e)).slice(0, 14);
+    const circle = spawn({ kind: 'echocast', life: 1.3, seed: rnd(0, 9),
+      draw(c, cam, t) {
+        const X = where.x - cam.x, Y = where.y - cam.y, u = clamp(circle.t / 0.3, 0, 1), out = 1 - clamp((circle.t - 0.7) / 0.6, 0, 1), sweep = clamp(circle.t / 0.5, 0, 1);
         c.save(); c.globalAlpha *= out * u;
-        ellipse(c, X, Y, rad, rad * 0.62, 'rgba(70,30,120,0.16)', 'rgba(190,150,255,0.75)', 2);
-        ring(c, X, Y, rad * 0.72, rad * 0.45, 'rgba(125,255,216,0.45)', 1, 1);
-        for (let i = 0; i < 7; i++) { const aa = i * TAU / 7 + t * 0.5, rx = X + Math.cos(aa) * rad * 0.86, ry = Y + Math.sin(aa) * rad * 0.54; c.fillStyle = '#e4ccff'; c.beginPath(); c.arc(rx, ry - 3, 3, 0, TAU); c.fill(); c.fillRect(rx - 1.5, ry - 1, 3, 3); }
-        for (let i = 0; i < 6; i++) { const ph = (t * 0.5 + i / 6) % 1; puff(c, X + Math.cos(i * 2.4) * rad * 0.6, Y + Math.sin(i * 2.4) * rad * 0.35 - ph * 26, 2.2 * (1 - ph), '#d2beff', 1 - ph); }
+        ellipse(c, X, Y, rad, rad * 0.62, 'rgba(70,30,120,0.2)', 'rgba(200,160,255,0.85)', 2.2); ring(c, X, Y, rad * sweep, rad * sweep * 0.62, '#e4ccff', 3 * (1 - sweep) + 1, 1 - sweep * 0.4);
+        for (let i = 0; i < 8; i++) { const aa = i * TAU / 8 + t * 0.8, rx = X + Math.cos(aa) * rad * 0.8, ry = Y + Math.sin(aa) * rad * 0.5; glow(c, rx, ry, 10, VIOLET, 0.5); puff(c, rx, ry - 6, 4, '#d2beff', 0.7); }
+        for (let i = 0; i < 12; i++) { const ph = (t * 0.7 + i / 12) % 1; puff(c, X + Math.cos(i * 2.4) * rad * 0.6, Y + Math.sin(i * 2.4) * rad * 0.35 - ph * 36, 5 * (1 - ph), '#b27bff', 0.7 * (1 - ph)); }
         c.restore();
       } });
-    burst(where.x, where.y, VIOLET, 18, 100); text(where.x, where.y - 18, 'DEATH ECHO', '#e4ccff'); return true;
+    for (const e of foes) { markFoe(p, id, e, CURSE_SECONDS); text(e.x, e.y - (e.r || 8) - 30, 'CURSED', '#e4ccff'); burst(e.x, e.y, VIOLET, 6, 70); }
+    burst(where.x, where.y, VIOLET, 22, 110); shake(2); p.castFlash = 0.3; return true;
   }
 
   /* ================= 9. FLESH MARIONETTE ================= */
@@ -660,21 +704,30 @@
     for (const e of pool) puppeteer(p, id, e, 5); text(where.x, where.y - 18, 'FLESH MARIONETTE', '#ffb0dc'); shake(2); return true;
   }
 
-  /* ================= 10. THE UNDERTAKER ================= */
-  function figure(c, x, y, s, alpha, swingAng, t, arm) { // tall, hooded, faceless; world-space shovel
+  /* ================= 10. THE REAPER ================= */
+  function figure(c, x, y, s, alpha, swingAng, t, arm) { // the Reaper: a tall, tattered, cloaked skeleton with burning eyes and a great scythe
     c.save(); c.translate(x, y); c.scale(s, s); c.globalAlpha *= alpha;
-    ellipse(c, 0, 2, 13, 4, 'rgba(0,0,0,0.35)');
-    for (let i = 0; i < 7; i++) puff(c, Math.sin(t * 2 + i * 1.9) * 10, -4 - ((t * 14 + i * 9) % 22), 3.2, '#101018', 0.45); // smoke at the hem
-    const g = c.createLinearGradient(0, -58, 0, 4); g.addColorStop(0, '#2a2840'); g.addColorStop(1, '#050508');
-    c.fillStyle = g; c.beginPath(); c.moveTo(-12, 4); c.lineTo(-9, 0); c.lineTo(-7, 4); c.lineTo(-3, 0); c.lineTo(0, 4); c.lineTo(3, 0); c.lineTo(7, 4); c.lineTo(9, 0); c.lineTo(12, 4);
-    c.quadraticCurveTo(9, -26, 5, -42); c.lineTo(-5, -42); c.quadraticCurveTo(-9, -26, -12, 4); c.closePath(); c.fill();
-    c.fillStyle = '#030306'; c.beginPath(); c.moveTo(-7, -38); c.quadraticCurveTo(-8, -58, 0, -64); c.quadraticCurveTo(8, -58, 7, -38); c.quadraticCurveTo(0, -35, -7, -38); c.fill();
-    c.strokeStyle = 'rgba(125,255,216,0.28)'; c.lineWidth = 1; c.stroke();
-    ellipse(c, 0, -49, 3.4, 6, '#000'); // no face, only a hollow
-    const hx = 5, hy = -26, tx = hx + Math.cos(swingAng) * 40 * arm, ty = hy + Math.sin(swingAng) * 40 * arm * 0.8;
-    c.strokeStyle = '#1a1826'; c.lineWidth = 3.2; c.lineCap = 'round'; c.beginPath(); c.moveTo(0, -38); c.lineTo(hx, hy); c.stroke();
-    c.strokeStyle = '#5a4a30'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(hx - Math.cos(swingAng) * 8, hy - Math.sin(swingAng) * 6); c.lineTo(tx, ty); c.stroke(); // handle
-    c.save(); c.translate(tx, ty); c.rotate(swingAng); c.fillStyle = '#9aa4ae'; c.strokeStyle = '#2a323a'; c.lineWidth = 1; c.beginPath(); c.moveTo(0, -5); c.lineTo(11, -4); c.quadraticCurveTo(15, 0, 11, 4); c.lineTo(0, 5); c.closePath(); c.fill(); c.stroke(); glow(c, 8, 0, 14, TEAL, 0.35); c.restore(); // blade
+    ellipse(c, 0, 2, 15, 4.6, 'rgba(0,0,0,0.45)'); glow(c, 0, -32, 38, '#c01838', 0.2);
+    for (let i = 0; i < 9; i++) puff(c, Math.sin(t * 2 + i * 1.9) * 12, -4 - ((t * 15 + i * 8) % 26), 3.4, i % 3 ? '#0a0610' : '#40101c', 0.5); // black smoke and embers at the hem
+    const sway = Math.sin(t * 2.2) * 1.5, g = c.createLinearGradient(0, -62, 0, 4); g.addColorStop(0, '#2a1c34'); g.addColorStop(0.6, '#10091a'); g.addColorStop(1, '#030205');
+    c.fillStyle = g; c.beginPath(); c.moveTo(-14, 4);
+    for (let k = 0; k < 8; k++) { const px = -14 + k * 3.5, jag = (k % 2 ? 4 : -2) + Math.sin(t * 3 + k) * 1.2; c.lineTo(px + 1.7, jag); c.lineTo(px + 3.5, 4 - (k % 3)); } // ragged, torn hem
+    c.quadraticCurveTo(11 + sway, -26, 6, -42); c.lineTo(-6, -42); c.quadraticCurveTo(-10 + sway, -26, -14, 4); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(220,40,70,0.35)'; c.lineWidth = 1; c.stroke();
+    c.fillStyle = '#05030a'; c.beginPath(); c.moveTo(-9, -38); c.quadraticCurveTo(-11, -60, 0, -68); c.quadraticCurveTo(11, -60, 9, -38); c.quadraticCurveTo(0, -34, -9, -38); c.fill(); c.strokeStyle = 'rgba(220,40,70,0.3)'; c.stroke(); // the deep hood
+    ellipse(c, 0, -50, 5.4, 6.6, '#d6d8c6', '#1a1020', 1); // the skull under it
+    c.fillStyle = '#05030a'; ellipse(c, -2.4, -51, 2, 2.6); ellipse(c, 2.4, -51, 2, 2.6); c.fillRect(-0.7, -48, 1.4, 2.2);
+    const eg = 0.65 + 0.35 * Math.sin(t * 8); glow(c, -2.4, -51, 7, '#ff2a4a', 0.85 * eg); glow(c, 2.4, -51, 7, '#ff2a4a', 0.85 * eg); c.fillStyle = '#ff9aa8'; c.fillRect(-3, -51.6, 1.4, 1.4); c.fillRect(1.8, -51.6, 1.4, 1.4); // burning eyes
+    c.strokeStyle = '#1a1020'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(-3, -45.6); c.lineTo(3, -45.6); for (let k = -2; k <= 2; k++) { c.moveTo(k * 1.2, -46.4); c.lineTo(k * 1.2, -44.8); } c.stroke();
+    const hx = 6, hy = -28, ca = Math.cos(swingAng), sa = Math.sin(swingAng), tx = hx + ca * 46 * arm, ty = hy + sa * 46 * arm * 0.8;
+    c.strokeStyle = '#1a1426'; c.lineWidth = 3.4; c.lineCap = 'round'; c.beginPath(); c.moveTo(0, -38); c.lineTo(hx, hy); c.stroke(); // the arm
+    c.strokeStyle = '#d6d8c6'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(hx - 1.5, hy + 1); c.lineTo(hx + 1.5, hy + 3); c.moveTo(hx - 1.5, hy - 1); c.lineTo(hx + 1.5, hy - 3); c.stroke(); // bony fingers
+    c.strokeStyle = '#2a1a22'; c.lineWidth = 2.8; c.beginPath(); c.moveTo(hx - ca * 12, hy - sa * 9.6); c.lineTo(tx, ty); c.stroke(); // the long haft
+    c.strokeStyle = '#8a7a6a'; c.lineWidth = 1.2; for (let k = 1; k < 5; k++) { const u = k / 5; c.beginPath(); c.moveTo(hx + (tx - hx) * u - sa * 2, hy + (ty - hy) * u + ca * 2); c.lineTo(hx + (tx - hx) * u + sa * 2, hy + (ty - hy) * u - ca * 2); c.stroke(); }
+    c.save(); c.translate(tx, ty); c.rotate(swingAng); // the scythe blade: a long cruel crescent with a burning edge
+    c.fillStyle = '#c9ced4'; c.strokeStyle = '#ff3b58'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-2, 1); c.quadraticCurveTo(2, -16, 26, -24); c.quadraticCurveTo(30, -25, 28, -22); c.quadraticCurveTo(12, -16, 7, 2); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(1, -2); c.quadraticCurveTo(5, -13, 22, -20); c.stroke();
+    glow(c, 14, -14, 22, '#ff2a4a', 0.4); c.restore();
     c.restore();
   }
   function undertakerTap(p, id, dir) {
@@ -683,14 +736,22 @@
     spawn({ kind: 'undertaker', life: 1.25, update() {
       if (!struck && this.t >= 0.5) {
         struck = true;
-        for (const e of near(p.x, p.y, 88 * R)) { const da = Math.abs(Math.atan2(Math.sin(Math.atan2(e.y - p.y, e.x - p.x) - ang), Math.cos(Math.atan2(e.y - p.y, e.x - p.x) - ang))); if (da > 1.05 && Math.hypot(e.x - p.x, e.y - p.y) > 24) continue; hit(e, b0 * 2.5, 'bone'); push(e, p.x, p.y, 38); status(e, 'stun', 0.35); burst(e.x, e.y, '#8a6a46', 6, 90); }
-        burst(p.x + Math.cos(ang) * 56, p.y + Math.sin(ang) * 56, '#2a2a3a', 14, 120); shake(5);
+        for (const e of near(p.x, p.y, 88 * R)) { const da = Math.abs(Math.atan2(Math.sin(Math.atan2(e.y - p.y, e.x - p.x) - ang), Math.cos(Math.atan2(e.y - p.y, e.x - p.x) - ang))); if (da > 1.05 && Math.hypot(e.x - p.x, e.y - p.y) > 24) continue; hit(e, b0 * 2.5, 'bone'); push(e, p.x, p.y, 38); status(e, 'stun', 0.35); burst(e.x, e.y, '#d02848', 8, 100); }
+        burst(p.x + Math.cos(ang) * 56, p.y + Math.sin(ang) * 56, '#2a1018', 16, 130); shake(5);
       }
     }, draw(c, cam, t) {
       const tt = this.t, form = ease(clamp(tt / 0.38, 0, 1)), sw = clamp((tt - 0.34) / 0.3, 0, 1), out = 1 - clamp((tt - 0.78) / 0.42, 0, 1), swing = ang - 1.25 + ease(sw) * 2.5 + (sw === 0 ? -0.5 * (1 - form) : 0);
       const fx = px + bx - cam.x, fy = py + by - cam.y;
       figure(c, fx, fy, 0.9 * (0.6 + 0.4 * form), form * out, swing, t, 1);
-      if (sw > 0 && sw < 1) { c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = 'rgba(160,255,225,' + (0.5 * (1 - sw * 0.6)) + ')'; c.lineWidth = 5; c.lineCap = 'round'; c.beginPath(); c.ellipse(p.x - cam.x, p.y - cam.y - 4, 62, 50, 0, ang - 1.25, ang - 1.25 + ease(sw) * 2.5); c.stroke(); c.restore(); }
+      if (sw > 0 && sw < 1) { // the scythe swipe: a dark, bleeding crescent that drags screaming faces behind it
+        const a0 = ang - 1.25, a1 = ang - 1.25 + ease(sw) * 2.5, fa = 1 - sw * 0.55;
+        c.save(); c.lineCap = 'round';
+        c.strokeStyle = 'rgba(14,4,10,' + 0.8 * fa + ')'; c.lineWidth = 15; c.beginPath(); c.ellipse(p.x - cam.x, p.y - cam.y - 4, 62, 50, 0, a0, a1); c.stroke();
+        c.globalCompositeOperation = 'lighter'; c.strokeStyle = 'rgba(255,40,80,' + 0.65 * fa + ')'; c.lineWidth = 6; c.beginPath(); c.ellipse(p.x - cam.x, p.y - cam.y - 4, 62, 50, 0, a0, a1); c.stroke();
+        c.strokeStyle = 'rgba(255,225,232,' + 0.9 * fa + ')'; c.lineWidth = 1.8; c.beginPath(); c.ellipse(p.x - cam.x, p.y - cam.y - 4, 62, 50, 0, a0 + 0.1, a1); c.stroke();
+        for (let k = 0; k < 3; k++) { const aa = a0 + (a1 - a0) * (0.35 + k * 0.28); ghostBody(c, p.x - cam.x + Math.cos(aa) * 66, p.y - cam.y - 4 + Math.sin(aa) * 53, 6, 'rgba(255,170,190,1)', 0.6 * fa, 0.3 + sw, t, k * 3); }
+        c.restore();
+      }
       if (out < 1) for (let i = 0; i < 8; i++) puff(c, fx + Math.sin(i * 2.3) * 12, fy - 10 - (1 - out) * 36 - i * 3, 5 + (1 - out) * 7, '#14141e', (out) * 0.7); // dissolves into black smoke
     } });
     return true;
@@ -726,15 +787,15 @@
         const out = 1 - clamp((a.t - life + 1.2) / 1.2, 0, 1), n = 24, len = reachL; if (len < 2) { if (a.t < 0.4) figure(c, sx - dx * 38 - cam.x, sy - dy * 38 - cam.y, 0.9 * ease(a.t / 0.4), ease(a.t / 0.4), ang, t, 1); return; }
         c.save(); c.globalAlpha *= out; c.lineCap = 'round';
         const grad = (w, col) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(sx - cam.x, sy - cam.y); c.lineTo(sx + dx * len - cam.x, sy + dy * len - cam.y); c.stroke(); };
-        grad(46, 'rgba(60,40,22,0.8)'); grad(34, 'rgba(14,9,5,0.95)'); grad(10, 'rgba(125,255,216,0.18)');
-        for (let i = 0; i <= n; i++) { const u = i / n * len, nx = -dy, ny = dx, wob = Math.sin(i * 1.7) * 2; for (const side of [-1, 1]) { const mx = sx + dx * u + nx * side * (24 + wob) - cam.x, my = sy + dy * u + ny * side * (24 + wob) - cam.y; ellipse(c, mx, my, 5 + (i % 3), 3.2, '#5a3f26', '#2a1c10', 1); } }
+        grad(46, 'rgba(46,12,20,0.85)'); grad(34, 'rgba(8,2,5,0.96)'); grad(10, 'rgba(255,50,85,0.26)'); // a blighted, blood-dark furrow
+        for (let i = 0; i <= n; i++) { const u = i / n * len, nx = -dy, ny = dx, wob = Math.sin(i * 1.7) * 2; for (const side of [-1, 1]) { const mx = sx + dx * u + nx * side * (24 + wob) - cam.x, my = sy + dy * u + ny * side * (24 + wob) - cam.y; ellipse(c, mx, my, 5 + (i % 3), 3.2, '#3a1a22', '#12060a', 1); } }
         for (const h of handsAt) { const tt = a.t - h.t0, u = clamp(tt / 0.3, 0, 1), o = 1 - clamp((tt - 1.8) / 0.5, 0, 1); if (o <= 0) continue; hand(c, h.x - cam.x, h.y - cam.y + (1 - ease(u)) * 16, h.s * 0.85, 0.2 + 0.7 * Math.sin(tt * 2.6) ** 2, ease(u) * o); }
         c.restore();
         const walkU = clamp((a.t - 0.4) / walk, 0, 1), fa = 1 - clamp((a.t - 0.4 - walk) / 0.45, 0, 1);
-        if (fa > 0) { const fxp = sx + dx * len - cam.x, fyp = sy + dy * len - cam.y; figure(c, fxp - dx * 18, fyp - dy * 18, 0.95, fa, ang + Math.sin(t * 16) * 0.5, t, 1); for (let i = 0; i < 5; i++) puff(c, fxp + rnd(-8, 8), fyp - rnd(0, 10), rnd(2, 4), '#3a2a18', 0.8 * fa); }
+        if (fa > 0) { const fxp = sx + dx * len - cam.x, fyp = sy + dy * len - cam.y; figure(c, fxp - dx * 18, fyp - dy * 18, 0.95, fa, ang + Math.sin(t * 9) * 1.15, t, 1); { const pulse = Math.max(0, Math.sin(t * 9)); c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = 'rgba(255,50,85,' + 0.7 * pulse * fa + ')'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.ellipse(fxp, fyp - 6, 40, 32, ang, -0.9, 0.9); c.stroke(); c.restore(); } /* each scythe sweep leaves a red slash */ for (let i = 0; i < 5; i++) puff(c, fxp + rnd(-8, 8), fyp - rnd(0, 10), rnd(2, 4), '#3a2a18', 0.8 * fa); }
         else if (walkU >= 1 && a.t < 0.4 + walk + 0.9) for (let i = 0; i < 6; i++) puff(c, sx + dx * len - cam.x + Math.sin(i * 2.4 + t * 3) * 10, sy + dy * len - cam.y - ((t * 25 + i * 11) % 30), 6 - ((t * 25 + i * 11) % 30) / 6, '#12121a', 0.5);
       } });
-    p.castFlash = 0.3; text(p.x, p.y - 34, 'THE UNDERTAKER', '#bfe9ff'); shake(3); return a;
+    p.castFlash = 0.3; text(p.x, p.y - 34, 'THE REAPER', '#ff8aa0'); shake(3); return a;
   }
 
   /* ---------- entry points ---------- */
@@ -782,19 +843,19 @@
     ['maw', 'Coffin Maw', 'Crooked Maw', 'A skeletal jaw erupts under a foe and snaps shut.', 'An enormous crooked mouth drags nearby foes in, then snaps shut.', { shape: 'circle', range: 170, radius: 74, color: '#e8e0c8' }, 18],
     ['stitch', 'Soul Stitch', 'Pack Stitch', 'Sew two foes together: they share a part of the damage.', 'Stitch a whole group together with glowing green thread.', { shape: 'circle', range: 170, radius: 112, color: '#7dff9a' }, 22],
     ['cannon', 'Corpse Cannon', 'Bone Barrage', 'Tear bone shards from the ground and blast them in a tight spread.', 'Assemble a skeletal arm cannon and fire a barrage of sharpened bone.', { shape: 'cone', range: 300, radius: 48, half: 0.2, color: '#e8e6d0' }, 20],
-    ['bell', 'Grave Bell', 'Three Tolls', 'A funeral bell rings out a damaging shockwave.', 'A huge cracked bell tolls three times, each shockwave wider and deadlier.', { shape: 'circle', range: 150, radius: 148, color: '#b9ffd8' }, 26],
+    ['bell', 'Grave Bell', 'Three Tolls', 'A ghostly funeral bell tolls a heavy shockwave: foes are hurled back, stunned and confused.', 'A huge cracked bell tolls three times, each shockwave wider and deadlier.', { shape: 'circle', range: 150, radius: 148, color: '#b9ffd8' }, 26],
     ['unbury', 'Unburial', 'Mass Grave', 'A skeletal hand grabs a foe and holds it still.', 'Many hands drag a group into the ground and crush it.', { shape: 'circle', range: 160, radius: 88, color: '#d8c39a' }, 24],
     ['serpent', 'Marrow Serpent', 'Great Serpent', 'A snake of living vertebrae slithers out and bites a foe.', 'A giant bone serpent weaves through the pack, then coils and crushes its last victim.', { shape: 'circle', range: 190, radius: 190, color: '#d8ffb0' }, 28],
     ['borrowed', 'Borrowed Death', 'Turned Twins', 'A spectral copy of a foe strikes its own original.', 'Copies of several foes turn on their living twins.', { shape: 'circle', range: 170, radius: 120, color: '#a8d8ff' }, 30],
-    ['echo', 'Death Echo', 'Echoing Ground', 'Mark a foe: its death repeats as a spectral blast.', 'Curse the ground: every death inside echoes louder than the last.', { shape: 'circle', range: 170, radius: 100, color: '#c0a0ff' }, 26],
+    ['echo', 'Death Echo', 'Curse of Echoes', 'Pulse soul-smoke into every cursed foe for a small hit. With no cursed foes: No Targets.', 'Curse every foe in the circle: a glowing purple skull fades over 5 seconds, and a foe that dies cursed explodes in purple smoke, hurting those near it.', { shape: 'circle', range: 170, radius: 100, color: '#c0a0ff' }, 12],
     ['puppet', 'Flesh Marionette', 'Puppet Troupe', 'Strings seize a foe and force it to attack others.', 'Take control of several foes at once.', { shape: 'circle', range: 150, radius: 112, color: '#ffb0dc' }, 32],
-    ['undertaker', 'The Undertaker', 'The Long Grave', 'A hooded figure swings an enormous shovel, knocking foes back.', 'The Undertaker digs a long trench that hurts foes and leaves grasping hands.', { shape: 'line', range: 220, radius: 34, color: '#9aa8c8' }, 34]
+    ['undertaker', 'The Reaper', 'Grim Harvest', 'The Reaper rises and cuts a great scythe swipe through the foes before you, hurling them back.', 'The Undertaker digs a long trench that hurts foes and leaves grasping hands.', { shape: 'line', range: 220, radius: 34, color: '#9aa8c8' }, 34]
   ];
   function register(registry = CC.SpellPairs) {
     if (!registry?.register) return;
     for (const [id, name, chargeName, tapDesc, chargeDesc, target, cost, cd] of DEFS) {
-      const cds = { maw: 5, stitch: 7, cannon: 3.5, bell: 8, unbury: 9, serpent: 7, borrowed: 9, echo: 8, puppet: 12, undertaker: 14 }[id];
-      registry.register(id, { name, chargeName, tapDesc, chargeDesc, ...target, cost, manaMul: 1.65, cooldown: cds, cdMul: 1.75, clear,
+      const cds = { maw: 5, stitch: 7, cannon: 3.5, bell: 8, unbury: 9, serpent: 7, borrowed: 9, echo: 2.3, puppet: 12, undertaker: 14 }[id];
+      registry.register(id, { name, chargeName, tapDesc, chargeDesc, ...target, cost, manaMul: 1.65, cooldown: cds, cdMul: id === 'echo' ? 5.2 : 1.75, clear, // (Death Echo: tap every 2.3 s, the curse circle every 12 s)
         charge(player, aim = {}, power = 1) {
           if (!sync()) return false;
           const angle = Math.atan2(aim.dy ?? player.aimY ?? 0, aim.dx ?? player.aimX ?? player.face ?? 1);

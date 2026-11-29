@@ -336,10 +336,10 @@ test('hold a learned spell icon in the tree and drag it onto button 1-4; letting
   const chip = env.texts.filter(t => t.s === '4').sort((a, b) => a.y - b.y)[0];
   SS.dragEnd(chip.x + 20, chip.y + 14, true);
   assert.equal(p.slots[3], 'bolt'); assert.equal(SS.state().drag, null);
-  // a drop on empty ground, and a quick drag (a scroll), leave the buttons as they are
+  // a drop on empty ground, and an immediate drag, leave the buttons as they are
   const snap = env.arr(p.slots); env.draw();
   const n2 = env.texts.find(t => t.s === 'Frost Nova' && env.top(t.x, t.y)); const q2 = env.top(n2.x, n2.y - 30);
-  q2.cb(n2.x, n2.y - 30); q2.cb(n2.x, n2.y + 20); assert.equal(SS.state().drag, null); SS.dragEnd(2, 2, true); assert.equal(env.arr(p.slots), snap);
+  q2.cb(n2.x, n2.y - 30); q2.cb(n2.x, n2.y + 20); assert.ok(SS.state().drag, 'a plain press and drag picks it up'); SS.dragEnd(2, 2, true); assert.equal(env.arr(p.slots), snap);
   SS.state().drag = { id: 'wizard_spell2', from: -1, x: 3, y: 3 }; SS.dragEnd(3, 3, true); assert.equal(env.arr(p.slots), snap);
   // an unlearned spell cannot be picked up
   const orb = env.texts.find(t => t.s === 'Arcane Orb' && env.top(t.x, t.y)); assert.ok(orb);

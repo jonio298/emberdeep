@@ -63,6 +63,7 @@ test('every tap and every charge runs, draws every actor without throwing, and c
     for (const up of [0, 1]) {
       const w = world(up);
       for (let i = 0; i < 5; i++) w.enemy(60 + i * 14, (i - 2) * 12);
+      if (id === 'echo' && mode === 'tap') { w.charge(id); w.step(0.1); } // the tap needs cursed foes
       const ok = mode === 'tap' ? w.tap(id) : w.charge(id);
       assert.equal(ok, true, id + ' ' + mode);
       for (let k = 0; k < 130; k++) { w.step(0.1); if (k < 40) w.drawAll(); }
@@ -152,21 +153,25 @@ test('Borrowed Death: the copy strikes its own original; the charge turns copies
   assert.ok(f.ignited, 'Inherited Spark: a poisonous foe\'s copy poisons');
 });
 
-test('Death Echo: a marked foe\'s death blasts a moment later; the cursed ground echoes harder each time; Chain Echo reaches other marks', () => {
-  const w = world(); const m = w.enemy(60, 0), bystander = w.enemy(80, 0);
-  w.tap('echo', { x: 1, y: 0, a: 0, target: m }); w.step(0.2); assert.equal(w.CC.NecroSpells2.marks.length, 1);
-  w.CC.Enemies._kill(m); w.step(0.3); assert.equal(w.hits.length, 0, 'the echo waits'); w.step(0.8);
-  assert.ok(w.hits.some(h => h.e === bystander && h.type === 'curse'));
-  const w2 = world(); const z = [w2.enemy(80, 0), w2.enemy(90, 10), w2.enemy(100, -10)], far = w2.enemy(85, 5);
-  w2.charge('echo', { x: 90, y: 0, dx: 1, dy: 0 }); w2.step(0.5);
-  w2.CC.Enemies._kill(z[0]); w2.step(1); w2.hits.length = 0; far.hp = 5000;
-  w2.CC.Enemies._kill(z[1]); w2.step(1);
-  const second = w2.hits.find(h => h.e === far); assert.ok(second, 'second echo lands');
-  const w3 = world(1); const a = w3.enemy(60, 0), b = w3.enemy(120, 0, { hp: 20, maxHp: 20 }), c = w3.enemy(125, 6);
-  w3.tap('echo', { x: 1, y: 0, a: 0, target: a }); w3.tap('echo', { x: 1, y: 0, a: 0, target: b });
-  w3.step(0.1); w3.CC.Enemies._kill(a); w3.step(2);
-  assert.ok(b.dead, 'the first echo killed the second mark');
-  assert.ok(w3.hits.some(h => h.e === c), 'and its own echo followed');
+test('Death Echo: tap with no curse says No Targets; the charge curses a whole circle; the tap then pulses every cursed foe; a cursed death explodes', () => {
+  const w = world(); const a = w.enemy(80, 0), b = w.enemy(100, 10), c = w.enemy(90, -12), far = w.enemy(400, 0);
+  assert.equal(w.tap('echo'), false, 'nothing cursed: the tap does nothing'); assert.ok(w.texts.some(t => t[2] === 'No Targets'), 'it says so'); assert.equal(w.hits.length, 0);
+  assert.equal(w.charge('echo', { x: 90, y: 0, dx: 1, dy: 0 }), true); w.step(0.2);
+  assert.equal(w.CC.NecroSpells2.marks.length, 3, 'the three foes in the circle are cursed, the far one is not');
+  assert.equal(w.tap('echo'), true); w.step(0.2); assert.equal(w.hits.length, 0, 'the swirl comes first'); w.step(0.5);
+  for (const e of [a, b, c]) assert.equal(w.hits.filter(h => h.e === e && h.type === 'curse').length, 1, 'each cursed foe takes one small hit');
+  assert.equal(w.hits.some(h => h.e === far), false);
+  w.hits.length = 0; a.hp = 5000; w.CC.Enemies._kill(a); w.step(1);
+  assert.ok(w.hits.some(h => h.e === b && h.type === 'curse'), 'the cursed corpse explodes on its neighbours');
+  w.hits.length = 0; for (let k = 0; k < 70; k++) w.step(0.1); assert.equal(w.CC.NecroSpells2.marks.length, 0, 'the skulls fade out within about 5 seconds');
+  const reg = w.pairs.get('echo'); assert.equal(reg.cooldown, 2.3, 'tap cooldown 2.3 s'); assert.equal(reg.cost, 12); assert.ok(reg.cooldown * reg.cdMul > 10, 'the curse circle has a longer cooldown');
+});
+
+test('Grave Bell: heavy knockback, confusion and extra damage', () => {
+  const w = world(); const e = w.enemy(60, 0); const boss = w.enemy(70, 8, { boss: true });
+  w.tap('bell'); w.step(1);
+  assert.ok(e.x > 80, 'hurled back (' + e.x + ')'); assert.ok(e.confuseT > 1.5, 'confused'); assert.ok(!(boss.confuseT > 0), 'bosses shrug the confusion off');
+  assert.ok(w.hits.find(h => h.e === e).damage >= 20 * 1.9 * 1.5, 'stronger than before');
 });
 
 test('Flesh Marionette: a puppet attacks other foes and cannot act itself; bosses resist; Burst Seams explodes it at the end', () => {
@@ -181,7 +186,7 @@ test('Flesh Marionette: a puppet attacks other foes and cannot act itself; bosse
   w3.charge('puppet', { x: 90, y: 0, dx: 1, dy: 0 }); assert.equal(w3.CC.NecroSpells2.actors.filter(a => a.kind === 'puppet').length, 4, 'up to four at once');
 });
 
-test('The Undertaker: the tap knocks foes back; the charge carves a trench; Grave Dust frees homing souls', () => {
+test('The Reaper: the scythe swipe knocks foes back; the charge carves a blighted furrow; Grave Dust frees homing souls', () => {
   const w = world(); const e = w.enemy(50, 0), behind = w.enemy(-50, 0); w.tap('undertaker'); w.step(1);
   assert.ok(w.hits.some(h => h.e === e) && !w.hits.some(h => h.e === behind), 'a swing in front only'); assert.ok(e.x > 50, 'knocked back');
   const w2 = world(1); const inT = w2.enemy(100, 5, { hp: 10, maxHp: 10 }), out = w2.enemy(100, 90, { hp: 5000, maxHp: 5000 }), later = w2.enemy(140, 200);

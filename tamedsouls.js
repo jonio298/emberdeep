@@ -59,7 +59,7 @@
     if (!s.light) s.light = { x: 0, y: 0, r: 0, color: '120,255,170', inten: 1, flicker: 0.07, flat: 1, glow: 0.22 };
     if (s.lmap !== map) { dropLight(s); s.lmap = map; map.lights.push(s.light); }
     var fren = s.mode === 'frenzy', fade = Math.min(1, s.age / 0.4);
-    s.light.x = s.x; s.light.y = s.y - s.z - 4; s.light.r = (fren ? 150 : 120) * fade; s.light.inten = (fren ? 0.95 : 0.75) * fade;
+    s.light.x = s.x; s.light.y = s.y - s.z - 4; s.light.r = (fren ? 105 : 84) * fade; s.light.inten = (fren ? 0.67 : 0.53) * fade;
   }
   function spellSouls() { return souls.filter(function (s) { return !s.passive; }).length; }
   TS.canSummon = function (p) { return spellSouls() < TUNE.count || souls.some(function (s) { return !s.passive && s.hp < s.maxHp * 0.999; }); };
@@ -214,8 +214,8 @@
   function drawSoul(ctx, cam, s, t) {
     var x = s.x - cam.x, y = s.y - s.z - cam.y, n = s.trail.length, k, fren = s.mode === 'frenzy', al = Math.min(1, s.age / 0.3 + 0.2), sz = s.passive ? 0.9 : 1;
     for (k = n - 1; k > 0; k--) { var A = s.trail[k], B = s.trail[k - 1], u = 1 - k / n; ctx.globalAlpha = al * u * (fren ? 0.85 : 0.55); ctx.strokeStyle = k % 2 ? '#7dff9a' : '#d6ffe2'; ctx.lineWidth = (fren ? 2 : 1) + (fren ? 9 : 6) * u; ctx.beginPath(); ctx.moveTo(A.x - cam.x + Math.sin(t * 9 + k) * 1.5, A.y - (fren ? 0 : 0) - cam.y); ctx.lineTo(B.x - cam.x, B.y - cam.y); ctx.stroke(); }
-    ctx.globalAlpha = al; glow(ctx, x, y + 6, fren ? 112 : 84, fren ? 0.24 : 0.17, '90,255,150'); // a wide pool of green light, bright even by day
-    ctx.globalAlpha = al; glow(ctx, x, y, (fren ? 28 : 22) * sz + 8 * s.flash, fren ? 0.8 : 0.6, '90,255,150');
+    ctx.globalAlpha = al; glow(ctx, x, y + 6, fren ? 78 : 59, fren ? 0.17 : 0.12, '90,255,150'); // a wide pool of green light, bright even by day
+    ctx.globalAlpha = al; glow(ctx, x, y, (fren ? 20 : 15) * sz + 6 * s.flash, fren ? 0.56 : 0.42, '90,255,150');
     ctx.globalAlpha = al; ctx.fillStyle = '#f2fff6'; ctx.beginPath(); ctx.ellipse(x, y, 5.5 * sz, 7 * sz, 0, 0, TAU); ctx.fill();
     ctx.fillStyle = 'rgba(12,60,30,0.9)'; ctx.beginPath(); ctx.arc(x - 2, y - 1.5, 1.4, 0, TAU); ctx.arc(x + 2, y - 1.5, 1.4, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(x, y + 2.5, 1.3, 1.9, 0, 0, TAU); ctx.fill();
     for (k = 0; k < 3; k++) { ctx.strokeStyle = '#9bffb4'; ctx.lineWidth = 2; ctx.globalAlpha = al * 0.55; ctx.beginPath(); ctx.moveTo(x - 3 + k * 3, y + 5); ctx.quadraticCurveTo(x - 4 + k * 4 + Math.sin(t * 8 + k) * 3, y + 12, x - 2 + k * 2 + Math.sin(t * 6 + k * 2) * 4, y + 18); ctx.stroke(); }

@@ -121,7 +121,7 @@ test('tamed souls light up the dark: each carries a map light that moves with it
   const { TS, CC, player, run } = boot(); CC.state.map = { lights: [] };
   TS.summon(player); run(1);
   assert.equal(CC.state.map.lights.length, 3, 'one light per soul');
-  for (const l of CC.state.map.lights) { assert.ok(l.r >= 100 && l.inten > 0.5, 'a real radius'); assert.equal(l.color, '120,255,170'); }
+  for (const l of CC.state.map.lights) { assert.ok(l.r >= 80 && l.inten > 0.5, 'a real radius'); assert.equal(l.color, '120,255,170'); }
   const s = TS.state().souls[0], light = s.light; run(0.5); assert.ok(Math.abs(light.x - s.x) < 1e-6 && Math.abs(light.y - (s.y - s.z - 4)) < 1e-6, 'follows the soul');
   const normal = light.r; TS.frenzy(player, 50, 50, 100); run(0.5); assert.ok(light.r > normal, 'brighter and wider in a frenzy');
   run(6); assert.equal(CC.state.map.lights.length, 3, 'no duplicates');

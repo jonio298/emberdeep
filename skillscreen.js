@@ -339,6 +339,7 @@
     twin: [['c', -0.25, 0, 0.55], ['c', 0.25, 0, 0.55]],
     echo: [['c', 0, 0, 0.28], ['c', 0, 0, 0.62], ['a', 0, 0, 0.95, -1, 1], ['a', 0, 0, 0.95, 2.1, 4.2]],
     puppet: [['o', -0.7, -1, -0.7, -0.15], ['o', 0, -1, 0, -0.25], ['o', 0.7, -1, 0.7, -0.15], ['o', -0.9, -0.15, 0.9, -0.15], ['c', 0, 0.2, 0.28], ['o', 0, 0.48, 0, 0.9], ['o', -0.4, 0.62, 0.4, 0.62]],
+    scythe: [['o', -0.85, 0.9, 0.35, -0.65], ['f', 0.3, -0.7, 0.62, -0.98, 1.0, -0.6, 0.98, -0.1, 0.72, -0.5, 0.4, -0.55]],
     shovel: [['o', -0.85, 0.85, 0.2, -0.2], ['f', 0.05, -0.35, 0.65, -0.95, 0.95, -0.65, 0.35, -0.05]],
     step: [['o', -0.95, 0.5, -0.3, 0.5], ['o', -0.65, -0.05, 0.1, -0.05], ['o', 0.1, -0.6, 0.9, 0, 0.1, 0.6]],
     wire: [['o', -0.95, 0.1, -0.5, -0.4, 0, 0.1, 0.5, -0.4, 0.95, 0.1], ['o', -0.5, -0.4, -0.5, -0.8], ['o', 0.5, -0.4, 0.5, -0.8], ['o', 0, 0.1, 0, 0.5]],
@@ -350,7 +351,7 @@
     swordsman_spell1: 'shield', swordsman_spell2: 'whirl', leap: 'leap', wave: 'wave', cry: 'burst',
     wizard_spell1: 'flame', wizard_spell2: 'frost', bolt: 'icicle', orb: 'orb', arcaneward: 'shield',
     necromancer_spell1: 'skull', necromancer_spell2: 'ghost', spear: 'bone', blast: 'burst', curse: 'hex',
-    maw: 'maw', stitch: 'stitch', cannon: 'cannon', bell: 'bell', unbury: 'hand', serpent: 'serpent', borrowed: 'twin', echo: 'echo', puppet: 'puppet', undertaker: 'shovel',
+    maw: 'maw', stitch: 'stitch', cannon: 'cannon', bell: 'bell', unbury: 'hand', serpent: 'serpent', borrowed: 'twin', echo: 'echo', puppet: 'puppet', undertaker: 'scythe',
     thief_spell1: 'knife', thief_spell2: 'smoke', step: 'step', razorwire: 'wire', venom: 'flask'
   };
   function glyph(c, name, cx, cy, s, col, lw) {
@@ -395,7 +396,7 @@
     g.x = px; g.y = py;
     if (st.drag) { st.drag.x = px; st.drag.y = py; return; }
     if (!g.moved && Math.hypot(px - g.sx, py - g.sy) > 9) {
-      if (g.opts && g.opts.drag && now() - g.t0 >= HOLD) { st.drag = { id: g.opts.drag.id, from: g.opts.drag.from, x: px, y: py }; return; } // held, then moved: pick the card up
+      if (g.opts && g.opts.drag) { st.drag = { id: g.opts.drag.id, from: g.opts.drag.from, x: px, y: py }; return; } // press and drag: pick the spell up at once (no long press)
       g.moved = true; // moved at once: a scroll
     }
     if (g.moved && g.pane && st.sc[g.pane]) { var s = st.sc[g.pane]; s.v = clamp(g.v0 + g.sy - py, 0, s.max); }
