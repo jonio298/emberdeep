@@ -226,9 +226,12 @@
     var def = D[e.type]; if (!def) return false;
     e.anim = (e.anim || 0) + dt; e.dangerous = false; e.ns = e.ns || { frame: def.idle[0], alpha: 0 };
     var ns = e.ns; e.mcd = e.mcd || {}; for (var kk in e.mcd) if (e.mcd[kk] > 0) e.mcd[kk] -= dt;
-    if (ns.hide > 0 && !e.leaving) { // unseen: nothing shows until about ten seconds after the spawn sound has finished
-      ns.hide -= dt; ns.alpha = 0; ns.tele = null; ns.frame = def.idle[0]; e.face = p && p.x >= e.x ? 1 : -1;
-      if (p && d > 190) mv(e, Math.cos(ang) * e.spd * dt * 0.5, Math.sin(ang) * e.spd * dt * 0.5, def.fly);
+    if (ns.arrive > 0 && !e.leaving && p && p.hp > 0) { // the dash in: it is seen the whole way and reaches the hero about five seconds after it appeared
+      ns.arrive -= dt; ns.alpha = Math.min(1, ns.alpha + dt / 0.6); ns.tele = null; e.face = p.x >= e.x ? 1 : -1; e.asleep = false;
+      var stop = def.fly ? 80 : 60, left = Math.max(0.15, ns.arrive + dt), run = Math.max(0, d - stop);
+      if (run > 0) { var stepLen = Math.min(run, Math.max(e.spd * 0.9, run / left) * dt); mv(e, Math.cos(ang) * stepLen, Math.sin(ang) * stepLen, def.fly); }
+      ns.frame = def.idle[Math.floor(e.anim * 9) % def.idle.length];
+      ns.dust = (ns.dust || 0) - dt; if (ns.dust <= 0) { ns.dust = 0.09; if (CC.fx && CC.fx.burst) CC.fx.burst(e.x, e.y + (def.fly ? 4 : 10), '#3a2a52', 3, 40); }
       return true;
     }
     ns.alpha = Math.min(1, ns.alpha + dt / 1.4); // it steps out of the dark
@@ -373,16 +376,15 @@
     var w = { grinmask: 3, marionette: 3, scytheweaver: 2, veiledwidow: 3, wailchorus: 2, skullbloom: area === 'plains' ? 3 : 1.5, cinderhound: area === 'plains' ? 3 : 1.5, gloomcrawler: 3, gravemaw: area === 'plains' ? 2.5 : 1 };
     var total = 0, k; for (k in w) total += w[k]; var r = R() * total; for (k in w) { r -= w[k]; if (r <= 0) return k; } return 'grinmask';
   }
-  var HIDE_FOR = 17.2; // the 7.2 s spawn sound, then ten more seconds before it can be seen
+  var ARRIVE_IN = 5; // seconds from appearing to reaching the hero and starting to attack
   NS.spawn = function (type, near) {
     var p = hero(), m = CC.Dungeon; if (!p || !E) return null;
     for (var tries = 0; tries < 24; tries++) {
-      var a = R() * PI2, dist = 340 + R() * 110, x = p.x + Math.cos(a) * dist, y = p.y + Math.sin(a) * dist;
-      if (near) { x = p.x + Math.cos(a) * 120; y = p.y + Math.sin(a) * 120; }
+      var a = R() * PI2, dist = (near ? 120 : 520 + R() * 120), x = p.x + Math.cos(a) * dist, y = p.y + Math.sin(a) * dist;
       if (m && m.isSolid && D[type].fly !== true && m.isSolid(x, y)) continue;
       if (m && m.isSolid && D[type].fly === true && m.isSolidTile && m.isSolidTile(Math.floor(x / T), Math.floor(y / T)) && tries < 20) continue;
       var e = E.spawn(type, x, y, Math.max(3, (p.level || 3)), { awake: true });
-      if (!e) return null; e.asleep = false; e.nightStalker = true; e.ns = { frame: D[type].idle[0], alpha: 0, hide: near ? 0 : HIDE_FOR };
+      if (!e) return null; e.asleep = false; e.nightStalker = true; e.ns = { frame: D[type].idle[0], alpha: 0, arrive: near ? 0 : ARRIVE_IN };
       if (CC.fx && CC.fx.burst) CC.fx.burst(x, y, '#2a1a3a', 18, 70);
       if (CC.Audio && CC.Audio.fx) CC.Audio.fx('ghost_moan', { x: x, y: y, vol: 0.5, gap: 200 });
       if (CC.Audio && CC.Audio.play) CC.Audio.play('stalker_spawn', { x: x, y: y, vol: 0.9, gap: 400, vary: 0 });

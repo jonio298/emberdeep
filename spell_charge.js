@@ -248,6 +248,31 @@ function drag(x,y,viewW,viewH){
  active.drag=dd<8?null:{x:ax,y:ay,distance:Math.hypot(ax,ay)};
 }
 function canCharge(slot){var p=hero();return !!(p&&DEFINITIONS[p.classId]&&resolve(p,slot));} // ignores cooldown/mana: only "does the equipped spell have a charged version"
+/* Read-only (the Skills screen): what a TAP and a HOLD of ability `id` cost this hero right now, worked out by the same rules the casts use
+ * (Power/Haste ranks, the hero's cooldown reduction, the registered pair's own cost and cooldown numbers).
+ * -> {id, name, tapDesc, tap:{mana, cd, baseCd}, hold:null | {name, desc, color, mana, cd, baseMana}}. Values it cannot work out are left out (undefined). */
+SC.abilityInfo=function(p,id){
+ var S=CC.Skills,a=S&&S.AB&&S.AB[id];if(!p||!a)return null;
+ var m=/^[a-z]+_(spell[12])$/.exec(id),reg=PAIRS[id]||null,key=m?m[1]:'ab_'+id;
+ var st=p.stats||{},cdr=1-Math.min(.5,st.cdr||0);
+ var base=reg&&num(reg.cost,p);if(base==null)base=a.kind==='orig'?(p.cost&&p.cost[a.orig]):a.cost;
+ var tapMana=base,tapCd,baseCd;
+ if(reg&&typeof reg.tap==='function'&&reg.cooldown!=null){tapCd=tapCooldown(p,{id:id,key:key,reg:reg});baseCd=num(reg.cooldown,p);}
+ else if(a.kind==='orig'){tapCd=p.cdMax&&p.cdMax[a.orig];baseCd=a.cd;}
+ else{tapCd=a.cd*S.cdMul(p,id)*cdr;baseCd=a.cd;}
+ var out={id:id,name:a.name,tapDesc:(reg&&reg.tapDesc)||a.desc,tap:{mana:tapMana,cd:tapCd,baseCd:baseCd},hold:null};
+ if(reg&&typeof reg.charge==='function'){
+  var hcd=reg.cooldown!=null?tapCooldown(p,{id:id,key:key,reg:reg}):tapCd;
+  out.hold={name:reg.chargeName||reg.name,desc:reg.chargeDesc||'',color:reg.color,baseMana:base,
+   mana:base==null?undefined:Math.ceil(base*(reg.manaMul||1.65)),
+   cd:hcd==null?undefined:hcd*(reg.cdMul||CHARGED_CD_MUL[key]||1.75)};
+ }else if(a.orig&&DEFINITIONS[a.cls]&&DEFINITIONS[a.cls][a.orig]){ // an original spell with the built-in charged version
+  var d=DEFINITIONS[a.cls][a.orig],bm=p.cost&&p.cost[a.orig];
+  out.hold={name:d.name,desc:'Hold the button, aim, then release to unleash '+d.name.charAt(0)+d.name.slice(1).toLowerCase()+'.',color:d.color,baseMana:bm,
+   mana:bm==null?undefined:Math.ceil(bm*(d.mult||1.8)),cd:p.cdMax&&p.cdMax[a.orig]!=null?p.cdMax[a.orig]*(CHARGED_CD_MUL[a.orig]||2):undefined};
+ }
+ return out;
+};
 SC.heldInfo=function(cls,slot){var d=PAIRS[cls+'_'+slot]||(DEFINITIONS[cls]||{})[slot];return d?{name:d.name,color:d.color,shape:d.shape,mult:d.mult}:null;};
 function cancel(){if(active&&active.snd&&CC.Audio)CC.Audio.chargeEnd(false);active=null;}
 function wipeHooks(){ // modules drop their own projectiles/timers/attached visuals

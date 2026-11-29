@@ -1587,7 +1587,7 @@
       var b = btns[name], contextual = name === 'attack' && nearbyAction();
       var on = held[contextual ? 'interact' : name] > 0 || (name === 'attack' && keys.Space);
       // Compact ability labels: the spell name appears only after release.
-      var txt = contextual ? 'ACTION' : name==='spell1'?'I':name==='spell2'?'II':name==='spell3'?'III':name==='spell4'?'IV':b.label;
+      var txt = contextual ? 'ACTION' : name==='spell1'?'1':name==='spell2'?'2':name==='spell3'?'3':name==='spell4'?'4':b.label;
       var sInfo = CC.Skills && /^spell[1-4]$/.test(name) && p && p.slots ? CC.Skills.slotInfo(p, name) : null;
       var col = name === 'potion' ? '225,55,70' : name === 'mpotion' ? '60,130,235' : contextual ? '105,205,170' :
         name === 'attack' ? '255,140,70' : name === 'dash' ? '120,220,160' : '140,120,255';

@@ -201,6 +201,7 @@
     var p = hero();
     if (!p || p.perkOpen) return;
     if (cur !== name) { sel.item = null; t = target ? Math.min(t, 0.4) : t; }
+    if (name === 'skills' && (cur !== 'skills' || !target) && CC.SkillScreen && CC.SkillScreen.onOpen) CC.SkillScreen.onOpen(); // Skills always opens on Abilities
     cur = name; target = true;
   }
   function close() { target = false; }
@@ -678,7 +679,7 @@
     row('Movement stick', 'Floating appears under your thumb. Fixed stays in the corner.', S.get('stick') === 'fixed' ? 'FIXED  -  tap for floating' : 'FLOATING  -  tap for fixed', true, function () { S.set('stick', S.get('stick') === 'fixed' ? 'floating' : 'fixed'); }, '#3a5a8a');
     finishSettings(yy);
   }
-  CC.UISettingsWheel = function (dy) { if (!(target && cur === 'settings')) return false; settingsScroll = Math.max(0, Math.min(settingsMax, settingsScroll + dy * 0.6)); return true; };
+  CC.UISettingsWheel = function (dy) { if (target && cur === 'skills') return !!(CC.SkillScreen && CC.SkillScreen.wheel && CC.SkillScreen.wheel(dy)); if (!(target && cur === 'settings')) return false; settingsScroll = Math.max(0, Math.min(settingsMax, settingsScroll + dy * 0.6)); return true; };
 
   // PARTY tab: session options. The host decides whether the guest can be hurt.
   /* ---------- the Legendary Index: every legendary weapon by level, found or still a shadow ---------- */
@@ -764,7 +765,7 @@
       c.save();
       c.globalAlpha = e;
       c.fillStyle = 'rgba(8,4,16,0.78)'; c.fillRect(0, 0, W, H);
-      var pw = Math.min(W - 16, 460), ph = Math.min(H - 16, 640), px = (W - pw) / 2, py = (H - ph) / 2 + (1 - e) * 28;
+      var skillsWide = cur === 'skills', pw = Math.min(W - 16, skillsWide ? 900 : 460), ph = Math.min(H - 16, skillsWide ? 720 : 640), px = (W - pw) / 2, py = (H - ph) / 2 + (1 - e) * 28;
       if (target) {
         addHit(0, 0, W, H, function () { close(); });
         addHit(px, py, pw, ph, function () { /* absorb taps inside the panel */ });
@@ -793,7 +794,7 @@
       var ax = px + 10, ay = py + 48, aw = pw - 20, ah = ph - 58, noop = function () {};
       if (leather) { // the page's title on a ribbon, as in the design: the content sits below it
         var title = cur === 'skills' ? (CC.SkillScreen && CC.SkillScreen.title ? CC.SkillScreen.title() : 'SKILLS') : ({ inv: 'INVENTORY', quests: 'QUESTS', map: 'MAP', stats: 'STATS', settings: 'SETTINGS', party: 'PARTY', index: 'LEGENDARY INDEX' }[cur] || String(cur).toUpperCase());
-        CC.LeatherUI.ribbon(c, px + pw / 2, ay, Math.min(pw - 60, 250), title); ay += 38; ah -= 38;
+        if (cur !== 'skills' || H >= 600) { CC.LeatherUI.ribbon(c, px + pw / 2, ay, Math.min(pw - 60, 250), title); ay += 38; ah -= 38; } // (short screens give the Skills tabs that room instead)
       }
       var hit = target ? addHit : noop;
       if (cur === 'skills') drawSkills(c, hit, ax, ay, aw, ah, p);
@@ -944,7 +945,7 @@
 
   function key(code) {
     var p = hero();
-    if (code === 'Escape' && target) { close(); return true; }
+    if (code === 'Escape' && target) { if (cur === 'skills' && CC.SkillScreen && CC.SkillScreen.back && CC.SkillScreen.back()) return true; close(); return true; } // Escape steps back inside Skills first
     if (target && cur === 'skills' && CC.SkillScreen && CC.SkillScreen.key && CC.SkillScreen.key(code)) return true; // 1 / 2 / 3 switch the three tablets
     for (var i = 0; i < TABS.length; i++) if (TABS[i].key === code) { if (!p || p.perkOpen) return false; toggle(TABS[i].id); return true; }
     return false;

@@ -128,3 +128,23 @@ test('night light: ambient class-coloured light around the hero, like a torch in
   assert.equal(lights[0].inten, 0, 'off by day');
   assert.doesNotMatch(read('main.js'), /Ambience', 'drawGround'/, 'nothing is painted over or under the hero as a ring');
 });
+
+test('a stalker is visible the moment it spawns and dashes in to reach the hero in about five seconds', () => {
+  const { NS, E, player, list, CC } = boot();
+  CC.fx.burst = () => {};
+  const e = NS.spawn('grinmask');
+  assert.ok(e, 'it spawned');
+  const start = Math.hypot(e.x - player.x, e.y - player.y);
+  assert.ok(start >= 500, 'it appears well out of reach (' + Math.round(start) + ' px)');
+  let t = 0, seenAt = null, attackAt = null;
+  const dt = 1 / 30;
+  while (t < 8) {
+    E._think(e, dt, player, Math.hypot(player.x - e.x, player.y - e.y), Math.atan2(player.y - e.y, player.x - e.x), 1);
+    t += dt;
+    if (seenAt === null && e.ns.alpha > 0.5) seenAt = t;
+    if (attackAt === null && e.step) attackAt = t;
+  }
+  assert.ok(seenAt !== null && seenAt < 1, 'it is seen within a second (' + seenAt + ')');
+  assert.ok(attackAt !== null && attackAt > 3.5 && attackAt < 6.5, 'it starts attacking about five seconds after it appeared (' + attackAt + ')');
+  assert.ok(Math.hypot(e.x - player.x, e.y - player.y) < 200, 'it arrived in the hero\'s area');
+});
