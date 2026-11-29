@@ -72,7 +72,7 @@
     return undefined;
   }
   function lcall(name, fn, ctx, cam) { // draw a spell layer while watching its glows, so every spell gives off light (spelllight.js)
-    var SL = CC.SpellLight; if (SL) SL.begin(ctx);
+    var SL = CC.SpellLight; if (SL) SL.begin(ctx, cam);
     try { return call(name, fn, ctx, cam); } finally { if (SL) SL.end(ctx); }
   }
   function has(name, fn) { return !!(CC[name] && typeof CC[name][fn] === 'function'); }
@@ -86,8 +86,19 @@
       hitStopLeft = Math.max(hitStopLeft, Math.min(sec || 0.05, 0.25));
     },
     text: function (x, y, str, color, size) {
-      if (texts.length > 80) texts.shift();
       size = size || 11;
+      var dm = /^d+!?$/.test(String(str)) ? (CC.Settings && CC.Settings.get ? CC.Settings.get('damageNumbers') : 'less') : null; // a plain damage number (not a message like LEVEL UP)
+      if (dm === 'off') return;
+      if (dm === 'less') { // Reduced: hits on the same spot add up into one running number, ordinary hits are smaller and fade sooner, and only so many live at once - crits keep their size
+        var crit = /!$/.test(String(str)), val = parseInt(str, 10), k, q;
+        if (!crit) for (k = texts.length - 1; k >= 0; k--) { q = texts[k]; if (q.dmg && !q.crit && q.age < 0.4 && q.c === (color || '#fff') && Math.abs(q.x - x) < 34 && Math.abs(q.y - y) < 26) { q.v += val; q.s = String(q.v); q.life = Math.max(q.life, 0.55); q.age = Math.min(q.age, 0.1); q.size = Math.min(15, 9 + Math.log(q.v + 1) * 0.5); return; } }
+        var live = 0; for (k = 0; k < texts.length; k++) if (texts[k].dmg) live++;
+        if (live >= 22) { for (k = 0; k < texts.length; k++) if (texts[k].dmg && !texts[k].crit) { texts.splice(k, 1); break; } }
+        if (texts.length > 80) texts.shift();
+        texts.push({ x: x + (Math.random() - 0.5) * 8, y: y - 4, vy: crit ? -44 : -30, life: crit ? 0.95 : 0.6, max: crit ? 0.95 : 0.6, age: 0, s: String(str), c: color || '#fff', size: crit ? Math.max(size, 13) : Math.min(size, 9), dmg: 1, crit: crit, v: val, soft: !crit });
+        return;
+      }
+      if (texts.length > 80) texts.shift();
       var big = size >= 14;
       texts.push({ x: x + (Math.random() - 0.5) * 8, y: y, vy: big ? -48 : -34, life: big ? 1.0 : 0.8, max: big ? 1.0 : 0.8, age: 0, s: String(str), c: color || '#fff', size: size });
     },
@@ -1479,7 +1490,6 @@
       call('Vfx','drawDarkness',ctx,cam); // the Patchwork Horror's dark
       if (endless) CC.Endless.draw(ctx, cam);
       lcall('SpellCharge','draw',ctx,cam); // illuminated aiming circle overlays the ground
-      call('SpellLight','draw',ctx,cam); // the light every spell, shot and fire gives off, over the darkness (day: faint, night: bright)
     } else {
       if (has('Town', 'draw')) call('Town', 'draw', ctx, cam);
       else { drawFallbackFloor(); call('Classes', 'drawPlayer', ctx, cam); }
@@ -1505,7 +1515,7 @@
     ctx.globalAlpha = 1;
     for (var b = 0; b < texts.length; b++) {
       var t = texts[b], pop = t.age < 0.12 ? 1 + 0.6 * (1 - t.age / 0.12) : 1, sz = Math.round(t.size * pop);
-      ctx.globalAlpha = Math.min(1, t.life / (t.max * 0.5));
+      ctx.globalAlpha = Math.min(1, t.life / (t.max * 0.5)) * (t.soft ? 0.82 : 1);
       font(sz); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.85)';
       ctx.strokeText(t.s, t.x - cam.x, t.y - cam.y);

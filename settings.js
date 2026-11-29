@@ -1,6 +1,7 @@
 /* CC.Settings - player options, remembered in this browser.
  *   autoEquip  equip a looted piece automatically when it is better than what you wear (Loot.autoEquip reads CC.state.autoEquip)
  *   autoLevel  spend skill points and pick level-up perks for you
+*   damageNumbers  'full' / 'less' (default: hits on one spot add up, ordinary numbers are smaller and brief, at most 22 at once) / 'off'
  *   autoAssign  put each newly learned spell on a spell button for you (on by default)
  *   critAnimations  legacy enabled switch; critMode controls kills/all/off cinematics
  *   stick      'floating' (appears under your thumb) or 'fixed' (always in the corner)
@@ -9,7 +10,7 @@
 (function (root) {
   'use strict';
   var CC = root.CC = root.CC || {};
-  var KEY = 'emberdeep-settings', v = { autoEquip: true, autoLevel: false, autoAssign: true, critAnimations: true, critMode: 'kills', stick: 'floating', tutorial: true, reduceDarkness: false }, clock = 0;
+  var KEY = 'emberdeep-settings', v = { autoEquip: true, autoLevel: false, autoAssign: true, damageNumbers: 'less', critAnimations: true, critMode: 'kills', stick: 'floating', tutorial: true, reduceDarkness: false }, clock = 0;
   try { var raw = localStorage.getItem(KEY); if (raw) { var o = JSON.parse(raw); for (var k in v) if (o && o[k] !== undefined) v[k] = o[k]; } } catch (_) { /* storage may be blocked */ }
   if(v.critAnimations===false)v.critMode='off'; // Existing saves migrate cleanly.
   if(['kills','all','short','off'].indexOf(v.critMode)<0)v.critMode='kills';

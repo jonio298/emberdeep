@@ -609,6 +609,7 @@
     row('Tutorial hints', 'Hold-to-charge lessons, HOLD tags and the training dummy. Saved for you.', S.get('tutorial') !== false ? 'ON  -  tap to turn off' : 'OFF  -  tap to turn on', S.get('tutorial') !== false, function () { S.set('tutorial', S.get('tutorial') === false); });
     row('Reduce darkness', 'Keep more of the world visible at deeper Endless levels.', S.get('reduceDarkness') ? 'ON' : 'OFF', S.get('reduceDarkness'), function () { S.toggle('reduceDarkness'); });
     row('Auto assign spells', 'Put each new spell you learn on a spell button for you.', S.get('autoAssign') !== false ? 'ON  -  tap to turn off' : 'OFF  -  tap to turn on', S.get('autoAssign') !== false, function () { S.set('autoAssign', !(S.get('autoAssign') !== false)); });
+    row('Damage numbers', 'Full shows every hit; Reduced adds hits on one spot into one number and keeps them small so you can see the monsters; Off hides them.', ({ full: 'FULL', less: 'REDUCED', off: 'OFF' })[S.get('damageNumbers') || 'less'] + '  -  tap to change', (S.get('damageNumbers') || 'less') !== 'off', function () { var o = ['full', 'less', 'off'], c = S.get('damageNumbers') || 'less'; S.set('damageNumbers', o[(o.indexOf(c) + 1) % 3]); });
     row('Auto level', 'Spend skill points and pick level-up perks for you.', S.get('autoLevel') ? 'ON  -  tap to turn off' : 'OFF  -  tap to turn on', S.get('autoLevel'), function () { S.toggle('autoLevel'); });
     // Killing blows get the freeze by default; long-form crits are optional.
     (function(){

@@ -137,6 +137,8 @@
     toggleRow('moon', 'Reduce Darkness', 'reduceDarkness');
     toggleRow('chevrons', 'Auto Level', 'autoLevel');
     toggleRow('chevrons', 'Auto Assign Spells', 'autoAssign', true);
+    var dnm = ['full', 'less', 'off'], dnName = { full: 'Full', less: 'Reduced', off: 'Off' }, dn0 = S.get('damageNumbers') || 'less';
+    stepRow('clapper', 'Damage Numbers', dnName[dn0] || 'Reduced', function () { S.set('damageNumbers', cycle(dnm, dn0, -1)); }, function () { S.set('damageNumbers', cycle(dnm, dn0, 1)); });
     var crit = ['kills', 'all', 'short', 'off'], critName = { kills: 'Big Kills', all: 'All Hits', short: 'Short', off: 'Off' }, cm = S.get('critMode') || 'kills';
     stepRow('clapper', 'Crit Cinematics', critName[cm] || 'Big Kills', function () { S.set('critMode', cycle(crit, cm, -1)); }, function () { S.set('critMode', cycle(crit, cm, 1)); });
     var D = CC.Difficulty;

@@ -37,7 +37,8 @@
     elite: { chance: 0.03, perMinute: 0.004, max: 0.14 },
     horde: { at: [70, 215], warning: 4, size: 14, perMinute: 1.2, max: 44, arc: 1.4, spread: 160 },
     boss: { at: 170, hitsBase: 18, hitsPerBoss: 3, entourage: 4, entourageMax: 10, bannerSeconds: 7, count: 4 },
-    loot: { levelPerHero: 0.45, base: 2, luckPerMinute: 1, luckMax: 50 },
+    loot: { levelPerHero: 0.35, base: 2, luckPerMinute: 0.7, luckMax: 36 }, // (gear quality now climbs a little slower, so it stops outrunning the monsters)
+    snowball: { start: 1.25, hp: 0.65, hpMax: 2.6, dmg: 0.5, dmgMax: 1.8 }, // the monsters answer a hero whose gear is far above the curve for their level: health and damage grow with the excess
     banner: { seconds: 5 },
     unlock: { crow: 0, bat: 0, scarecrow: 0, slime: 0, spider: 3, direwolf: 3, skeleton: 6, ghoul: 6, snake: 6, mawworm: 9, charger: 9,
       ghost: 12, scorpion: 12, archer: 12, demon: 16 },
@@ -45,6 +46,7 @@
     heavy: ['direwolf', 'ghoul', 'charger', 'scorpion', 'mawworm', 'demon', 'skeleton', 'ghost']
   };
   const H = CC.Hordes = { TUNING, state: null };
+  H.snowball = h => snowball(Array.isArray(h) ? h : [h]);
   const engines = () => CC.Enemies;
   const alive = e => e && !e.dead && e.hp > 0;
   const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -190,6 +192,18 @@
     return Math.max(1, Math.round(floorAt(minutes) + level * l.levelPerHero + l.base));
   }
 
+  /* How far a hero's gear is above what the balance curve expects at their level (damage and toughness), and how much tougher the monsters become in answer.
+     A hero on the curve (ratio 1) changes nothing; the excess beyond 25% adds 65% of itself to monster health (to x2.6) and 50% to monster damage (to x1.8). */
+  function powerRatio(hero) {
+    const B = CC.Balance?.hero; if (!B || !hero?.stats) return { off: 1, def: 1 };
+    const L = Math.max(1, hero.level || 1), eff = (hero.maxHp || hero.stats.hp || 0) * (1 + (hero.stats.armor || 0) / 100);
+    return { off: (hero.stats.dmg || 0) / B.dmg(L), def: eff / B.effHp(L) };
+  }
+  function snowball(heroes) {
+    const s = TUNING.snowball; let off = 1, def = 1;
+    for (const h of heroes || []) { const r = powerRatio(h); off = Math.max(off, r.off); def = Math.max(def, r.def); }
+    return { hp: Math.min(s.hpMax, 1 + s.hp * Math.max(0, off - s.start)), dmg: Math.min(s.dmgMax, 1 + s.dmg * Math.max(0, def - s.start)), off, def };
+  }
   function spawnEnemy(state, heroes, party, time, type, point, options = {}) {
     const minutes = minutesOf(time), floor = floorAt(minutes), night = nightInfo(time).night;
     const enemy = engines().spawn(type, point.x, point.y, options.boss ? Math.max(5, floor) : floor,
@@ -199,7 +213,9 @@
     enemy.floor = lootLevel(minutes, heroes); // what it drops and how much XP it is worth follow the minute and your level
     const s = TUNING.scale;
     enemy.spd *= Math.min(s.maxSpeed, 1 + s.speedPerMinute * minutes);
-    enemy.maxHp = Math.max(1, Math.round(enemy.maxHp * party.enemyHealth)); enemy.hp = enemy.maxHp;
+    const snow = snowball(heroes);
+    enemy.maxHp = Math.max(1, Math.round(enemy.maxHp * party.enemyHealth * snow.hp)); enemy.hp = enemy.maxHp;
+    enemy.dmg = Math.max(1, Math.round(enemy.dmg * snow.dmg));
     state.tracked.set(enemy, { damage: enemy.dmg });
     if (night) enemy.dmg = Math.round(enemy.dmg * TUNING.night.damage);
     return enemy;

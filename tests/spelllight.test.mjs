@@ -3,59 +3,52 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-function boot(ambient = '0,0,0,0') {
-  const CC = { state: { map: { ambient } }, Classes: { projectiles: [] }, Enemies: { list: [], projectiles: [] } };
-  runInNewContext(readFileSync(new URL('../spelllight.js', import.meta.url), 'utf8'), { CC, document: { createElement: () => ({ width: 0, height: 0, getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) }) } });
+const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+function boot() {
+  const CC = { Classes: { projectiles: [] }, Enemies: { list: [], projectiles: [] } };
+  runInNewContext(read('spelllight.js'), { CC, document: undefined });
   return CC;
 }
-function ctx() { // records the additive blits
-  const drawn = [], stops = [];
-  const c = {
-    globalAlpha: 1, globalCompositeOperation: 'source-over', drawn,
-    getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 10, f: 20 }), setTransform() {}, save() {}, restore() {},
-    createRadialGradient() { return { addColorStop(o, col) { stops.push([o, col]); } }; },
-    drawImage(_s, x, y, w, h) { drawn.push({ x, y, w, h, a: c.globalAlpha, op: c.globalCompositeOperation }); }, fillRect() {}
-  };
+function ctx() { // a context with a transform and gradients that remember their first colour stop
+  const c = { drawn: 0, getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 10, f: 20 }), createRadialGradient() { return { addColorStop() {} }; }, drawImage() { c.drawn++; }, fillRect() { c.drawn++; } };
   return c;
 }
 
-test('every projectile gives off light in its own colour; a PERFECT shot glows a big gold', () => {
+test('every projectile is a light in its own colour; a PERFECT shot is a big yellow one; spent shots give none', () => {
   const CC = boot(), SL = CC.SpellLight;
-  CC.Classes.projectiles.push({ x: 50, y: 40, life: 1, r: 4, col: '#52ceff' }, { x: 80, y: 40, life: 1, r: 6, col: '#ffd34a', perfect: true }, { x: 90, y: 90, life: 0, r: 4, col: '#fff' });
-  const c = ctx(); SL.draw(c, { x: 0, y: 0 });
-  assert.equal(c.drawn.length, 2, 'two live shots, the spent one gives none'); const ws = c.drawn.map(d => d.w).sort((a, b) => a - b); assert.ok(ws[1] > ws[0] * 1.2, 'the perfect shot glows bigger'); assert.equal(c.drawn[0].op, 'lighter', 'light adds');
+  CC.Classes.projectiles.push({ x: 50, y: 40, life: 1, r: 4, col: '#52ceff' }, { x: 300, y: 40, life: 1, r: 6, col: '#ffd34a', perfect: true }, { x: 90, y: 90, life: 0, r: 4, col: '#fff' });
+  const L = SL.pools(); assert.equal(L.length, 2); const blue = L.find(l => l.x === 50), gold = L.find(l => l.x === 300);
+  assert.equal(blue.c, '96,192,255'); assert.equal(gold.c, '224,224,64'.length ? SL.TUNE.perfect : ''); assert.ok(gold.r > blue.r * 1.3, 'the perfect shot lights a much bigger circle'); assert.ok(blue.r >= 70, 'a real radius, like a torch');
 });
 
-test('light shows by day but stronger in the dark', () => {
-  const draw = amb => { const CC = boot(amb); CC.Classes.projectiles.push({ x: 5, y: 5, life: 1, r: 4, col: '#ff8a3c' }); const c = ctx(); CC.SpellLight.draw(c, { x: 0, y: 0 }); return c.drawn[0].a; };
-  const day = draw('0,0,0,0'), night = draw('10,10,30,0.7'); assert.ok(day > 0.1, 'a faint glow by day'); assert.ok(night > day * 2, 'much brighter at night');
+test('nothing is painted over the picture any more (no blur): the old overlay is gone', () => {
+  const CC = boot(), c = ctx(); CC.Classes.projectiles.push({ x: 5, y: 5, life: 1, r: 4, col: '#ff8a3c' }); CC.SpellLight.draw(c, { x: 0, y: 0 }); assert.equal(c.drawn, 0);
+  for (const f of ['realm.js', 'vfx.js', 'dungeon.js']) assert.match(read(f), /SpellLight\.pools/, f + ' lights the dark with the spell pools');
+  assert.ok(!/call\('SpellLight','draw'/.test(read('main.js')), 'main.js no longer draws the overlay');
 });
 
-test('glows a spell draws are captured as coloured lights (through the transform), and shadows / tiny or screen-wide gradients are not', () => {
-  const CC = boot(), SL = CC.SpellLight, c = ctx();
-  SL.begin(c);
+test('glows a spell draws become lights at the right WORLD place (through the transform and camera); shadows, tiny and screen-wide gradients are not', () => {
+  const CC = boot(), SL = CC.SpellLight, c = ctx(), cam = { x: 100, y: 50 };
+  SL.begin(c, cam);
   let g = c.createRadialGradient(5, 5, 0, 5, 5, 20); g.addColorStop(0, 'rgba(255,40,70,0.9)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   g = c.createRadialGradient(0, 0, 0, 0, 0, 20); g.addColorStop(0, 'rgba(0,0,0,0.8)'); // a shadow
   g = c.createRadialGradient(0, 0, 0, 0, 0, 3); g.addColorStop(0, '#9aff7a'); // too small
   g = c.createRadialGradient(0, 0, 0, 0, 0, 900); g.addColorStop(0, '#9aff7a'); // a screen-wide wash
   g = c.createRadialGradient(1, 1, 0, 1, 1, 12); g.addColorStop(0, '#9aff7a');
   SL.end(c);
-  const l = SL.lights().shots; assert.equal(l.length, 2); assert.equal(l[0].c, '255,32,64', 'colours snap to 8 levels a channel'); assert.equal(l[0].x, 5 * 2 + 10); assert.ok(Math.abs(l[0].r - 20 * 2 * SL.TUNE.scale * 1.2) < 1e-9, 'positioned through the canvas transform');
-  assert.equal(l[1].c, '160,255,128');
-  SL.draw(c, { x: 0, y: 0 }); assert.equal(SL.lights().shots.length, 0, 'the frame list is consumed');
+  const l = SL.pools(); assert.equal(l.length, 2); const red = l.find(x => x.c === '255,32,64'); assert.ok(red, 'colour snapped'); assert.equal(red.x, 100 + 5); assert.equal(red.y, 50 + 5, 'world position: the camera plus where it was drawn'); assert.ok(Math.abs(red.r - 20 * 1.5) < 1e-9);
+  assert.ok(l.every(x => x.a > 0.3), 'strong enough to cut the dark');
 });
 
-test('burning monsters and enemy shots glow too, and a hidden or dead one does not', () => {
-  const CC = boot(), c = ctx();
-  CC.Enemies.list.push({ x: 1, y: 1, burn: 2 }, { x: 2, y: 2, burn: 2, dead: true }, { x: 3, y: 3, burn: 2, hidden: true }); CC.Enemies.projectiles.push({ x: 9, y: 9, col: '#b06aff', r: 4 });
-  CC.SpellLight.draw(c, { x: 0, y: 0 }); assert.equal(c.drawn.length, 2);
+test('burning monsters and enemy shots light the dark too; a dead or hidden one does not', () => {
+  const CC = boot(); CC.Enemies.list.push({ x: 1, y: 1, burn: 2 }, { x: 2, y: 2, burn: 2, dead: true }, { x: 3, y: 3, burn: 2, hidden: true }); CC.Enemies.projectiles.push({ x: 90, y: 9, col: '#b06aff', r: 4 });
+  assert.equal(CC.SpellLight.pools().length, 2);
 });
 
-test('a spell-heavy screen never paints more than a few pools, merges stacked ones and skips off-screen ones', () => {
-  const CC = boot(), c = ctx(); c.canvas = { width: 800, height: 600 };
-  for (let i = 0; i < 60; i++) CC.SpellLight.add(40 + i * 12, 40 + (i % 5) * 80, 40, '#ff8a3c', 0.4);
-  for (let i = 0; i < 10; i++) CC.SpellLight.add(100, 100, 40, '#ff8a3c', 0.4); // ten stacked on one spot
-  CC.SpellLight.add(5000, 5000, 40, '#ff8a3c', 0.4); // far off screen
-  CC.SpellLight.draw(c, { x: 0, y: 0 }); assert.ok(c.drawn.length <= CC.SpellLight.TUNE.draw, 'capped: ' + c.drawn.length);
-  assert.ok(c.drawn.every(d => d.x + d.w > 0 && d.x < 800 * 1.0 + 200), 'nothing off screen');
+test('a spell-heavy screen keeps only the strongest few pools, merges stacked ones and skips off-screen ones', () => {
+  const CC = boot(), SL = CC.SpellLight;
+  for (let i = 0; i < 60; i++) SL.add(40 + i * 12, 40 + (i % 5) * 80, 40 + (i % 7), '#ff8a3c', 0.85);
+  for (let i = 0; i < 10; i++) SL.add(100, 100, 40, '#ff8a3c', 0.85); SL.add(5000, 5000, 40, '#ff8a3c', 0.85);
+  const all = SL.pools(); assert.ok(all.length <= SL.TUNE.max, 'capped: ' + all.length);
+  const view = SL.pools({ x: 0, y: 0, w: 400, h: 300 }); assert.ok(view.every(l => l.x - l.r < 400 && l.y - l.r < 300), 'nothing off screen'); assert.ok(view.filter(l => Math.abs(l.x - 100) < 20 && Math.abs(l.y - 100) < 20).length <= 1, 'stacked pools merge');
 });

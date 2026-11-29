@@ -941,7 +941,14 @@
       o.fillStyle = light;
       o.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     });
+    var pools = CC.SpellLight && CC.SpellLight.pools ? CC.SpellLight.pools(cam) : [], k, L, x, y, g;
+    for (k = 0; k < pools.length; k++) { // every spell, shot and fire cuts its own patch out of the dark
+      L = pools[k]; x = L.x - cam.x; y = L.y - cam.y;
+      g = o.createRadialGradient(x, y, 0, x, y, L.r); g.addColorStop(0, 'rgba(0,0,0,' + L.a + ')'); g.addColorStop(0.55, 'rgba(0,0,0,' + L.a * 0.8 + ')'); g.addColorStop(0.85, 'rgba(0,0,0,' + L.a * 0.3 + ')'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      o.fillStyle = g; o.fillRect(x - L.r, y - L.r, L.r * 2, L.r * 2);
+    }
     c.drawImage(off, 0, 0, cam.w, cam.h);
+    if (pools.length) { c.save(); c.globalCompositeOperation = 'lighter'; for (k = 0; k < pools.length; k++) { L = pools[k]; x = L.x - cam.x; y = L.y - cam.y; g = c.createRadialGradient(x, y, 0, x, y, L.r * 0.7); g.addColorStop(0, 'rgba(' + L.c + ',' + L.tint + ')'); g.addColorStop(1, 'rgba(' + L.c + ',0)'); c.fillStyle = g; c.fillRect(x - L.r, y - L.r, L.r * 2, L.r * 2); } c.restore(); } // and tints the ground faintly in its own colour
   };
 
   V.drawDarkness = function (c, cam) {

@@ -67,7 +67,7 @@ test('Soul Frenzy: every soul is teleported into the circle (missing ones summon
   run(1); assert.equal(TS.state().circles.length, 0, 'the circle fades');
 });
 
-test('Skeleton Frenzy: skeletons teleport into the circle, dash and slash at double damage and double attack speed for 5 seconds', () => {
+test('Skeleton Frenzy: skeletons teleport into the circle, dash and slash faster for 5 seconds (hits are 1.3x the skeleton damage, growing with the Raise Skeleton spell level)', () => {
   const { TS, CC, player, mk, hits, minions } = boot();
   assert.equal(TS.skeletonFrenzy(player, 200, 0, 90), false, 'nothing to frenzy without skeletons');
   for (let i = 0; i < 3; i++) minions.push({ x: i * 5, y: 0, r: 6, hp: 40, maxHp: 40, dmg: 10, face: 1 });
@@ -76,7 +76,7 @@ test('Skeleton Frenzy: skeletons teleport into the circle, dash and slash at dou
   for (const m of minions) { assert.ok(m.frenzy); assert.ok(Math.hypot(m.x - 200, m.y) <= 91); }
   let t = 0; while (t < 2) { for (const m of minions) if (m.frenzy) TS.skeletonStep(m, 1 / 30, player); t += 1 / 30; }
   const slashes = hits.filter(h => h.e === foe); assert.ok(slashes.length >= 3, 'repeated slashes (' + slashes.length + ')');
-  assert.ok(slashes.every(h => h.dmg === 20 && h.type === 'bone'), 'double the skeleton damage');
+  assert.ok(slashes.every(h => h.dmg === Math.max(1, 10 * TS.TUNE.skelHit) && h.type === 'bone'), 'a bit over the skeleton damage');
   for (const m of minions) assert.ok(Math.hypot(m.x - 200, m.y) <= 91, 'stays in the circle');
   while (t < 5.5) { for (const m of minions) if (m.frenzy) TS.skeletonStep(m, 1 / 30, player); t += 1 / 30; }
   for (const m of minions) assert.equal(m.frenzy, null, 'back to normal');
@@ -129,4 +129,12 @@ test('tamed souls light up the dark: each carries a map light that moves with it
   run(6); assert.equal(CC.state.map.lights.length, 3, 'no duplicates');
   TS.state().souls[0].life = 0.01; run(0.1); assert.equal(CC.state.map.lights.length, 2, 'an expired soul takes its light with it');
   TS.clear(); assert.equal(CC.state.map.lights.length, 0);
+});
+
+test('Skeleton Frenzy and Soul Frenzy are toned down at level 1 but grow with their spell level', () => {
+  const { TS, CC, player, mk, hits, minions } = boot(); assert.ok(TS.TUNE.skelHit <= 1.5 && TS.TUNE.frenzyHit <= 0.7, 'no longer wipes the screen');
+  CC.Skills = { dmgMul: (pl, id) => id === 'necromancer_spell1' ? 2.5 : 1, effRank: () => 0 };
+  for (let i = 0; i < 2; i++) minions.push({ x: i * 5, y: 0, r: 6, hp: 40, maxHp: 40, dmg: 10, face: 1 }); const foe = mk(210, 10); TS.skeletonFrenzy(player, 200, 0, 90);
+  let t = 0; while (t < 1.5) { for (const m of minions) if (m.frenzy) TS.skeletonStep(m, 1 / 30, player); t += 1 / 30; }
+  const h = hits.filter(x => x.e === foe); assert.ok(h.length >= 2 && h.every(x => Math.abs(x.dmg - 10 * TS.TUNE.skelHit * 2.5) < 1e-6), 'the level multiplier applies to the frenzy hits');
 });

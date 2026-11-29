@@ -640,7 +640,7 @@
       var dk = this._dk;
       if (!dk || dk.width !== cols || dk.height !== rows) { dk = this._dk = mk(cols, rows); this._dkc = dk.getContext('2d'); this._dkd = this._dkc.createImageData(cols, rows); }
       var data = this._dkd.data, flick = 0.94 + 0.06 * Math.sin(time * 9) * Math.sin(time * 3.7);
-      var amb = B.ambient, R = LIGHT_R * T, o = 0;
+      var amb = B.ambient, R = LIGHT_R * T, o = 0, dyn = CC.SpellLight && CC.SpellLight.pools ? CC.SpellLight.pools({ x: v.cx, y: v.cy, w: v.vw, h: v.vh }) : []; // spells, shots and fire light the tiles round them
       for (var ty = v.y0; ty <= v.y1; ty++) for (var tx = v.x0; tx <= v.x1; tx++, o += 4) {
         var i = ty * W + tx, ex = this.explored[i], vis = this.vis[i], light = 0;
         if (ex) {
@@ -648,6 +648,7 @@
           var pl = vis && d < 1 ? (1 - d) : 0; pl = Math.min(1, pl * 1.35); pl = pl * pl * (3 - 2 * pl);
           // Keep revealed terrain readable even outside the player's brightest light.
           light = Math.max(pl * flick, vis ? 0.42 : 0.28) + this.staticLight[i] * (vis ? 0.75 : 0.45) * (0.92 + 0.08 * Math.sin(time * 8 + i * 0.9) * Math.sin(time * 3.1 + i * 0.37));
+          for (var dk2 = 0; dk2 < dyn.length; dk2++) { var DL = dyn[dk2], ddx = tx * T + T / 2 - DL.x, ddy = ty * T + T / 2 - DL.y, dd2 = ddx * ddx + ddy * ddy; if (dd2 < DL.r * DL.r) { var du = 1 - Math.sqrt(dd2) / DL.r; light += DL.a * du * du * (3 - 2 * du); } }
           if (light > 1) light = 1;
         }
         data[o] = amb[0]; data[o + 1] = amb[1]; data[o + 2] = amb[2]; data[o + 3] = ex ? Math.round(255 * (1 - light) * 0.96) : 255;
@@ -669,6 +670,7 @@
         ctx.globalAlpha = (this.vis[gi] ? 0.42 : 0.2) * (kind === 1 ? 0.85 + 0.15 * Math.sin(time * 11 + gx * 3) : 1);
         ctx.drawImage(glowSprite(col), gx * T + T / 2 - rad, gy * T + T / 2 - rad, rad * 2, rad * 2);
       }
+      for (var dk3 = 0; dk3 < dyn.length; dk3++) { var DT = dyn[dk3], dc = DT.c.split(','); ctx.globalAlpha = DT.tint * 1.2; ctx.drawImage(glowSprite([+dc[0], +dc[1], +dc[2]]), DT.x - DT.r * 0.8, DT.y - DT.r * 0.8, DT.r * 1.6, DT.r * 1.6); } // a faint wash of the spell's own colour on the floor
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       // drifting haze tinted by biome

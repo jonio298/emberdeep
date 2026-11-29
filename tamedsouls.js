@@ -16,7 +16,7 @@
 (function (root) {
   'use strict';
   var CC = root.CC = root.CC || {}, TS = CC.TamedSouls = {}, TAU = Math.PI * 2;
-  var TUNE = TS.TUNE = { count: 3, cap: 6, passiveCap: 3, frenzyTime: 5, frenzyDash: 430, strike: 0.5, strikeEvery: 0.75, frenzyHit: 1.0, chance: [0, 0.03, 0.05, 0.07, 0.10], follow: 54, leash: 360, range: 250, skelHit: 2, skelEvery: 0.35, skelDash: 400, spawnRise: 0.8, life: 60, lifeRank: 10, passiveLife: 40, fadeTime: 3 };
+  var TUNE = TS.TUNE = { count: 3, cap: 6, passiveCap: 3, frenzyTime: 5, frenzyDash: 430, strike: 0.5, strikeEvery: 0.75, frenzyHit: 0.65, chance: [0, 0.03, 0.05, 0.07, 0.10], follow: 54, leash: 360, range: 250, skelHit: 1.3, skelEvery: 0.35, skelDash: 400, spawnRise: 0.8, life: 60, lifeRank: 10, passiveLife: 40, fadeTime: 3 };
   var souls = [], circles = [], slashes = [], owner = null, world = '';
 
   function rnd(a, b) { return a + Math.random() * (b - a); }
@@ -29,6 +29,7 @@
   function sfx(name, x, y, vol) { try { if (CC.Audio && CC.Audio.fx) CC.Audio.fx(name, { x: x, y: y, vol: vol, gap: 150 }); } catch (e) { /* silent */ } }
   function spellMul(p) { return CC.Skills && CC.Skills.dmgMul ? CC.Skills.dmgMul(p, 'necromancer_spell2') : 1; }
   function baseDmg(p) { return (p.stats && p.stats.dmg || 10) * spellMul(p) * (1 + (p.mods && p.mods.spell2Pct || 0)); } // (Soul Mastery adds to it)
+  function skelMul(p0) { var p = p0 || hero(); return p && CC.Skills && CC.Skills.dmgMul ? CC.Skills.dmgMul(p, 'necromancer_spell1') : 1; } // Skeleton Frenzy grows with Raise Skeleton's level (+10% a level at first), so it keeps up late
   function soulLife(p, passive) { var r = CC.Skills && CC.Skills.effRank ? CC.Skills.effRank(p, 'necromancer_spell2') : 0; return passive ? TUNE.passiveLife : TUNE.life + TUNE.lifeRank * r; }
   
   function mv(e, dx, dy) { var D = CC.Dungeon; if (D && D.moveWithCollision) { try { D.moveWithCollision(e, dx, dy); return; } catch (err) { /* fall through */ } } e.x += dx; e.y += dy; }
@@ -105,7 +106,7 @@
     return true;
   };
   // a frenzied skeleton: dash across the circle, slash everything it crosses for double damage, re-aim twice as often
-  TS.skeletonStep = function (m, dt) {
+  TS.skeletonStep = function (m, dt, owner) {
     var f = m.frenzy; if (!f) return false;
     f.t -= dt; if (f.t <= 0) { m.frenzy = null; burst(m.x, m.y, '#e8e6d0', 8, 80); return false; }
     f.dash -= dt;
@@ -124,7 +125,7 @@
     for (j = 0; j < l2.length; j++) {
       var en = l2[j]; if (!alive(en) || f.hit.indexOf(en) >= 0) continue;
       if (Math.hypot(en.x - m.x, en.y - m.y) <= (en.r || 8) + (m.r || 6) + 8) {
-        f.hit.push(en); hit(en, (m.dmg || 8) * TUNE.skelHit, 'bone', { minion: true, noCrit: true });
+        f.hit.push(en); hit(en, (m.dmg || 8) * TUNE.skelHit * skelMul(owner), 'bone', { minion: true, noCrit: true });
         slashes.push({ x: en.x, y: en.y, a: Math.atan2(dy, dx), t: 0.28, max: 0.28, r: (en.r || 8) + 12 }); burst(en.x, en.y, '#e8e6d0', 4, 70);
       }
     }

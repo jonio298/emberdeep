@@ -220,6 +220,8 @@
           q.fillStyle = gr; q.fillRect(x - r, y - r, r * 2, r * 2);
         }
         if (p) hole(p.x - cam.x, p.y - cam.y, D.playerLight * (1 + 0.02 * Math.sin(t * 3)), 1);
+        var dyn = CC.SpellLight && CC.SpellLight.pools ? CC.SpellLight.pools(cam) : []; // spells, shots and fire light the ground they pass over
+        for (i = 0; i < dyn.length; i++) hole(dyn[i].x - cam.x, dyn[i].y - cam.y, dyn[i].r, dyn[i].a);
         for (i = 0; i < D.lights.length; i++) {
           L = D.lights[i];
           if (L.x < cam.x - L.r * 1.2 || L.x > cam.x + w + L.r * 1.2 || L.y < cam.y - L.r * 1.2 || L.y > cam.y + h + L.r * 1.2) continue;
@@ -237,6 +239,10 @@
           if (L.flat) { g.addColorStop(0, 'rgba(' + L.color + ',' + (L.glow || 0.2) * 0.85 + ')'); g.addColorStop(0.5, 'rgba(' + L.color + ',' + (L.glow || 0.2) * 0.55 + ')'); g.addColorStop(1, 'rgba(' + L.color + ',0)'); } // an even, soft wash (no bright centre)
           else { g.addColorStop(0, 'rgba(' + L.color + ',' + (L.glow || 0.22) + ')'); g.addColorStop(1, 'rgba(' + L.color + ',0)'); }
           ctx.fillStyle = g; ctx.fillRect(sx - rr, sy - rr, rr * 2, rr * 2);
+        }
+        for (i = 0; i < dyn.length; i++) { // a faint wash of each spell's own colour
+          L = dyn[i]; var tx0 = L.x - cam.x, ty0 = L.y - cam.y, tr = L.r * 0.7; g = ctx.createRadialGradient(tx0, ty0, 0, tx0, ty0, tr);
+          g.addColorStop(0, 'rgba(' + L.c + ',' + L.tint + ')'); g.addColorStop(1, 'rgba(' + L.c + ',0)'); ctx.fillStyle = g; ctx.fillRect(tx0 - tr, ty0 - tr, tr * 2, tr * 2);
         }
         ctx.restore();
         if (D.fogAmt > 0 && p && o.fovFog !== 0) { // view haze: a lighter fog over what the player can see, thin underfoot and thicker toward the edge of sight
