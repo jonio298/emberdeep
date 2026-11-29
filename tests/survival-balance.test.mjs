@@ -19,3 +19,26 @@ test('survival snowball: a hero on the balance curve changes nothing; gear far a
   assert.equal(H.snowball([onCurve, strong]).hp, s1.hp, 'the strongest hero in a party counts');
   assert.ok(H.TUNING.loot.luckMax <= 40 && H.TUNING.loot.luckPerMinute < 1, 'gear quality climbs slower');
 });
+
+test('guardians and night stalkers have +200% health and +30% damage; bears and extra werewolves roam at night', () => {
+  const CC = boot(), H = CC.Hordes, T = H.TUNING;
+  assert.equal(T.boss.hpMul, 3); assert.equal(T.boss.dmgMul, 1.3); assert.equal(T.night.stalkerHp, 3); assert.equal(T.night.stalkerDmg, 1.3);
+  CC.Enemies.TYPES.bear = { name: 'Demon Black Bear', hp: 78, spd: 54, dmg: 14, r: 13, xp: 26, color: '#000', w: 0 };
+  H.state = { isNight: false, random: Math.random }; const day = H.pools(12); H.state.isNight = true; const night = H.pools(12);
+  assert.ok(!day.heavy.includes('bear'), 'no bears by day'); assert.ok(night.heavy.filter(t => t === 'bear').length >= 3, 'bears at night');
+  assert.ok(night.heavy.filter(t => t === 'direwolf').length > day.heavy.filter(t => t === 'direwolf').length * 2, 'many more werewolves at night');
+});
+
+test('from minute 10 it gets hard: more hordes, faster packs, bigger caps', () => {
+  const CC = boot(), H = CC.Hordes, party = { enemyCount: 1 };
+  assert.equal(H.hordeTimes(0).length, 2); assert.equal(H.hordeTimes(1).length, 2, 'minutes 5-10 as before'); assert.equal(H.hordeTimes(2).length, 4); assert.equal(H.hordeTimes(3).length, 6); assert.ok(H.hordeTimes(4).length >= 8);
+  assert.ok(H.hordeTimes(3).every((t, i, a) => t >= 40 && t <= 285 && (i === 0 || t > a[i - 1])), 'ordered inside the 5-minute cycle');
+  assert.ok(H.packInterval(15, false) < H.packInterval(9, false) * 0.75, 'packs come noticeably faster after minute 10');
+  assert.equal(H.packTarget(9.9, false, party) <= H.packTarget(15, false, party), true); assert.ok(H.capAt(20, party) > 170 && H.capAt(9, party) < 110);
+});
+
+test('levelling pace: behind the line to level 45 at minute 25 means more XP per kill, ahead of it means less', () => {
+  const CC = boot(), H = CC.Hordes; H.state = {}; CC.Endless.state = { seconds: 600 }; CC.state = { player: { level: 18 } };
+  const on = H.xpMul(); assert.ok(on > 1 && on < 2, 'on the line: ' + on); CC.state.player.level = 8; const behind = H.xpMul(); assert.ok(behind > 4, 'far behind: ' + behind); CC.state.player.level = 30; assert.ok(H.xpMul() < 1, 'ahead of it: slower');
+  CC.state.player.level = 1; CC.Endless.state.seconds = 1500; assert.equal(H.xpMul(), H.TUNING.pace.max, 'capped');
+});

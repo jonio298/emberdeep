@@ -417,7 +417,7 @@
         if (CC.fx && CC.fx.burst) CC.fx.burst(e.x, e.y, e.color, e.boss ? 40 : 10, e.boss ? 200 : 100);
       }
       if (CC.addKill) CC.addKill(e);
-      var xp = CC.Endless && !CC.Endless.usesInstantXp() ? 0 : Math.round(e.xp * (1 + 0.1 * (e.floor - 1)));
+      var xp = CC.Endless && !CC.Endless.usesInstantXp() ? 0 : Math.round(e.xp * (1 + 0.1 * (e.floor - 1)) * (CC.Endless && CC.Endless.active && CC.Endless.active() && CC.Hordes && CC.Hordes.xpMul ? CC.Hordes.xpMul() : 1));
       if (xp && CC.Multiplayer && CC.Multiplayer.isHost && CC.Multiplayer.isHost())
         CC.Multiplayer.broadcastKill(xp);
       var p = playerOf();

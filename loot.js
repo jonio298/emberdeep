@@ -157,8 +157,7 @@
   );
   LEGENDS.forEach(function (l, i) { l.qlvl = LEGEND_QLVL[l.name] || [5, 9, 13, 17][i % 4]; }); // the level a monster must reach before this can drop (Diablo II quality level)
 
-  // ---------- charms: small passive items with a bonus. Most have no drawback; about one in eight is SPECIAL: a much bigger bonus with a tradeoff ----------
-  var CHARM_SPECIAL = 0.12, CHARM_SPECIAL_MUL = 1.8;
+  // ---------- charms: small passive items that only ever ADD (no drawbacks) ----------
   var CHARM_LIMIT = 3;
   var CHARM_BONUS = ['dmg', 'crit', 'speed', 'lifesteal', 'luck', 'cdr', 'regen', 'magnet', 'gold', 'mana', 'hp'];
   var CHARM_COST = ['armor', 'hp', 'speed', 'mana', 'regen', 'dmg', 'luck'];
@@ -373,19 +372,23 @@
     rarity = Math.min(rarity, 3); // charms are never legendary-tier
     var rar = RARITIES[rarity], it = { uid: uid++, slot: 'charm', rarity: rarity, rarityName: rar.name, color: rar.color, glow: rar.color, ilvl: floor,
       stats: {}, effect: null, legendary: false, classReq: null, className: null, set: null, setName: null, prefix: null, suffix: null };
-    var bonus = pick(CHARM_BONUS), special = R() < CHARM_SPECIAL, cost = null, tries = 0;
-    var bv = statValue(bonus, floor, rar.mult * 0.9 * (special ? CHARM_SPECIAL_MUL : 1));
-    it.stats[bonus] = bv; it.bonus = { stat: bonus, value: bv }; it.tradeoff = null; it.special = special;
-    it.prefix = CHARM_ADJ[bonus]; it.suffix = null;
-    if (special) { // a special charm does a lot of good and something bad
-      do { cost = pick(CHARM_COST); } while (cost === bonus && ++tries < 20);
-      if (cost === bonus) cost = bonus === 'armor' ? 'hp' : 'armor';
-      var cv = statValue(cost, floor, rar.mult * 0.45);
-      it.stats[cost] = -cv; it.tradeoff = { stat: cost, value: -cv }; it.suffix = CHARM_OF[cost];
-    }
-    it.name = it.prefix + ' ' + pick(CHARM_NAMES) + (it.suffix ? ' ' + it.suffix : '');
-    it.effect = { id: 'charm', desc: '+' + bv + ' ' + (LABEL[bonus] || bonus) + (cost ? ', -' + cv + ' ' + (LABEL[cost] || cost) : '') };
+    var bonus = pick(CHARM_BONUS), bv = statValue(bonus, floor, rar.mult);
+    it.stats[bonus] = bv; it.bonus = { stat: bonus, value: bv }; it.tradeoff = null; it.prefix = CHARM_ADJ[bonus]; it.suffix = null;
+    it.name = it.prefix + ' ' + pick(CHARM_NAMES);
+    it.effect = { id: 'charm', desc: '+' + bv + ' ' + (LABEL[bonus] || bonus) };
     return finishValue(it);
+  }
+  // A charm from an older save that still carries a drawback loses it (the negative numbers, the "of Ruin" name); it keeps its bonus.
+  var charmCleaned = false;
+  function cleanCharm(it) {
+    if (!it || it.slot !== 'charm' || !it.stats) return it;
+    var bad = it.tradeoff || Object.keys(it.stats).some(function (k) { return it.stats[k] < 0; });
+    if (!bad) return it;
+    charmCleaned = true;
+    Object.keys(it.stats).forEach(function (k) { if (it.stats[k] < 0) delete it.stats[k]; });
+    it.tradeoff = null; it.special = false; it.suffix = null; if (it.prefix && typeof it.name === 'string') it.name = it.name.replace(/ of (the )?[A-Z][a-z]+$/, '');
+    var ks = Object.keys(it.stats); if (ks.length) it.effect = { id: 'charm', desc: ks.map(function (k) { return '+' + it.stats[k] + ' ' + (LABEL[k] || k); }).join(', ') };
+    return it;
   }
   function rollCharm(floor, luck, tier, level) {
     floor = Math.max(1, floor || (CC.state && CC.state.floor) || 1);
@@ -449,7 +452,8 @@
     // (sold when the pack is full). Turn off with CC.state.autoEquip = false. Returns true when it equipped.
     autoEquip: function (player, item) {
       var s = CC.state || {};
-      if (!player || !item || s.autoEquip === false || item.slot === 'charm' || SLOTS.indexOf(item.slot) < 0) return false;
+      if (item && item.slot === 'charm') return this._autoCharm(player, item); // charms: an empty charm slot, or the weakest worn charm if the new one is clearly better
+      if (!player || !item || s.autoEquip === false || SLOTS.indexOf(item.slot) < 0) return false;
       if (!this.usableBy(item, player.classId)) return false;
       if (!this.canWear(item, player.level)) return false;
       player.equipment = player.equipment || {};
@@ -464,6 +468,22 @@
       var C = CC.Classes;
       if (C && typeof C.applyItemStats === 'function') { try { C.applyItemStats(player); } catch (e) { /* best effort */ } }
       return true;
+    },
+
+    _autoCharm: function (player, item) {
+      var s = CC.state || {}; if (!player || !item || s.autoEquip === false) return false;
+      cleanCharm(item); player.equipment = player.equipment || {};
+      var n = this.charmLimit(), i, key = null, weakest = null, wk = null, cur;
+      for (i = 1; i <= n; i++) { cur = player.equipment['charm' + i]; if (!cur) { key = 'charm' + i; break; } cleanCharm(cur); if (!weakest || (cur.value || 0) < (weakest.value || 0)) { weakest = cur; wk = 'charm' + i; } }
+      if (!key) { if (weakest && (item.value || 0) > (weakest.value || 0) * 1.1) { key = wk; this.stash(weakest, player); } else return false; }
+      player.equipment[key] = item;
+      var C = CC.Classes; if (C && typeof C.applyItemStats === 'function') { try { C.applyItemStats(player); } catch (e) { /* best effort */ } }
+      return true;
+    },
+    cleanCharms: function (player) { // every charm worn or packed loses an old drawback
+      var s = CC.state || {}, k; charmCleaned = false; if (player && player.equipment) for (k in player.equipment) cleanCharm(player.equipment[k]);
+      (s.inventory || []).forEach(cleanCharm);
+      if (charmCleaned && player) { var C = CC.Classes; if (C && typeof C.applyItemStats === 'function') { try { C.applyItemStats(player); } catch (e) { /* best effort */ } } } // the worn stats lose the old penalty
     },
 
     _spawn: function (kind, x, y, extra) {
@@ -541,6 +561,7 @@
       var s = CC.state, p = s && s.player;
       if (s && s.floor !== this._floor) { this._floor = s.floor; this.drops.length = 0; }
       this.advanceDrops(dt);
+      this._cc = (this._cc || 0) + dt; if (this._cc > 1) { this._cc = 0; this.cleanCharms(p); }
       var guest = CC.Multiplayer?.guestForLoot?.(), local = p && !(p.hp <= 0) ? p : null;
       if (local) this.pickupNear(local, dt, guest);
       if (guest) this.pickupNear(guest, dt, local, CC.Multiplayer.grantGuestDrop);

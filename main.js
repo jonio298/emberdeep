@@ -720,12 +720,13 @@
     if (!playing()) return true; // the death screen, the Endless summary: nothing to go back to
     if (s.player && s.player.perkOpen) return true; // a level-up perk has to be chosen
     if (exitConfirm) { exitConfirm = false; return true; } // back again: "No"
+    if (CC.RunSaves && CC.RunSaves.isOpen()) { CC.RunSaves.back(); return true; } // the save slots / "Save and Exit?": back is "No"
     if (CC.UI && CC.UI.isOpen && CC.UI.isOpen()) { CC.UI.close(); return true; }
     if (CC.Waypoints && CC.Waypoints.isOpen && CC.Waypoints.isOpen()) { CC.Waypoints.close(); return true; }
     if (CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen()) { CC.Camp.cancel(); return true; }
     if (CC.Endless && CC.Endless.active && CC.Endless.active() && CC.Endless.state && CC.Endless.state.retiring) return true;
     if (!paused) { paused = true; resetInputHeld(); return true; } // the main screen: the pause menu
-    if (CC.Endless && CC.Endless.active && CC.Endless.active()) { CC.Endless.retire(); return true; } // an Endless run has its own "Retire?" prompt
+    if (CC.Endless && CC.Endless.active && CC.Endless.active()) { if (CC.RunSaves && CC.RunSaves.canSave()) { CC.RunSaves.askExit(); return true; } CC.Endless.retire(); return true; } // a Survival run: "Save and Exit?" (Y / N); other Endless modes keep their "Retire?" prompt
     exitConfirm = true; return true; // on the pause menu: "Really save and exit?"
   };
   try {
@@ -1036,6 +1037,8 @@
       if (e.code === 'Escape') CC.Endless.retire(false);
       return;
     }
+    if (CC.RunSaves && CC.RunSaves.isOpen() && CC.RunSaves.key(e.code)) return; // Y / N on "Save and Exit?", Escape closes the slot list
+    if (e.code === 'Escape' && paused && CC.Endless?.active() && CC.RunSaves && CC.RunSaves.canSave()) { CC.handleBack(); return; } // paused in Survival: Escape again asks "Save and Exit?"
     if (!CC.Endless?.active() && CC.Waypoints && CC.Waypoints.isOpen && CC.Waypoints.isOpen() &&
         CC.Waypoints.key(e.code)) { e.preventDefault(); return; }
     if (!CC.Endless?.active() && CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen() && CC.Camp.key(e.code)) return;
@@ -1185,7 +1188,7 @@
         call('Multiplayer', 'tick', dt);
         menuOpen = menuOpen || paused || CC.Endless.state.retiring;
       }
-      var endlessFlags = { paused: paused, transition: !!tunnel || !!call('CriticalScene', 'isActive') };
+      var endlessFlags = { paused: paused || !!(CC.RunSaves && CC.RunSaves.isOpen()), transition: !!tunnel || !!call('CriticalScene', 'isActive') };
       if (!CC.Endless.canUpdate(endlessFlags)) {
         CC.Endless.updateBlocked(dt, endlessFlags);
         return;
@@ -2003,6 +2006,7 @@
     if (m === 'town' || m === 'dungeon') call('Classes', 'drawPerkOverlay', ctx); // level-up perk choice: on top of everything
     if (endless && !paused && !uiOpen() && !CC.state.player.perkOpen) CC.Endless.drawOverlay(ctx, W, H, addButton);
     if (endless && CC.Endless.state.retiring) { ui = []; CC.Endless.drawRetire(ctx, W, H, addButton); }
+    if (endless && CC.RunSaves && CC.RunSaves.isOpen()) { ui = []; CC.RunSaves.drawOverlay(ctx, W, H, addButton, function () { CC.Endless.exit(); exitToTitle(); }); } // the run-save slots / "Save and Exit?"
     if (paused && exitConfirm && (m === 'town' || m === 'dungeon')) { // "Really save and exit?"
       ui = []; ctx.fillStyle = 'rgba(8,4,2,0.8)'; ctx.fillRect(0, 0, W, H);
       var cfY = Math.max(60, H * 0.5 - 90);

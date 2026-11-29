@@ -24,11 +24,11 @@
   const TUNING = {
     cycle: 300,
     step: 0.25,
-    night: { length: 100, fade: 6, damage: 1.15, packRate: 1.3, luck: 15, firstStalker: 12, stalkerEvery: 26, maxStalkers: 3, firstAmbientLevel: 2 },
+    night: { length: 100, fade: 6, damage: 1.15, packRate: 1.3, luck: 15, firstStalker: 12, stalkerEvery: 26, maxStalkers: 3, firstAmbientLevel: 2, stalkerHp: 3, stalkerDmg: 1.3, bearFrom: 1, bearWeight: 3, wolfWeight: 3 }, // (night stalkers: +200% health, +30% damage; bears and extra werewolves roam at night)
     darknessByLevel: [1, 0.85, 0.70, 0.55, 0.42, 0.32, 0.25],
     heroLightRadius: 150,
     scale: { floorPerMinute: 0.55, speedPerMinute: 0.008, maxSpeed: 1.35, damageSoftCap: 1.0 },
-    cap: { base: 70, perMinute: 3.5, max: 170 },
+    cap: { base: 70, perMinute: 3.5, max: 240 }, // (the ceiling is only reached after minute 10: see ramp.capPerMin)
     zones: { size: 240, outOfSight: 80, far: 800, despawn: 1500, cooldown: 40, tries: 7, gap: 14, radius: 14, viewPad: 90, fallbackView: 520 },
     packs: { initial: 5, interval: 2.6, intervalMin: 0.7, intervalPerMinute: 0.05, target: 4, targetPerMinute: 0.3, targetMax: 12, sizeNear: 1300,
       swarm: [7, 0.5, 24], mixed: [5, 0.25, 12], brute: [2, 0.16, 6], champion: [4, 0.2, 9],
@@ -36,7 +36,11 @@
     camp: { radius: 220, after: 12, wakeEvery: 2, range: 1150 }, // standing still is not safe: sleeping packs start to hunt you
     elite: { chance: 0.03, perMinute: 0.004, max: 0.14 },
     horde: { at: [70, 215], warning: 4, size: 14, perMinute: 1.2, max: 44, arc: 1.4, spread: 160 },
-    boss: { at: 170, hitsBase: 18, hitsPerBoss: 3, entourage: 4, entourageMax: 10, bannerSeconds: 7, count: 4 },
+    boss: { at: 170, hitsBase: 18, hitsPerBoss: 3, entourage: 4, entourageMax: 10, bannerSeconds: 7, count: 4, hpMul: 3, dmgMul: 1.3 }, // (guardians: +200% health, +30% damage)
+    // from minute 10 it gets properly hard: packs arrive faster and bigger, hordes come far more often and are huge, the monster cap rises
+    ramp: { from: 10, over: 5, packInterval: 0.6, packTarget: 0.7, hordeSizePerMin: 3, hordeMax: 110, capPerMin: 5, hordeCount: [2, 4, 6, 8, 9], hordeSpan: [40, 285] },
+    // the pace of levelling: an average player should reach level 45 after 25 minutes; XP per kill rises when you are behind that line and eases when you are ahead
+    pace: { level: 45, minutes: 25, gain: 0.5, min: 0.7, max: 10 },
     loot: { levelPerHero: 0.35, base: 2, luckPerMinute: 0.7, luckMax: 36 }, // (gear quality now climbs a little slower, so it stops outrunning the monsters)
     snowball: { start: 1.25, hp: 0.65, hpMax: 2.6, dmg: 0.5, dmgMax: 1.8 }, // the monsters answer a hero whose gear is far above the curve for their level: health and damage grow with the excess
     banner: { seconds: 5 },
@@ -46,6 +50,24 @@
     heavy: ['direwolf', 'ghoul', 'charger', 'scorpion', 'mawworm', 'demon', 'skeleton', 'ghost']
   };
   const H = CC.Hordes = { TUNING, state: null };
+  /* The levelling pace (see TUNING.pace): the level an average player should have by now is a straight line to level 45 at minute 25; XP per kill is scaled by how far you are
+     behind (up to x10) or ahead (down to x0.7) of it, so a run reaches level 45 about when the 25 minutes are up. */
+  H.xpMul = () => {
+    const s = H.state, run = CC.Endless?.state, hero = CC.state?.player, p = TUNING.pace; if (!s || !run || !hero || !(run.seconds >= 0)) return 1;
+    const target = p.level * Math.max(0.2, run.seconds / 60) / p.minutes, lag = target - (hero.level || 1);
+    return clamp(1.5 + p.gain * lag, p.min, p.max);
+  };
+  // saving and continuing a run (runsaves.js): the counters the director needs, and the way back in without replaying the minutes
+  H.save = () => H.state ? { bossesMade: H.state.bossesMade || 0, stalkersMade: H.state.stalkersMade || 0 } : null;
+  H.resume = (ctx, d) => {
+    const st = H.state; if (!st) return;
+    const seconds = ctx.run.seconds, L = levelOf(seconds), cs = seconds % TUNING.cycle, night = nightInfo(seconds);
+    st.tick = Math.floor(seconds / TUNING.step); // no catching up on the minutes already played
+    hordeTimes(L).forEach((at, i) => { if (cs >= at - TUNING.horde.warning) st.fired.add(L + ':h' + i + 'w'); if (cs >= at) st.fired.add(L + ':h' + i); });
+    if (cs >= TUNING.boss.at) st.fired.add(L + ':boss');
+    st.bossesMade = d.bossesMade || 0; st.stalkersMade = d.stalkersMade || 0; st.lastNight = night.night; st.isNight = night.night;
+    st.packTimer = 0;
+  };
   H.snowball = h => snowball(Array.isArray(h) ? h : [h]);
   const engines = () => CC.Enemies;
   const alive = e => e && !e.dead && e.hp > 0;
@@ -73,18 +95,20 @@
     return { night: true, level, t, amount };
   }
   function floorAt(minutes) { return Math.max(1, Math.round(1 + TUNING.scale.floorPerMinute * minutes)); }
+  const rampK = minutes => { const r = TUNING.ramp; return clamp((minutes - r.from) / r.over, 0, 1); }; // 0 until minute 10, 1 by minute 15
   function capAt(minutes, party) {
-    const c = TUNING.cap;
-    return Math.round(Math.min(c.max, c.base + c.perMinute * minutes) * party.enemyCount);
+    const c = TUNING.cap, r = TUNING.ramp;
+    const raw = c.base + c.perMinute * minutes + r.capPerMin * Math.max(0, minutes - r.from);
+    return Math.round(Math.min(c.max, raw) * party.enemyCount);
   }
   function eliteChance(minutes) { const e = TUNING.elite; return Math.min(e.max, e.chance + e.perMinute * minutes); }
   function packInterval(minutes, night) {
     const p = TUNING.packs;
-    return Math.max(p.intervalMin, p.interval - p.intervalPerMinute * minutes) / (night ? TUNING.night.packRate : 1);
+    return Math.max(p.intervalMin, p.interval - p.intervalPerMinute * minutes) * (1 - (1 - TUNING.ramp.packInterval) * rampK(minutes)) / (night ? TUNING.night.packRate : 1);
   }
   function packTarget(minutes, night, party) {
     const p = TUNING.packs;
-    return Math.round(Math.min(p.targetMax, p.target + p.targetPerMinute * minutes) * (night ? TUNING.night.packRate : 1) * (1 + (party.enemyCount - 1) * 0.6));
+    return Math.round(Math.min(p.targetMax, p.target + p.targetPerMinute * minutes) * (1 + TUNING.ramp.packTarget * rampK(minutes)) * (night ? TUNING.night.packRate : 1) * (1 + (party.enemyCount - 1) * 0.6));
   }
 
   /* ---------- setup ---------- */
@@ -225,6 +249,11 @@
   function unlocked(list, minutes) {
     return list.filter(type => engines().TYPES[type] && (TUNING.unlock[type] ?? 0) <= minutes);
   }
+  function pools(minutes) { // the monster kinds to draw from; at night bears join the heavy kinds and werewolves (dire wolves) come far more often
+    const swarm = unlocked(TUNING.swarm, minutes), heavy = unlocked(TUNING.heavy, minutes), night = !!H.state?.isNight, n = TUNING.night, T = engines().TYPES;
+    if (night) { if (T.bear && minutes >= n.bearFrom) for (let i = 0; i < n.bearWeight; i++) heavy.push('bear'); if (heavy.includes('direwolf')) for (let i = 0; i < n.wolfWeight; i++) heavy.push('direwolf'); }
+    return { swarm, heavy, night };
+  }
   function pick(state, list) { return list[Math.floor(state.random() * list.length)]; }
   function size(range, minutes, party) {
     const [base, perMinute, max] = range;
@@ -239,8 +268,8 @@
     return 'swarm';
   }
   function buildPack(state, minutes, party, kind) {
-    const p = TUNING.packs, swarm = unlocked(TUNING.swarm, minutes), heavy = unlocked(TUNING.heavy, minutes), chance = eliteChance(minutes), out = [];
-    const all = [...new Set([...swarm, ...heavy])];
+    const p = TUNING.packs, { swarm, heavy, night } = pools(minutes), chance = eliteChance(minutes), out = [];
+    const all = night ? [...swarm, ...heavy] : [...new Set([...swarm, ...heavy])];
     if (kind === 'swarm') {
       const type = pick(state, swarm);
       for (let i = 0, n = size(p.swarm, minutes, party); i < n; i++) out.push({ type });
@@ -358,8 +387,8 @@
 
   function spawnHorde(state, heroes, party, time, angle) {
     const h = TUNING.horde, minutes = minutesOf(time), cam = CC.getCamera?.(), view = viewRadius(), live = liveEnemies();
-    const want = Math.min(Math.round(Math.min(h.max, h.size + h.perMinute * minutes) * party.enemyCount), capAt(minutes, party) - live.length);
-    const swarm = unlocked(TUNING.swarm, minutes), heavy = unlocked(TUNING.heavy, minutes), chance = eliteChance(minutes);
+    const want = Math.min(Math.round(Math.min(TUNING.ramp.hordeMax, h.size + h.perMinute * minutes + TUNING.ramp.hordeSizePerMin * Math.max(0, minutes - TUNING.ramp.from)) * party.enemyCount), capAt(minutes, party) - live.length);
+    const { swarm, heavy } = pools(minutes), chance = eliteChance(minutes);
     const hero = heroes[Math.floor(state.random() * heroes.length)];
     const type = pick(state, swarm), partner = pick(state, heavy.length ? heavy : swarm);
     let made = 0;
@@ -396,8 +425,8 @@
     const { def } = enemy;
     enemy.def = { ...def, p1: def.p1.filter(a => a !== 'summon'), p2: def.p2.filter(a => a !== 'summon') }; // the entourage below replaces the boss's own adds
     enemy.miniBoss = true; enemy.number = number;
-    enemy.maxHp = enemy.hp = Math.max(enemy.maxHp, bossHealth(heroes, number, party));
-    const base = Math.round(state.tracked.get(enemy).damage * (1 + 0.08 * (number - 1)));
+    enemy.maxHp = enemy.hp = Math.round(Math.max(enemy.maxHp, bossHealth(heroes, number, party)) * b.hpMul);
+    const base = Math.round(state.tracked.get(enemy).damage * (1 + 0.08 * (number - 1)) * b.dmgMul);
     state.tracked.set(enemy, { damage: base });
     enemy.dmg = nightInfo(time).night ? Math.round(base * TUNING.night.damage) : base;
     engines().bossBar = enemy.bar; engines().boss = enemy;
@@ -416,6 +445,13 @@
     return true;
   }
 
+  function hordeTimes(level) { // the seconds into a 5-minute cycle at which a horde arrives: two a cycle at first, then many more from minute 10
+    const r = TUNING.ramp, base = TUNING.horde.at, cycles = r.from / TUNING.cycle * 60;
+    if (level < cycles) return base;
+    const count = r.hordeCount[Math.min(r.hordeCount.length - 1, level - cycles + 1)] || base.length;
+    if (count <= base.length) return base;
+    const [a, b] = r.hordeSpan, out = []; for (let i = 0; i < count; i++) out.push(Math.round(a + (b - a) * i / (count - 1))); return out;
+  }
   function stalkerStep(state, time, night) {
     const NS = CC.NightStalkers, n = TUNING.night;
     if (!NS?.spawn) return;
@@ -423,7 +459,7 @@
     if (state.stalkersMade < want && night.t >= n.firstStalker + state.stalkersMade * n.stalkerEvery) {
       const type = NS.ids?.length ? NS.ids[Math.floor(state.random() * NS.ids.length)] : undefined;
       const enemy = type && NS.spawn(type);
-      if (enemy) { enemy.testSpawn = true; state.stalkersMade++; CC.fx?.text?.(CC.state.player.x, CC.state.player.y - 40, 'SOMETHING STIRS IN THE DARK...', '#c8a0ff', 12); }
+      if (enemy) { enemy.testSpawn = true; state.stalkersMade++; enemy.maxHp = enemy.hp = Math.round(enemy.maxHp * n.stalkerHp); enemy.dmg = Math.round(enemy.dmg * n.stalkerDmg); if (enemy.contactDmg) enemy.contactDmg = Math.round(enemy.contactDmg * n.stalkerDmg); CC.fx?.text?.(CC.state.player.x, CC.state.player.y - 40, 'SOMETHING STIRS IN THE DARK...', '#c8a0ff', 12); }
       else state.stalkersMade++; // a failed placement is not retried forever
     }
   }
@@ -448,7 +484,7 @@
     const party = partyMultipliers(ctx), step = TUNING.step, targetTick = Math.floor(ctx.run.seconds / step + 1e-8);
     while (state.tick < targetTick) {
       const time = ++state.tick * step, minutes = minutesOf(time), night = nightInfo(time), cycleSecond = time % TUNING.cycle, L = night.level;
-      state.packTimer -= step;
+      state.packTimer -= step; state.isNight = night.night;
       // initial population: the plains are never empty
       if (state.tick === 1) for (let i = 0; i < TUNING.packs.initial; i++) makePack(state, heroes, party, time);
       const live = liveEnemies().length, limit = capAt(minutes, party);
@@ -470,7 +506,7 @@
       }
       if (night.night) stalkerStep(state, time, night);
       // hordes (warned) and the guardian
-      TUNING.horde.at.forEach((at, index) => {
+      hordeTimes(L).forEach((at, index) => {
         const key = L + ':h' + index;
         if (cycleSecond >= at - TUNING.horde.warning && !state.fired.has(key + 'w')) {
           state.fired.add(key + 'w');
@@ -584,7 +620,7 @@
     if (state.boss === enemy) state.boss = null;
   }
 
-  Object.assign(H, { start, startGuest: start, update, cleanup, depth, lighting, draw, drawHud, kill, nightInfo, floorAt, lootLevel, bossHealth, capAt });
+  Object.assign(H, { start, startGuest: start, update, cleanup, depth, lighting, draw, drawHud, kill, nightInfo, floorAt, lootLevel, bossHealth, capAt, hordeTimes, packInterval, packTarget, pools });
   H.powerupActive = (kind, hero) => H.state?.powerups.active(kind, hero) ?? false;
   CC.Endless.registerDirector('plains', H);
 })(typeof window !== 'undefined' ? window : globalThis);

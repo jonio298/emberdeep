@@ -121,9 +121,10 @@
   E.start = function (options) {
     if (session && E.state.phase !== 'summary') return false;
     const director = directors.get(options.mode);
-    if (!director || (!options.slot && !Object.hasOwn(CC.Classes.DEFS, options.classId))) return false;
-    const saved = options.slot ? CC.SaveGame.getCharacter(options.slot) : null;
-    const source = options.slot ? saved?.data : CC.SaveGame.makeCharacterData(options.classId);
+    const resume = options.resume || null; // a saved Survival run (runsaves.js)
+    if (!director || (!options.slot && !resume && !Object.hasOwn(CC.Classes.DEFS, options.classId))) return false;
+    const saved = options.slot && !resume ? CC.SaveGame.getCharacter(options.slot) : null;
+    const source = resume ? resume.character : options.slot ? saved?.data : CC.SaveGame.makeCharacterData(options.classId);
     const setup = source && CC.SaveGame.restoreCharacterSnapshot(source);
     if (!setup) return false;
 
@@ -163,8 +164,20 @@
       finally { CC.state = session.previous; session = null; E.state = null; }
       throw error;
     }
+    if (resume) { // pick the run up where it was saved: the clock, the kills, the director's counters and where the hero stands
+      E.state.seconds = Math.max(0, resume.seconds || 0); E.state.kills = resume.kills || 0; E.state.biggestHit = resume.biggestHit || 0;
+      try { director.resume?.(session.ctx, resume.director || {}); } catch (error) { if (root.console) console.error(error); }
+      if (resume.pos && Number.isFinite(resume.pos.x) && Number.isFinite(resume.pos.y)) Object.assign(CC.state.player, { x: resume.pos.x, y: resume.pos.y });
+      setDepth(director.depth?.(session.ctx)); CC.snapCamera?.();
+    }
     if (role === 'host') network?.send?.('started', E.progress());
     return true;
+  };
+  // The data a Survival run needs to be continued later (solo only): see runsaves.js
+  E.saveRun = function () {
+    if (!E.active() || E.state.role !== 'solo' || !session) return null;
+    const run = E.state, p = CC.state.player;
+    return { v: 1, mode: run.mode, seed: run.seed, seconds: run.seconds, kills: run.kills, biggestHit: run.biggestHit, character: CC.SaveGame.characterSnapshot(CC.state), pos: { x: p.x, y: p.y }, director: session.director.save ? session.director.save(session.ctx) : null };
   };
 
   E.block = function (reason, blocked = true) {
@@ -409,6 +422,7 @@
   E.drawSelector = function (ctx, W, H, button, back) {
     if (!selector) E.openSelector();
     const s = selector;
+    if (s.page === 'runs') return drawRuns(ctx, W, H, button, s);
     const width = Math.min(W - 24, 400);
     const left = (W - width) / 2;
     const gap = 8;
@@ -445,6 +459,8 @@
     stage('Difficulty · ' + (CC.Difficulty?.PRESETS?.[CC.Difficulty.mode()]?.name || 'Normal'));
     const best = s.mode === 'defense' ? null : (rewardAdapter || CC.EndlessRewards)?.best?.(s.mode);
     stage(s.mode === 'defense' ? 'Hold the town through the waves' : best ? 'Best · ' + E.formatTime(best.bestSeconds || 0) + ' · ' + depthLabel({ mode: s.mode, floor: best.bestFloor, level: best.bestLevel }) + ' · Kills ' + (best.kills || 0) : 'No runs recorded');
+    const saves = s.mode === 'plains' && s.players === 'solo' && CC.RunSaves ? CC.RunSaves.slots().filter(x => x.info).length : 0;
+    if (saves) { button(left, y, width, line - 4, 'CONTINUE A SAVED RUN (' + saves + ')', '#3d5a45', () => { s.page = 'runs'; s.error = ''; }); y += line; }
     button(left, y, width, line - 4, 'START', '#725432', () => {
       if (!choices.length) return;
       const options = { mode: s.mode, [key]: choices[index][0] };
@@ -460,6 +476,20 @@
     y += line;
     if (s.error) stage(s.error);
   };
+
+  function drawRuns(ctx, W, H, button, s) { // the saved Survival runs: tap one to continue it
+    const RS = CC.RunSaves, width = Math.min(W - 24, 380), left = (W - width) / 2, row = Math.min(50, Math.max(38, (H - 130) / 6));
+    let y = Math.max(34, H / 2 - row * 3 - 24);
+    text(ctx, 'SAVED RUNS', W / 2, y, 22, '#ffe3a2'); y += 26;
+    button(W - 84, 5, 72, 24, 'Back', '#463645', () => { s.page = ''; });
+    RS.slots().forEach(slot => {
+      button(left, y, width - (slot.info ? 46 : 0), row - 4, '', slot.info ? '#3d3350' : '#2a2238', () => { if (slot.info && !RS.load(slot.n)) s.error = 'Could not load that run.'; });
+      text(ctx, 'Slot ' + slot.n, left + 12, y + (row - 4) * 0.3, 13, '#ffe3a2', 'left'); text(ctx, RS.describe(slot.info), left + 12, y + (row - 4) * 0.68, 11, slot.info ? '#f5e9d4' : '#9d94a8', 'left');
+      if (slot.info) { text(ctx, RS.ago(slot.info.savedAt), left + width - 52, y + (row - 4) * 0.3, 10, '#b9b0c4', 'right'); button(left + width - 42, y, 42, row - 4, 'X', '#6a3030', () => { RS.remove(slot.n); }); }
+      y += row;
+    });
+    if (s.error) text(ctx, s.error, W / 2, y + 14, 13, '#ffb0a0');
+  }
 
   E.drawSummary = function (ctx, W, H, button) {
     if (E.state?.phase !== 'summary') return;
