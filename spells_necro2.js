@@ -847,37 +847,44 @@
     }
     if (u < 0.7) for (let k = 0; k < 6; k++) puff(c, x + Math.cos(ang + k) * (6 + u * 40 * (1 + k * 0.1)), y + Math.sin(ang * 2 + k * 2) * 8 + u * 18 * k * 0.4, 2.4 - u * 1.6, '#b0101c', 0.8 * (1 - u)); // a spray of blood
   }
-  const STRIKE = 1.02; // when the Reaper's slash lands
-  function reaperStrike(p, id, e, pos, R, b0) { // the slash itself: a big hit, a 1 in 10 chance of instant death (never a boss), splash round it
+  const STRIKE = 1.02; // when the tap's slash lands
+  function reaperStrike(p, id, e, pos, R, b0, dmg = 3.6, rad = 46) { // a slash: a big hit, a 1 in 10 chance of instant death (never a boss), splash round it
     const instant = living(e) && !heavy(e) && Math.random() < tuning.reapChance;
-    if (living(e)) { hit(e, instant ? (e.hp || 1) + 1 : b0 * 3.6, 'bone'); status(e, 'stun', 0.5); }
+    if (living(e)) { hit(e, instant ? (e.hp || 1) + 1 : b0 * dmg, 'bone'); status(e, 'stun', 0.5); }
     const killed = !!(e && (e.dead || e.hp <= 0));
-    for (const q of near(pos.x, pos.y, 46 * R, e)) { hit(q, b0 * 1.1, 'bone'); push(q, pos.x, pos.y, 18); }
+    for (const q of near(pos.x, pos.y, rad * R, e)) { hit(q, b0 * 1.1, 'bone'); push(q, pos.x, pos.y, 18); }
     burst(pos.x, pos.y, '#d01428', killed ? 22 : 10, 150); burst(pos.x, pos.y, '#1a0a12', 10, 110); shake(killed ? 7 : 5);
     text(pos.x, pos.y - 30, instant ? 'DEATH' : killed ? 'REAPED' : 'THE REAPER', instant ? '#ff3050' : '#ff8aa0');
     return { instant, killed };
   }
-  function darkFlash(c, since) { // the whole screen goes dark for a flash
-    const f = since < 0 ? 0 : since < 0.08 ? 0.9 : 0.9 * (1 - clamp((since - 0.08) / 0.5, 0, 1));
+  function darkFlash(c, since, dur = 0.5) { // the whole screen goes dark for a flash
+    const f = since < 0 ? 0 : since < 0.06 ? 0.9 : 0.9 * (1 - clamp((since - 0.06) / dur, 0, 1));
     if (f > 0.01 && c.canvas && c.canvas.width) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = 'rgba(2,0,4,' + f + ')'; c.fillRect(0, 0, c.canvas.width, c.canvas.height); c.restore(); }
   }
-  function reaperScene(c, cam, t, tt, pos, st, o) { // the Reaper hovering over a foe and slashing it: shared by the tap and the start of the charge
+  function plume(c, x, y, u, big) { // a plume of black smoke boiling up (u 0 -> 1)
+    for (let i = 0; i < 18; i++) puff(c, x + Math.sin(i * 2.1) * u * (22 + (i % 4) * 5) * big, y - 12 - u * (24 + (i % 5) * 16) * big, (7 + u * 12) * big, i % 3 ? '#0c0810' : '#3a1018', (1 - u) * 0.85);
+  }
+  function slashFx(c, cam, t, tt, pos, st, t0) { // the slash streak across a foe, then the body cut in two (or a red wound)
+    const X = pos.x - cam.x, Y = pos.y - cam.y;
+    if (tt > t0 - 0.1 && tt < t0 + 0.9) { // a long tapered streak that tears across the foe
+      const u = ease(clamp((tt - (t0 - 0.1)) / 0.12, 0, 1)), fa = 1 - clamp((tt - t0 - 0.1) / 0.7, 0, 1), x0 = X - 58, y0 = Y - 54, x1 = X + 60, y1 = Y + 36, ex = x0 + (x1 - x0) * u, ey = y0 + (y1 - y0) * u;
+      c.save(); c.globalCompositeOperation = 'lighter';
+      const blade = (W, col) => { const dx = ex - x0, dy = ey - y0, d = Math.hypot(dx, dy) || 1, qx = -dy / d, qy = dx / d, N = 14; c.fillStyle = col; c.beginPath(); for (let k = 0; k <= N; k++) { const s = k / N, w = Math.pow(Math.sin(Math.PI * s), 0.8) * W * (k === 0 || k === N ? 0.1 : 1), cx = x0 + dx * s + Math.sin(s * 9) * 1.5, cy = y0 + dy * s + Math.sin(s * 9) * 1.5; k ? c.lineTo(cx + qx * w, cy + qy * w) : c.moveTo(cx + qx * w, cy + qy * w); } for (let k = N; k >= 0; k--) { const s = k / N, w = Math.pow(Math.sin(Math.PI * s), 0.8) * W * 0.6 * (k === 0 || k === N ? 0.1 : 1); c.lineTo(x0 + dx * s - qx * w, y0 + dy * s - qy * w); } c.closePath(); c.fill(); }; // a tapered crescent of light, fat in the middle and sharp at both ends
+      blade(15, 'rgba(255,30,60,' + 0.85 * fa + ')'); blade(7, 'rgba(255,190,200,' + fa + ')'); blade(2.6, 'rgba(255,255,255,' + fa + ')');
+      c.restore();
+    }
+    if (st.killed) cleave(c, X, Y, pos.r, pos.col, Math.atan2(90, 118), clamp((tt - t0) / 0.9, 0, 1), t);
+    else if (st.struck && tt < t0 + 0.88) { c.save(); c.globalAlpha *= 1 - clamp((tt - t0) / 0.85, 0, 1); c.strokeStyle = '#b0101c'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(X - 18, Y - 14); c.lineTo(X + 18, Y + 12); c.stroke(); c.restore(); } // a deep red wound
+  }
+  function reaperScene(c, cam, t, tt, pos, st, o) { // the tap: the Reaper hovers over a foe and slashes it
     const form = ease(clamp(tt / 0.5, 0, 1)), X = pos.x - cam.x, Y = pos.y - cam.y;
     const bob = Math.sin(tt * 5) * 3 * (tt < STRIKE ? 1 : 0.3), wind = ease(clamp((tt - 0.55) / 0.4, 0, 1)), cut = ease(clamp((tt - 0.9) / 0.12, 0, 1));
     const sa = -1.25 - wind * 1.1 + cut * 2.2 - Math.sin(tt * 4) * 0.04, rage = clamp((tt - 0.5) / 0.5, 0, 1), rx = X, ry = Y - 78 - (1 - form) * 30 + bob;
     darkFlash(c, tt - STRIKE);
     if (tt < STRIKE) { ring(c, X, Y + 4, 20 + 14 * form, 9 + 6 * form, 'rgba(255,40,70,' + 0.5 * form + ')', 2, 1); glow(c, X, Y, 40, '#a0102a', 0.3 * form); } // a dark dread gathers under the Reaper's gaze
-    if (o.fig) reaperFront(c, rx, ry, o.size * (0.7 + 0.3 * form), form * o.out, t, sa, rage);
-    if (tt > 0.92 && tt < 1.9) { // the slash: a long tapered streak that tears across the foe
-      const u = ease(clamp((tt - 0.92) / 0.12, 0, 1)), fa = 1 - clamp((tt - STRIKE - 0.1) / 0.7, 0, 1), x0 = X - 58, y0 = Y - 54, x1 = X + 60, y1 = Y + 36, ex = x0 + (x1 - x0) * u, ey = y0 + (y1 - y0) * u;
-      c.save(); c.globalCompositeOperation = 'lighter';
-      const blade = (W, col, k0) => { const dx = ex - x0, dy = ey - y0, d = Math.hypot(dx, dy) || 1, qx = -dy / d, qy = dx / d, N = 14; c.fillStyle = col; c.beginPath(); for (let k = 0; k <= N; k++) { const s = k / N, w = Math.pow(Math.sin(Math.PI * (k0 + (1 - k0) * s)), 0.8) * W * (k === 0 || k === N ? 0.1 : 1), cx = x0 + dx * s + Math.sin(s * 9) * 1.5, cy = y0 + dy * s + Math.sin(s * 9) * 1.5; k ? c.lineTo(cx + qx * w, cy + qy * w) : c.moveTo(cx + qx * w, cy + qy * w); } for (let k = N; k >= 0; k--) { const s = k / N, w = Math.pow(Math.sin(Math.PI * (k0 + (1 - k0) * s)), 0.8) * W * 0.6 * (k === 0 || k === N ? 0.1 : 1); c.lineTo(x0 + dx * s - qx * w, y0 + dy * s - qy * w); } c.closePath(); c.fill(); }; // a tapered crescent of light, fat in the middle and sharp at both ends
-      blade(15, 'rgba(255,30,60,' + 0.85 * fa + ')', 0); blade(7, 'rgba(255,190,200,' + fa + ')', 0); blade(2.6, 'rgba(255,255,255,' + fa + ')', 0);
-      c.restore();
-    }
-    if (st.killed) cleave(c, X, Y, pos.r, pos.col, Math.atan2(90, 118), clamp((tt - STRIKE) / 0.9, 0, 1), t);
-    else if (st.struck && tt < 1.9) { c.save(); c.globalAlpha *= 1 - clamp((tt - STRIKE) / 0.85, 0, 1); c.strokeStyle = '#b0101c'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(X - 18, Y - 14); c.lineTo(X + 18, Y + 12); c.stroke(); c.restore(); } // a deep red wound
-    if (o.fig && o.out < 1) for (let i = 0; i < 8; i++) puff(c, rx + Math.sin(i * 2.3) * 16, ry - (1 - o.out) * 30 - i * 3, 5 + (1 - o.out) * 8, '#14141e', o.out * 0.7); // dissolves into black smoke
+    reaperFront(c, rx, ry, o.size * (0.7 + 0.3 * form), form * o.out, t, sa, rage);
+    slashFx(c, cam, t, tt, pos, st, STRIKE);
+    if (o.out < 1) for (let i = 0; i < 8; i++) puff(c, rx + Math.sin(i * 2.3) * 16, ry - (1 - o.out) * 30 - i * 3, 5 + (1 - o.out) * 8, '#14141e', o.out * 0.7); // dissolves into black smoke
   }
   function undertakerTap(p, id, dir) {
     const e = target(p, dir, 320); if (!e) return false;
@@ -885,7 +892,7 @@
     spawn({ kind: 'undertaker', life: 2.1, update() {
       if (living(e) && !st.struck) { pos.x = e.x; pos.y = e.y; }
       if (!st.struck && this.t >= STRIKE) { st.struck = true; const r = reaperStrike(p, id, e, pos, R, b0); st.killed = r.killed; this.killed = r.killed; this.instant = r.instant; }
-    }, draw(c, cam, t) { const tt = this.t; reaperScene(c, cam, t, tt, pos, st, { fig: true, size: 0.95, out: 1 - clamp((tt - 1.55) / 0.5, 0, 1) }); } });
+    }, draw(c, cam, t) { const tt = this.t; reaperScene(c, cam, t, tt, pos, st, { size: 0.95, out: 1 - clamp((tt - 1.55) / 0.5, 0, 1) }); } });
     p.castFlash = 0.3; return true;
   }
   function soulHand(c, x, y, s, lean, curl, alpha, t) { // a tortured soul's hand clawing up out of the fissure: a long gaunt arm, grey-blue and half see-through, fingers hooked into the earth
@@ -905,28 +912,37 @@
     }
     c.restore();
   }
-  function trench(p, id, ang, where) { // the charge: the Reaper slashes the foe nearest the circle just like the tap (15% bigger), then dashes, cutting the earth open with his scythe
-    const b0 = base(p, id), R = reach(p, id), up = rank(p, id) >= 1, L = 215 * R * 0.9, dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
-    const e = nearest(where.x, where.y, 170), pos = e ? { x: e.x, y: e.y, r: e.r || 8, col: e.color } : { x: where.x, y: where.y, r: 8 }, st = { struck: false, killed: false };
-    const D0 = 1.45, DASH = 0.55, life = D0 + DASH + 5.2, n = 30, struck = new Set(), handsAt = [], SZ = 0.95 * 1.15;
-    let sx = pos.x, sy = pos.y, tick = 0, spawnT = 0, reachL = 0, flashed = false;
+  function trench(p, id, ang, where) { // the charge: the Reaper (15% bigger) lifts his scythe, hesitates and slashes the 3 nearest foes in a flash each; he vanishes in smoke, reappears before you and cuts a long half moon into the ground: fire and tortured hands
+    const b0 = base(p, id), R = reach(p, id), up = rank(p, id) >= 1, L = 262 * R, r0 = L / Math.PI, dx = Math.cos(ang), dy = Math.sin(ang), a0 = ang - Math.PI / 2;
+    const SZ = 0.95 * 1.15, T = [1.15, 1.43, 1.71], TV = 1.95, TB = 2.45, TS = 2.75, SWEEP = 0.5, TEND = 3.65, life = 9, n = 30, struck = new Set(), handsAt = [];
+    const list = foes().sort((q, w) => dist(q, where) - dist(w, where)).slice(0, 3), targets = [];
+    for (let i = 0; i < 3; i++) { const e = list.length ? list[i % list.length] : null; targets.push({ e, pos: e ? { x: e.x, y: e.y, r: e.r || 8, col: e.color } : { x: where.x + (i - 1) * 34, y: where.y, r: 8 }, st: { struck: false, killed: false } }); }
+    let C = null, tick = 0, spawnT = 0, reachL = 0, flashed = false;
     const fis = Array.from({ length: n + 1 }, (_, i) => ({ j: rnd(-3.5, 3.5) + Math.sin(i * 0.9) * 2.1, w: rnd(4.2, 7.7) * (i < 3 ? 0.5 + i / 6 : i > n - 3 ? 0.6 : 1) })); // the jagged line of the chasm
     const branches = Array.from({ length: 9 }, (_, k) => { const s = rnd(0, 1) < 0.5 ? -1 : 1; return { i: 2 + Math.floor(k * (n - 4) / 9), u: (2 + Math.floor(k * (n - 4) / 9)) / n * L, dx: s * rnd(10, 21), dy: rnd(-8, 8), k: rnd(-4, 4) }; });
-    const inTrench = (x, y, pad) => { const rx = x - sx, ry = y - sy, u = rx * dx + ry * dy, v = Math.abs(-rx * dy + ry * dx); return u >= -6 && u <= reachL + 6 && v <= 14 + pad; };
+    const th = s => a0 + s / L * Math.PI; // the half moon: a curve of angle th round the centre C
+    const ctr = (i, cam) => { const s = i / n * L, q = th(s), rr = r0 + fis[i].j; return { x: C.x + Math.cos(q) * rr - cam.x, y: C.y + Math.sin(q) * rr - cam.y, nx: Math.cos(q), ny: Math.sin(q) }; };
+    const edge = (i, sd, k, cam) => { const q = ctr(i, cam), w = fis[i].w * k + (i % 2 ? 1.7 : -1.1); return { x: q.x + q.nx * sd * w, y: q.y + q.ny * sd * w }; };
     const last = () => Math.min(n, Math.floor(reachL / L * n) + 1);
-    const ctr = (i, cam) => ({ x: sx + dx * (i / n * L) + nx * fis[i].j - cam.x, y: sy + dy * (i / n * L) + ny * fis[i].j - cam.y });
-    const edge = (i, sd, k, cam) => { const q = ctr(i, cam), w = fis[i].w * k + (i % 2 ? 1.7 : -1.1); return { x: q.x + nx * sd * w, y: q.y + ny * sd * w }; };
+    const inTrench = (x, y, pad) => { if (!C || reachL < 2) return false; const rx = x - C.x, ry = y - C.y, d = Math.hypot(rx, ry); let rel = Math.atan2(ry, rx) - a0; rel = ((rel % TAU) + TAU) % TAU; return rel <= reachL / L * Math.PI + 0.06 && Math.abs(d - r0) <= 14 + pad; };
+    const hover = (tt) => { // where the Reaper floats: over each foe in turn, snapping from one to the next
+      for (let i = 2; i >= 1; i--) { const t1 = T[i] - 0.14; if (tt >= t1) { const u = ease(clamp((tt - t1) / 0.1, 0, 1)), A = targets[i - 1].pos, B = targets[i].pos; return { x: A.x + (B.x - A.x) * u, y: A.y + (B.y - A.y) * u }; } }
+      return targets[0].pos;
+    };
     const a = spawn({ kind: 'trench', life,
       update(dt) {
-        if (living(e) && !st.struck) { pos.x = e.x; pos.y = e.y; }
-        if (!st.struck && a.t >= STRIKE) { st.struck = true; const r = reaperStrike(p, id, e, pos, R, b0); st.killed = r.killed; sx = pos.x; sy = pos.y; }
-        if (a.t >= D0) { if (!flashed) { flashed = true; shake(7); burst(sx, sy, '#ff7a2a', 16, 150); burst(sx, sy, '#1a0a12', 8, 100); } reachL = L * ease(clamp((a.t - D0) / DASH, 0, 1)); }
-        for (let s = 0; s < 6; s++) { /* stop where the trench meets stone */ const px = sx + dx * Math.min(reachL, L) * (s + 1) / 6, py = sy + dy * Math.min(reachL, L) * (s + 1) / 6; if (solid(px, py)) { reachL = Math.min(reachL, L * s / 6); break; } }
+        targets.forEach((g, i) => {
+          if (living(g.e) && !g.st.struck) { g.pos.x = g.e.x; g.pos.y = g.e.y; }
+          if (!g.st.struck && a.t >= T[i]) { g.st.struck = true; const r = reaperStrike(p, id, g.e, g.pos, R, b0, 3, 60); g.st.killed = r.killed; }
+        });
+        if (!C && a.t >= TB) { C = { x: p.x + dx * 34, y: p.y + dy * 34 }; burst(C.x, C.y, '#1a0a12', 12, 110); }
+        if (C && a.t >= TS) { if (!flashed) { flashed = true; shake(7); burst(C.x + dx * r0, C.y + dy * r0, '#ff7a2a', 16, 150); } reachL = L * ease(clamp((a.t - TS) / SWEEP, 0, 1)); }
+        for (let s = 0; s < 6; s++) { /* stop where the trench meets stone */ if (!C || reachL < 2) break; const q = th(Math.min(reachL, L) * (s + 1) / 6); if (solid(C.x + Math.cos(q) * r0, C.y + Math.sin(q) * r0)) { reachL = Math.min(reachL, L * s / 6); break; } }
         if (reachL < 2) return;
         for (const f of foes()) if (!struck.has(f) && inTrench(f.x, f.y, f.r || 8)) { struck.add(f); hit(f, b0 * 2.3, 'bone'); status(f, 'slow', 2.5, 0.5); burst(f.x, f.y, '#8a6a46', 6, 90); }
         tick -= dt; spawnT -= dt;
         if (tick <= 0) { tick = 0.5; for (const f of foes()) if (inTrench(f.x, f.y, f.r || 8)) { hit(f, b0 * 0.32, 'bone'); status(f, 'slow', 0.8, 0.55); } }
-        if (a.t > D0 + 0.1 && spawnT <= 0 && handsAt.length < 14) { spawnT = 0.22; const u = rnd(0.05, 1) * reachL, sd = Math.random() < 0.5 ? -1 : 1, ev = sd * rnd(5, 10); handsAt.push({ x: sx + dx * u - dy * ev, y: sy + dy * u + dx * ev, t0: a.t, s: rnd(0.7, 1.0), lean: sd * rnd(0.55, 1.0), face: Math.random() < 0.3 }); }
+        if (a.t > TS + 0.1 && spawnT <= 0 && handsAt.length < 14) { spawnT = 0.22; const s = rnd(0.05, 1) * reachL, q = th(s), sd = Math.random() < 0.5 ? -1 : 1, ev = r0 + sd * rnd(5, 10); handsAt.push({ x: C.x + Math.cos(q) * ev, y: C.y + Math.sin(q) * ev, t0: a.t, s: rnd(0.7, 1.0), lean: sd * rnd(0.55, 1.0), face: Math.random() < 0.3 }); }
       },
       onDeath(dead) {
         if (!up || !inTrench(dead.x, dead.y, (dead.r || 8) + 4)) return;
@@ -943,37 +959,48 @@
         text(dead.x, dead.y - 18, 'SOULS', '#bfe9ff');
       },
       ground(c, cam, t) { // the chasm itself lies on the ground, under the player and everything else
-        const len = reachL; if (len < 2) return;
+        const len = reachL; if (!C || len < 2) return;
         const out = 1 - clamp((a.t - life + 1.2) / 1.2, 0, 1), la = last(), poly = (k, fill) => { c.beginPath(); for (let i = 0; i <= la; i++) { const q = edge(i, -1, k, cam); i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y); } for (let i = la; i >= 0; i--) { const q = edge(i, 1, k, cam); c.lineTo(q.x, q.y); } c.closePath(); c.fillStyle = fill; c.fill(); };
         c.save(); c.globalAlpha *= out; c.lineCap = 'round'; c.lineJoin = 'round';
         c.strokeStyle = 'rgba(12,3,3,0.55)'; c.lineWidth = 31; c.beginPath(); for (let i = 0; i <= la; i++) { const q = ctr(i, cam); i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y); } c.stroke(); // scorched, shattered ground
-        for (const br of branches) { if (br.u > len) continue; const q = ctr(Math.min(la, br.i), cam), grow = clamp((len - br.u) / 40, 0, 1); c.strokeStyle = '#050101'; c.lineWidth = 2; c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(q.x + br.dx * grow, q.y + br.dy * grow * 0.7); c.lineTo(q.x + br.dx * grow * 1.5, q.y + br.dy * grow + br.k); c.stroke(); c.strokeStyle = 'rgba(255,90,25,' + 0.6 * grow + ')'; c.lineWidth = 0.8; c.stroke(); }
+        for (const br of branches) { if (br.u > len) continue; const q = ctr(Math.min(la, br.i), cam), grow = clamp((len - br.u) / 40, 0, 1), bx = q.nx * br.dx - q.ny * br.dy, by = q.ny * br.dx + q.nx * br.dy; c.strokeStyle = '#050101'; c.lineWidth = 2; c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(q.x + bx * grow, q.y + by * grow * 0.7); c.lineTo(q.x + bx * grow * 1.5, q.y + by * grow + br.k); c.stroke(); c.strokeStyle = 'rgba(255,90,25,' + 0.6 * grow + ')'; c.lineWidth = 0.8; c.stroke(); }
         poly(1, '#030101'); poly(0.62, 'rgba(150,26,6,0.9)');
         c.save(); c.globalCompositeOperation = 'lighter'; poly(0.34, 'rgba(255,' + (140 + 50 * Math.sin(t * 9)) + ',40,0.8)'); // molten fire deep inside
         for (const sd of [-1, 1]) { c.strokeStyle = 'rgba(255,110,30,0.8)'; c.lineWidth = 1.8; c.beginPath(); for (let i = 0; i <= la; i++) { const q = edge(i, sd, 1, cam); i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y); } c.stroke(); }
-        const tip = ctr(la, cam); if (a.t < D0 + DASH + 0.3) glow(c, tip.x, tip.y, 30, '#ffb050', 0.7); // the glowing wound where the scythe is still cutting
+        const tip = ctr(la, cam); if (a.t < TS + SWEEP + 0.3) glow(c, tip.x, tip.y, 30, '#ffb050', 0.7); // the glowing wound where the scythe is still cutting
         c.restore();
         for (let i = 1; i < la; i += 2) for (const sd of [-1, 1]) { const q = edge(i, sd, 1.25, cam), tilt = (i * 0.7 + sd) % 1.2; c.save(); c.translate(q.x, q.y - 1.2 - (i % 3)); c.rotate(tilt - 0.6); c.scale(0.75, 0.75); c.fillStyle = '#17090a'; c.strokeStyle = '#ff6a20'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(-4.4, 2.4); c.lineTo(-1.8, -3.6); c.lineTo(3.8, -2); c.lineTo(4.6, 2.6); c.closePath(); c.fill(); c.stroke(); c.restore(); } // broken slabs of earth heaved up
         c.restore();
       },
       draw(c, cam, t) {
         const tt = a.t, out = 1 - clamp((tt - life + 1.2) / 1.2, 0, 1), pl = scene && scene.player, fade = (x, y) => pl ? clamp((Math.hypot(x - (pl.x - cam.x), y - (pl.y - cam.y)) - 8) / 30, 0.3, 1) : 1; // tall things turn see-through when you walk into them
-        reaperScene(c, cam, t, tt, pos, st, { fig: tt < STRIKE, size: SZ, out: 1 });
-        darkFlash(c, tt - D0); // the screen goes dark again as the earth splits
-        if (tt >= STRIKE - 0.02 && tt < D0 + DASH + 0.95) { // the Reaper drops to the ground and dashes, his scythe cutting the earth
-          const land = ease(clamp((tt - 1.2) / 0.25, 0, 1)), dashU = clamp((tt - D0) / DASH, 0, 1), fa = 1 - clamp((tt - D0 - DASH - 0.35) / 0.55, 0, 1), sa = -0.15 + land * 1.25, form = 1;
-          const at = back => { const u = Math.max(0, reachL - back); return { x: sx + dx * u - cam.x, y: sy + dy * u - cam.y - 8 * land - 78 * (1 - land) + Math.sin(tt * 5) * 2 * (1 - land) }; };
-          const fig = (pt, al) => { c.save(); if (dx < 0) { c.translate(pt.x * 2, 0); c.scale(-1, 1); } reaperFront(c, pt.x, pt.y, SZ, al, t, sa, 1); c.restore(); };
-          if (tt >= D0 && tt < D0 + DASH + 0.2) for (let k = 3; k >= 1; k--) fig(at(k * 16), 0.18 * fa); // after-images trail behind the dash
-          fig(at(0), fa * form);
-          if (tt >= D0 && tt < D0 + DASH + 0.15) { const f = at(0), sg = dx < 0 ? -1 : 1; c.save(); c.globalCompositeOperation = 'lighter'; for (let i = 0; i < 7; i++) puff(c, f.x + sg * (44 + rnd(-8, 8)), f.y + 34 + rnd(-6, 6), rnd(1.4, 3), i % 2 ? '#ffd080' : '#ff6a20', 0.9); c.restore(); } // sparks where the blade bites the earth
-          if (tt >= D0 + DASH + 0.35) for (let i = 0; i < 8; i++) puff(c, at(0).x + Math.sin(i * 2.3) * 16, at(0).y - (1 - fa) * 30 - i * 3, 5 + (1 - fa) * 8, '#14141e', fa * 0.7);
+        for (const T0 of T) darkFlash(c, tt - T0, 0.2); darkFlash(c, tt - TS, 0.5); // three quick flashes for the three slashes, then the earth splits
+        if (tt < TV + 0.4) { // part one: lifted scythe, a hesitation, three slashes
+          const form = ease(clamp(tt / 0.5, 0, 1)), hv = hover(tt), X = hv.x - cam.x, Y = hv.y - cam.y, rage = clamp((tt - 0.5) / 0.5, 0, 1);
+          const wind = ease(clamp((tt - 0.55) / 0.5, 0, 1)); let flick = 0; for (const T0 of T) flick = Math.max(flick, 1 - Math.min(1, Math.abs(tt - T0) / 0.1));
+          const sa = -1.25 - wind * 1.1 + ease(flick) * 2.2 - Math.sin(tt * 4) * 0.04, fa = tt < TV ? 1 : 1 - clamp((tt - TV) / 0.3, 0, 1);
+          if (tt < T[0]) { ring(c, X, Y + 4, 20 + 14 * form, 9 + 6 * form, 'rgba(255,40,70,' + 0.5 * form + ')', 2, 1); glow(c, X, Y, 40, '#a0102a', 0.3 * form); }
+          reaperFront(c, X, Y - 78 - (1 - form) * 30 + Math.sin(tt * 5) * 3 * (tt < T[0] ? 1 : 0.3), SZ * (0.7 + 0.3 * form), form * fa, t, sa, rage);
+          if (tt >= TV) plume(c, X, Y - 50, clamp((tt - TV) / 0.45, 0, 1), 1.2); // he vanishes in a plume of smoke
         }
-        if (reachL < 2) return;
+        targets.forEach((g, i) => slashFx(c, cam, t, tt, g.pos, g.st, T[i]));
+        if (C && tt >= TB && tt < TEND + 0.6) { // part two: he appears before you and cuts the half moon into the earth
+          const form = ease(clamp((tt - TB) / 0.25, 0, 1)), sweep = ease(clamp((tt - TS) / SWEEP, 0, 1)), fa = 1 - clamp((tt - TEND) / 0.5, 0, 1), X = C.x - cam.x, Y = C.y - cam.y;
+          const sa = -0.9 + sweep * 2.1 - Math.sin(tt * 5) * 0.04 * (1 - sweep);
+          if (tt < TB + 0.5) plume(c, X, Y - 40, 1 - clamp((tt - TB) / 0.45, 0, 1), 1.1); // the smoke he steps out of
+          reaperFront(c, X, Y - 8 + Math.sin(tt * 5) * 2 * (1 - sweep), SZ, form * fa, t, sa, 1);
+          if (tt > TS - 0.05 && tt < TS + SWEEP + 0.45 && reachL > 2) { // the long half-moon slash: a tapered arc of light that follows the scythe
+            const la = last(), arcA = clamp(1 - (tt - TS - SWEEP) / 0.45, 0, 1); c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+            for (const [w, col] of [[11, 'rgba(255,30,60,' + 0.8 * arcA + ')'], [4.4, 'rgba(255,200,210,' + arcA + ')'], [1.6, 'rgba(255,255,255,' + arcA + ')']]) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); for (let i = 0; i <= la * 3; i++) { const q = th(Math.min(reachL, i / (la * 3) * la / n * L)); const qx = C.x + Math.cos(q) * r0 - cam.x, qy = C.y + Math.sin(q) * r0 - cam.y; i ? c.lineTo(qx, qy) : c.moveTo(qx, qy); } c.stroke(); } // (a smooth half moon, not the jagged crack)
+            c.restore();
+          }
+          if (tt >= TEND) plume(c, X, Y - 50, clamp((tt - TEND) / 0.5, 0, 1), 1.2);
+        }
+        if (!C || reachL < 2) return;
         const la = last(), FL = Math.max(3, Math.floor(reachL / 13));
         c.save(); c.globalAlpha *= out;
         for (let k = 0; k < FL; k++) { // hellfire roaring out of the crack
-          const i = Math.min(la, Math.round((k + 0.5) / FL * la)), q = ctr(i, cam), f = fade(q.x, q.y), h = (16 + ((k * 37) % 11) * 2.6) * 0.7 * (0.72 + 0.28 * Math.sin(t * 10 + k * 2.1)) * ease(clamp((tt - D0 - k * 0.02) / 0.4, 0, 1)), w = (8 + ((k * 13) % 5)) * 0.7;
+          const i = Math.min(la, Math.round((k + 0.5) / FL * la)), q = ctr(i, cam), f = fade(q.x, q.y), h = (16 + ((k * 37) % 11) * 2.6) * 0.7 * (0.72 + 0.28 * Math.sin(t * 10 + k * 2.1)) * ease(clamp((tt - TS - k * 0.02) / 0.4, 0, 1)), w = (8 + ((k * 13) % 5)) * 0.7;
           c.save(); c.globalAlpha *= f; glow(c, q.x, q.y - h * 0.4, 20 + h * 0.4, '#ff5a14', 0.5); c.globalCompositeOperation = 'lighter';
           for (const [wk, hk, col] of [[1, 1, 'rgba(224,56,10,0.75)'], [0.62, 0.72, 'rgba(255,150,30,0.85)'], [0.3, 0.46, 'rgba(255,240,160,0.95)']]) { const ww = w * wk, hh = h * hk, sw = Math.sin(t * 8 + k) * 2.2 * wk; c.fillStyle = col; c.beginPath(); c.moveTo(q.x - ww, q.y); c.quadraticCurveTo(q.x - ww * 0.9, q.y - hh * 0.6, q.x + sw, q.y - hh); c.quadraticCurveTo(q.x + ww * 0.9, q.y - hh * 0.55, q.x + ww, q.y); c.closePath(); c.fill(); }
           c.restore();
@@ -1048,7 +1075,7 @@
     ['rift', 'Nether Rift', 'Hell Barrage', 'A portal to hell opens beside the nearest foe: a demon hand rips up to 3 foes in, then they are hurled out of a second portal at their friends, hurting both with splash damage.', 'A portal 60% bigger grabs up to 6 foes and fires them out of the exit like a machine gun.', { shape: 'circle', range: 170, radius: 110, color: '#ff6a2a' }, 28],
     ['echo', 'Death Echo', 'Curse of Echoes', 'Pulse soul-smoke into every cursed foe for a small hit. With no cursed foes: No Targets.', 'Curse every foe in the circle: a glowing purple skull fades over 5 seconds, and a foe that dies cursed explodes in purple smoke, hurting those near it.', { shape: 'circle', range: 170, radius: 100, color: '#c0a0ff' }, 12],
     ['puppet', 'Flesh Marionette', 'Puppet Troupe', 'Strings seize a foe and force it to attack others.', 'Take control of several foes at once.', { shape: 'circle', range: 150, radius: 112, color: '#ffb0dc' }, 32],
-    ['undertaker', 'The Reaper', 'Grim Harvest', 'The Reaper descends on the nearest foe and cuts it down with one great slash. A foe has a 1 in 10 chance to die at once (bosses are only hurt).', 'The Reaper slashes the foe nearest the circle, then dashes forward cutting the earth open with his scythe: a chasm of hellfire with the hands of tortured souls clawing out of it.', { shape: 'line', range: 220, radius: 34, color: '#9aa8c8' }, 34]
+    ['undertaker', 'The Reaper', 'Grim Harvest', 'The Reaper descends on the nearest foe and cuts it down with one great slash. A foe has a 1 in 10 chance to die at once (bosses are only hurt).', 'The Reaper lifts his scythe, hesitates, then slashes the 3 nearest foes (the screen flashes dark each time, big splash damage). He vanishes in smoke, reappears before you and cuts a long half moon into the earth: hellfire and the hands of tortured souls pour out.', { shape: 'line', range: 220, radius: 34, color: '#9aa8c8' }, 34]
   ];
   function register(registry = CC.SpellPairs) {
     if (!registry?.register) return;
