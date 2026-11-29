@@ -1,5 +1,5 @@
 /* Necromancer grave arts: ten more abilities, each a tap + a charged (hold) version, each with its own upgrade (the Effect rune).
- *   maw        Coffin Maw        a skeletal jaw snaps shut under a foe / a huge crooked mouth drags foes in, then crushes them     (Marrow Feast: kills restore mana)
+ *   maw        Coffin Maw        a crooked, fanged mouth tears up, sucks the air and foes in, and chomps TWICE / a huge one does the same     (Marrow Feast: kills restore mana)
  *   stitch     Soul Stitch       a spectral needle sews two souls together, they share damage / sews a whole pack with green thread (Frayed Ends: a dying foe pulses through its threads)
  *   cannon     Corpse Cannon     bone shards torn from the ground in a tight spread / an assembled arm cannon barrage              (Charnel Rounds: nearby corpses add ammo and damage)
  *   bell       Grave Bell        a funeral bell rings a shockwave / a cracked bell tolls three growing times                       (Final Toll: the last toll executes weakened foes)
@@ -183,56 +183,84 @@
   function puff(c, x, y, r, col, a) { c.save(); c.globalAlpha *= a; c.fillStyle = col; c.beginPath(); c.arc(x, y, Math.max(0.1, r), 0, TAU); c.fill(); c.restore(); }
 
   /* ================= 1. COFFIN MAW ================= */
-  function maw(p, id, x, y, big) {
+  function fang(c, x, y, w, h, dir, bend, col) { // a curved, needle-sharp fang: dir +1 grows up (lower jaw), -1 hangs down (upper jaw); the tip is stained red
+    c.beginPath(); c.moveTo(x - w / 2, y); c.quadraticCurveTo(x - w * 0.3 + bend * w, y - dir * h * 0.55, x + bend * w * 1.7, y - dir * h); c.quadraticCurveTo(x + w * 0.3 + bend * w, y - dir * h * 0.5, x + w / 2, y); c.closePath();
+    c.fillStyle = col || '#efe6cc'; c.fill(); c.strokeStyle = '#1e170f'; c.lineWidth = 1.2; c.stroke();
+    c.beginPath(); c.moveTo(x + bend * w * 1.7, y - dir * h); c.lineTo(x + bend * w * 1.35 - w * 0.12, y - dir * h * 0.72); c.lineTo(x + bend * w * 1.35 + w * 0.12, y - dir * h * 0.72); c.closePath(); c.fillStyle = '#b01626'; c.fill(); // blood on the tip
+    c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(x - w * 0.1, y - dir * h * 0.12); c.quadraticCurveTo(x + bend * w * 0.6, y - dir * h * 0.5, x + bend * w * 1.4, y - dir * h * 0.9); c.stroke();
+    c.fillStyle = '#2a0a0e'; c.fillRect(x - w * 0.6, dir > 0 ? y - 2.4 : y, w * 1.2, 2.4); // dark gum at the root
+  }
+  function maw(p, id, x, y, big) { // Coffin Maw: a crooked, fanged mouth tears out of the ground, sucks the air (and foes) in with its jaws wide open and lurching, then CHOMPS TWICE
     const R = reach(p, id), up = rank(p, id) >= 1, b0 = base(p, id);
-    const hw = big ? 74 * R : 22 * R, n = big ? 13 : 7, snapAt = big ? 1.05 : 0.46, life = big ? 1.75 : 0.95;
-    const a = spawn({ kind: 'maw', x, y, life, hw, n, big, snapAt, seed: rnd(0, 9), snapped: false, frags: [], cracked: false,
+    const hw = big ? 74 * R : 22 * R, n = big ? 13 : 7, crackEnd = big ? 0.3 : 0.18, T1 = big ? 1.5 : 0.85, T2 = T1 + (big ? 0.42 : 0.32), snapAt = T2, life = T2 + (big ? 0.9 : 0.75), pullR = hw * (big ? 2.1 : 3.2);
+    const a = spawn({ kind: 'maw', x, y, life, hw, n, big, snapAt, seed: rnd(0, 9), snapped: false, chomps: 0, frags: [], cracked: false,
       update(dt) {
-        if (big && a.t < snapAt) for (const e of near(x, y, hw * 2.1)) { // the mouth drags everything in
+        if (a.t < T2 - 0.1) for (const e of near(x, y, pullR)) { // the mouth drags everything in, hardest while it gapes
           const d = Math.hypot(x - e.x, y - e.y);
-          if (d > 12) { const k = Math.min(d - 10, 120 * dt * (heavy(e) ? 0.3 : 1)); move(e, (x - e.x) / d * k, (y - e.y) / d * k); }
+          if (d > 12) { const k = Math.min(d - 10, (big ? 120 : 80) * dt * (heavy(e) ? 0.3 : 1) * (a.t > crackEnd ? 1 : 0.3)); move(e, (x - e.x) / d * k, (y - e.y) / d * k); }
         }
         if (!a.cracked) { a.cracked = true; shake(big ? 2 : 1); }
-        if (!a.snapped && a.t >= snapAt) {
-          a.snapped = true; let kills = 0;
-          for (const e of near(x, y, hw * 1.05)) {
-            hit(e, b0 * (big ? 3.4 : 2.3), 'bone'); status(e, 'slow', 1.4, 0.55);
-            if (e.hp <= 0 || e.dead) kills++;
-          }
+        const chomp = (mul) => { // one bite: damage, slow, a burst and a shake
+          let kills = 0;
+          for (const e of near(x, y, hw * 1.05)) { hit(e, b0 * mul, 'bone'); status(e, 'slow', 1.4, 0.55); if (e.hp <= 0 || e.dead) kills++; }
           if (up && kills) { manaUp(p, kills * (big ? 6 : 4)); text(p.x, p.y - 34, '+' + kills * (big ? 6 : 4) + ' MANA', '#7fd0ff'); }
+          burst(x, y, BONE, big ? 16 : 8, 120); burst(x, y, '#a01830', big ? 8 : 4, 90); shake(big ? 6 : 3); a.chomps++;
+        };
+        if (a.chomps < 1 && a.t >= T1) chomp(big ? 1.5 : 1.0);
+        if (a.chomps < 2 && a.t >= T2) {
+          chomp(big ? 1.9 : 1.3); a.snapped = true;
           for (let i = 0; i < n * 2; i++) { const u = (i % n + 0.5) / n; a.frags.push({ x: x + (u - 0.5) * 2 * hw, y: y + (i < n ? 6 : -hw * 0.5), vx: rnd(-70, 70), vy: rnd(-130, -30), rot: rnd(0, TAU), vr: rnd(-9, 9), s: rnd(0.7, 1.2) }); }
-          burst(x, y, BONE, big ? 26 : 12, 130); burst(x, y, GREEN, big ? 14 : 6, 90); shake(big ? 8 : 3);
+          burst(x, y, GREEN, big ? 14 : 6, 90); shake(big ? 8 : 3);
         }
       },
-      draw(c, cam) {
-        const tt = a.t, X = x - cam.x + (big && tt > snapAt - 0.55 && tt < snapAt ? Math.sin(tt * 95) * 2.4 : 0), Y = y - cam.y;
-        const crackEnd = big ? 0.32 : 0.16, open = ease(clamp((tt - crackEnd) / (snapAt - 0.1 - crackEnd), 0, 1)), close = clamp((tt - (snapAt - 0.09)) / 0.09, 0, 1);
-        const fade = 1 - clamp((tt - snapAt - 0.22) / (life - snapAt - 0.22), 0, 1), cp = clamp(tt / crackEnd, 0, 1);
+      draw(c, cam, t) {
+        const tt = a.t, X = x - cam.x + (tt > crackEnd && tt < T2 - 0.1 ? Math.sin(tt * (big ? 70 : 90)) * (big ? 1.6 : 1) : 0), Y = y - cam.y; // the whole thing shudders as it hauls the air in
+        const open = ease(clamp((tt - crackEnd) / (T1 - 0.14 - crackEnd), 0, 1));
+        const gapK = tt < T1 - 0.09 ? open : tt < T1 ? open * (1 - (tt - (T1 - 0.09)) / 0.09) : tt < T1 + 0.14 ? 0.72 * ease((tt - T1) / 0.14) : tt < T2 - 0.09 ? 0.72 : tt < T2 ? 0.72 * (1 - (tt - (T2 - 0.09)) / 0.09) : 0; // wide, bite, open again, bite
+        const fade = 1 - clamp((tt - T2 - 0.2) / (life - T2 - 0.2), 0, 1), cp = clamp(tt / crackEnd, 0, 1), jag = gapK > 0.05 ? 1 : 0.4;
         c.save(); c.lineCap = 'round';
         for (let i = 0; i < 9; i++) { // cracks spread through the ground
           const ang = a.seed + i * TAU / 9, len = hw * (1.15 + ((i * 37) % 5) / 9) * cp; c.beginPath(); c.moveTo(X, Y);
           for (let k = 1; k <= 4; k++) { const f = k / 4, j = Math.sin(i * 5 + k * 2.3 + a.seed) * hw * 0.13; c.lineTo(X + Math.cos(ang) * len * f - Math.sin(ang) * j, Y + (Math.sin(ang) * len * f + Math.cos(ang) * j) * 0.55); }
-          c.strokeStyle = 'rgba(8,14,10,' + 0.85 * fade + ')'; c.lineWidth = 2.6; c.stroke(); c.strokeStyle = 'rgba(154,255,122,' + 0.6 * fade + ')'; c.lineWidth = 0.9; c.stroke();
-        }
-        if (open > 0) {
-          c.globalAlpha *= fade;
-          const gap = hw * 0.95 * open * (1 - close) + 2, lowY = Y + hw * 0.18, upY = lowY - gap, tw = 2 * hw / n * 1.08;
-          ellipse(c, X, Y + 2, hw * 1.02, Math.max(2, hw * 0.4 * open), '#050806'); glow(c, X, Y, hw * 1.4, GREEN, 0.55 * open * (1 - close));
-          c.strokeStyle = '#cfc5a6'; c.lineWidth = Math.max(3, hw * 0.1); c.beginPath(); c.ellipse(X, lowY + hw * 0.06, hw * 1.05, hw * 0.3, 0, 0.05, Math.PI - 0.05); c.stroke();
-          c.beginPath(); c.ellipse(X, upY - hw * 0.06, hw * 1.05, hw * 0.3, 0, Math.PI + 0.05, TAU - 0.05); c.stroke();
-          for (let i = 0; i < n; i++) { // teeth push up one by one
-            const u = (i + 0.5) / n, rise = clamp((tt - crackEnd - i * 0.024) / 0.14, 0, 1) * (a.snapped ? 1 : 1), th = (big ? hw * 0.5 : 17) * (0.72 + 0.28 * Math.sin(i * 2.7 + a.seed)) * rise;
-            tri(c, X + (u - 0.5) * 2 * hw * 0.96, lowY + Math.pow((u - 0.5) * 2, 2) * hw * 0.16, tw, th, '#efe6cc', '#3a3226');
-          }
-          for (let i = 0; i < n - 1; i++) {
-            const u = (i + 1) / n, rise = clamp((tt - crackEnd - 0.1 - i * 0.024) / 0.14, 0, 1), th = (big ? hw * 0.5 : 17) * (0.72 + 0.28 * Math.sin(i * 3.3 + a.seed)) * rise;
-            tri(c, X + (u - 0.5) * 2 * hw * 0.96, upY + Math.pow((u - 0.5) * 2, 2) * hw * 0.1, tw, -th, '#f2ead2', '#3a3226');
-          }
+          c.strokeStyle = 'rgba(8,14,10,' + 0.85 * fade + ')'; c.lineWidth = 2.6; c.stroke(); c.strokeStyle = 'rgba(154,255,122,' + 0.6 * fade * jag + ')'; c.lineWidth = 0.9; c.stroke();
         }
         c.restore();
+        if (open > 0) {
+          const crook = Math.sin(tt * 4.1 + a.seed) * 0.5 + Math.sin(tt * 9.7 + a.seed * 2) * 0.25, lurch = Math.sin(tt * 2.6 + a.seed * 1.3) * hw * 0.16; // the jaws wander out of true: one side drops, the mouth lurches round
+          const lowY = Y + hw * 0.18, gap = hw * 1.55 * gapK + 2, tw = 2 * hw / n * 1.08, sx = hw * 1.05;
+          c.save(); c.globalAlpha *= fade; c.lineCap = 'round';
+          if (tt < T2 - 0.06 && open > 0.05) { // AIR BEING SUCKED IN: pale streaks spiral into the open mouth, with dust and grave-dirt pulled along
+            c.save(); c.globalCompositeOperation = 'lighter'; const N = big ? 26 : 16, mx = X + lurch * 0.5, my = lowY - gap * 0.5;
+            for (let k = 0; k < N; k++) {
+              const ph = (tt * (big ? 1.1 : 1.5) + k / N) % 1, r0 = hw * (big ? 2.5 : 3.0) * (1 - ph) + hw * 0.15, ang = k * 2.39996 + (1 - ph) * 2.2 + a.seed, al = Math.sin(ph * Math.PI) * 0.7 * Math.min(1, open * 1.6);
+              const px = mx + Math.cos(ang) * r0, py = my + Math.sin(ang) * r0 * 0.5, tx = mx + Math.cos(ang - 0.35) * (r0 + hw * 0.35), ty = my + Math.sin(ang - 0.35) * (r0 + hw * 0.35) * 0.5;
+              c.strokeStyle = k % 3 ? 'rgba(220,255,225,' + al + ')' : 'rgba(150,255,140,' + al + ')'; c.lineWidth = 1.4 + (1 - ph) * 1.8; c.beginPath(); c.moveTo(tx, ty); c.quadraticCurveTo((px + tx) / 2 + Math.sin(ang) * 6, (py + ty) / 2 - Math.cos(ang) * 3, px, py); c.stroke();
+              if (k % 2) puff(c, px, py, 1.2 + (1 - ph) * 1.4, k % 4 === 1 ? '#8a6a46' : '#d6ffd0', al * 0.9); // dust and dirt
+            }
+            for (let k = 0; k < 3; k++) { const ph = (tt * 1.2 + k / 3) % 1; ring(c, mx, my, hw * 2.2 * (1 - ph) + hw * 0.3, (hw * 2.2 * (1 - ph) + hw * 0.3) * 0.5, 'rgba(200,255,200,' + 0.35 * Math.sin(ph * Math.PI) + ')', 1.6, 1); } // the air itself folding inward
+            c.restore();
+          }
+          ellipse(c, X, Y + 2, hw * 1.02, Math.max(2, hw * 0.4 * Math.max(gapK, 0.15)), '#050806'); glow(c, X, Y - gap * 0.4, hw * 1.5, '#7a1020', 0.35 * gapK); glow(c, X, Y, hw * 1.4, GREEN, 0.55 * gapK); // a dark throat with a sickly glow
+          for (let i = 0; i < 6; i++) { const u = (t * 0.6 + i / 6) % 1; if (gapK > 0.2) puff(c, X + (i - 2.5) * hw * 0.28, Y - gap * u * 0.8, 1.8, '#7a1020', 0.5 * (1 - u)); } // drool and bile falling in the gullet
+          c.save(); c.translate(X + lurch, 0); c.rotate(0); // the lower jaw: heavy, slightly off-centre
+          c.strokeStyle = '#b8ad90'; c.lineWidth = Math.max(3.4, hw * 0.12); c.beginPath(); c.ellipse(0, lowY + hw * 0.06 + crook * hw * 0.06, sx, hw * 0.3, 0, 0.05, Math.PI - 0.05); c.stroke();
+          for (let i = 0; i < n; i++) {
+            const u = (i + 0.5) / n, rise = clamp((tt - crackEnd - i * 0.024) / 0.14, 0, 1), th = (big ? hw * 0.5 : 18) * (0.55 + 0.7 * Math.abs(Math.sin(i * 2.7 + a.seed))) * (i % 4 === 1 ? 1.35 : 1) * rise, bend = Math.sin(i * 1.9 + a.seed) * 0.35;
+            fang(c, (u - 0.5) * 2 * hw * 0.96, lowY + Math.pow((u - 0.5) * 2, 2) * hw * 0.16 + crook * hw * 0.04, tw * (i % 4 === 1 ? 1.25 : 0.95), th, 1, bend, i % 5 === 3 ? '#d9cfb2' : '#efe6cc');
+          }
+          c.restore();
+          const upBase = lowY - gap; c.save(); c.translate(X - lurch * 0.6 + crook * hw * 0.22, upBase); c.rotate(crook * 0.16); // the upper jaw: it sways and tilts, crooked, as the mouth works
+          c.strokeStyle = '#c4baa0'; c.lineWidth = Math.max(3.4, hw * 0.12); c.beginPath(); c.ellipse(0, -hw * 0.06, sx, hw * 0.3, 0, Math.PI + 0.05, TAU - 0.05); c.stroke();
+          for (let i = 0; i < n - 1; i++) {
+            const u = (i + 1) / n, rise = clamp((tt - crackEnd - 0.1 - i * 0.024) / 0.14, 0, 1), big2 = i === 1 || i === n - 3, th = (big ? hw * 0.5 : 18) * (0.5 + 0.7 * Math.abs(Math.sin(i * 3.3 + a.seed))) * (big2 ? 1.6 : 1) * rise, bend = -Math.sin(i * 2.4 + a.seed) * 0.35;
+            fang(c, (u - 0.5) * 2 * hw * 0.96, Math.pow((u - 0.5) * 2, 2) * hw * 0.1, tw * (big2 ? 1.4 : 0.95), th, -1, bend, i % 4 === 2 ? '#e0d6bb' : '#f2ead2'); // two great fangs hang lower than the rest
+          }
+          c.restore();
+          c.restore();
+        }
         for (const f of a.frags) { // the jaws break into fragments that fall back into the ground
           const ft = tt - snapAt; if (ft < 0) continue; const fa = 1 - clamp(ft / 0.8, 0, 1); if (fa <= 0) continue;
-          c.save(); c.globalAlpha *= fa; c.translate(f.x - cam.x + f.vx * ft, f.y - cam.y + f.vy * ft + 280 * ft * ft); c.rotate(f.rot + f.vr * ft); tri(c, 0, 0, 5 * f.s, 8 * f.s, '#efe6cc', '#3a3226'); c.restore();
+          c.save(); c.globalAlpha *= fa; c.translate(f.x - cam.x + f.vx * ft, f.y - cam.y + f.vy * ft + 280 * ft * ft); c.rotate(f.rot + f.vr * ft); fang(c, 0, 0, 5 * f.s, 9 * f.s, 1, 0.2); c.restore();
         }
       } });
     text(x, y - 18, big ? 'COFFIN MAW' : 'MAW', BONE);
@@ -1071,7 +1099,7 @@
 
   /* ---------- registration ---------- */
   const DEFS = [
-    ['maw', 'Coffin Maw', 'Crooked Maw', 'A skeletal jaw erupts under a foe and snaps shut.', 'An enormous crooked mouth drags nearby foes in, then snaps shut.', { shape: 'circle', range: 170, radius: 74, color: '#e8e0c8' }, 18],
+    ['maw', 'Coffin Maw', 'Crooked Maw', 'A crooked, fanged mouth tears out of the ground under a foe, sucks it in with its jaws gaping, and chomps down twice.', 'An enormous crooked mouth hauls nearby foes in on a gale of sucked-in air, then chomps down twice.', { shape: 'circle', range: 170, radius: 74, color: '#e8e0c8' }, 18],
     ['stitch', 'Soul Stitch', 'Pack Stitch', 'Sew two foes together: they share a part of the damage.', 'Stitch a whole group together with glowing green thread.', { shape: 'circle', range: 170, radius: 112, color: '#7dff9a' }, 22],
     ['cannon', 'Corpse Cannon', 'Bone Barrage', 'Tear bone shards from the ground and blast them in a tight spread.', 'Assemble a skeletal arm cannon and fire a barrage of sharpened bone.', { shape: 'cone', range: 300, radius: 48, half: 0.2, color: '#e8e6d0' }, 20],
     ['bell', 'Grave Bell', 'Three Tolls', 'A ghostly funeral bell tolls a heavy shockwave: foes are hurled back, stunned and confused.', 'A huge cracked bell tolls three times, each shockwave wider and deadlier.', { shape: 'circle', range: 150, radius: 148, color: '#b9ffd8' }, 26],

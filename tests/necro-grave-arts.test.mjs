@@ -74,7 +74,7 @@ test('every tap and every charge runs, draws every actor without throwing, and c
 
 test('Coffin Maw: the tap snaps shut for damage; Marrow Feast refunds mana for kills; the charge drags foes in first', () => {
   const w = world(1); const near = w.enemy(60, 0, { hp: 3, maxHp: 3 }); w.enemy(200, 0);
-  w.tap('maw'); w.step(0.2); assert.equal(w.hits.length, 0, 'nothing before the snap'); w.step(0.6);
+  w.tap('maw'); w.step(0.2); assert.equal(w.hits.length, 0, 'nothing before the first chomp'); w.step(0.75);
   assert.ok(w.hits.some(h => h.e === near && h.type === 'bone'));
   assert.ok(w.player.mana >= 4, 'Marrow Feast');
   const w2 = world(); const far = w2.enemy(120, 0); const x0 = far.x;
