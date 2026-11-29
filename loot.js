@@ -157,7 +157,8 @@
   );
   LEGENDS.forEach(function (l, i) { l.qlvl = LEGEND_QLVL[l.name] || [5, 9, 13, 17][i % 4]; }); // the level a monster must reach before this can drop (Diablo II quality level)
 
-  // ---------- charms: small passive items with a bonus and a tradeoff ----------
+  // ---------- charms: small passive items with a bonus. Most have no drawback; about one in eight is SPECIAL: a much bigger bonus with a tradeoff ----------
+  var CHARM_SPECIAL = 0.12, CHARM_SPECIAL_MUL = 1.8;
   var CHARM_LIMIT = 3;
   var CHARM_BONUS = ['dmg', 'crit', 'speed', 'lifesteal', 'luck', 'cdr', 'regen', 'magnet', 'gold', 'mana', 'hp'];
   var CHARM_COST = ['armor', 'hp', 'speed', 'mana', 'regen', 'dmg', 'luck'];
@@ -372,16 +373,18 @@
     rarity = Math.min(rarity, 3); // charms are never legendary-tier
     var rar = RARITIES[rarity], it = { uid: uid++, slot: 'charm', rarity: rarity, rarityName: rar.name, color: rar.color, glow: rar.color, ilvl: floor,
       stats: {}, effect: null, legendary: false, classReq: null, className: null, set: null, setName: null, prefix: null, suffix: null };
-    var bonus = pick(CHARM_BONUS), cost, tries = 0;
-    do { cost = pick(CHARM_COST); } while (cost === bonus && ++tries < 20);
-    if (cost === bonus) cost = bonus === 'armor' ? 'hp' : 'armor';
-    var bv = statValue(bonus, floor, rar.mult * 0.9);
-    var cv = statValue(cost, floor, rar.mult * 0.45);
-    it.stats[bonus] = bv; it.stats[cost] = -cv;
-    it.bonus = { stat: bonus, value: bv }; it.tradeoff = { stat: cost, value: -cv };
-    it.prefix = CHARM_ADJ[bonus]; it.suffix = CHARM_OF[cost];
-    it.name = it.prefix + ' ' + pick(CHARM_NAMES) + ' ' + it.suffix;
-    it.effect = { id: 'charm', desc: '+' + bv + ' ' + (LABEL[bonus] || bonus) + ', -' + cv + ' ' + (LABEL[cost] || cost) };
+    var bonus = pick(CHARM_BONUS), special = R() < CHARM_SPECIAL, cost = null, tries = 0;
+    var bv = statValue(bonus, floor, rar.mult * 0.9 * (special ? CHARM_SPECIAL_MUL : 1));
+    it.stats[bonus] = bv; it.bonus = { stat: bonus, value: bv }; it.tradeoff = null; it.special = special;
+    it.prefix = CHARM_ADJ[bonus]; it.suffix = null;
+    if (special) { // a special charm does a lot of good and something bad
+      do { cost = pick(CHARM_COST); } while (cost === bonus && ++tries < 20);
+      if (cost === bonus) cost = bonus === 'armor' ? 'hp' : 'armor';
+      var cv = statValue(cost, floor, rar.mult * 0.45);
+      it.stats[cost] = -cv; it.tradeoff = { stat: cost, value: -cv }; it.suffix = CHARM_OF[cost];
+    }
+    it.name = it.prefix + ' ' + pick(CHARM_NAMES) + (it.suffix ? ' ' + it.suffix : '');
+    it.effect = { id: 'charm', desc: '+' + bv + ' ' + (LABEL[bonus] || bonus) + (cost ? ', -' + cv + ' ' + (LABEL[cost] || cost) : '') };
     return finishValue(it);
   }
   function rollCharm(floor, luck, tier, level) {

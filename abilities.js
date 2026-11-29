@@ -44,29 +44,28 @@
   def('wizard', 'arcaneward', 'Arcane Ward', 26, 26, 10, 'ward', '#c8a8ff', 'Raise a brief shield that absorbs incoming damage.', { id: 'resonance', name: 'Shield Resonance', desc: 'The ward absorbs more per rank' }, 'spell1');
   // necromancer
   def('necromancer', 'spell1', 'Raise Skeleton', 1, 25, 5, 'orig', '#d8d4c0', 'Raise skeleton warriors to fight for you.', { id: 'legion', name: 'Bone Legion', desc: '+1 skeleton cap per rank' }, 'spell2');
-  def('necromancer', 'spell2', 'Summon Tamed Souls', 4, 40, 120, 'orig', '#7dff9a', 'Summon three tamed souls that fight at your side and never expire. They have health bars.', { id: 'souls', name: 'Hardened Souls', desc: 'Tamed souls have +15% health per rank' }, 'spell1');
-  def('necromancer', 'spear', 'Bone Spear', 8, 20, 4.5, 'spear', '#f0e8d0', 'A spear of bone that pierces a whole line of foes.', { id: 'bleed', name: 'Splinters', desc: 'Opens bleeding wounds' }, 'blast');
-  def('necromancer', 'blast', 'Corpse Blast', 16, 28, 7, 'blast', '#9aff7a', 'Detonate rot on the nearest foe; the blast poisons.', { id: 'poison', name: 'Plague', desc: 'Poisons harder and longer' }, 'spear');
+  def('necromancer', 'spell2', 'Summon Tamed Souls', 4, 40, 120, 'orig', '#7dff9a', 'Summon three tamed souls that fight at your side for a minute, then fade away. They cannot be hurt.', { id: 'souls', name: 'Lingering Souls', desc: 'Tamed souls last 10 seconds longer per rank' }, 'spell1');
+  def('necromancer', 'blast', 'Corpse Blast', 16, 28, 7, 'blast', '#9aff7a', 'Detonate rot on the nearest foe; the blast poisons.', { id: 'poison', name: 'Plague', desc: 'Poisons harder and longer' }, 'rift');
   def('necromancer', 'curse', 'Hex of Weakness', 26, 30, 14, 'curse', '#b06aff', 'A curse over a wide area: foes take extra damage and slow.', { id: 'vuln', name: 'Withering', desc: 'Foes take more damage' }, 'spell2');
   // necromancer grave arts (spells_necro2.js): id, name, unlock level, mana, cooldown, kind 'necro2', colour, description, upgrade, synergy partner
   function nec(id, name, short, lvl, cost, cd, col, desc, eff, syn) { def('necromancer', id, name, lvl, cost, cd, 'necro2', col, desc, eff, syn); AB[id].short = short; }
-  nec('maw', 'Coffin Maw', 'Maw', 10, 18, 5, '#e8e0c8', 'A skeletal jaw erupts under a foe and snaps shut.', { id: 'maw_mana', name: 'Marrow Feast', desc: 'Foes killed by the jaws restore mana' }, 'spear');
+  nec('rift', 'Nether Rift', 'Rift', 8, 28, 8, '#ff6a2a', 'Open a portal to the nether beside the nearest foe: a demon hand rips up to three foes through it, then they are hurled out of a second portal at their friends.', { id: 'rift_fire', name: 'Hellfire Exit', desc: 'Foes thrown out of the rift set everything they hit alight' }, 'blast');
+  nec('maw', 'Coffin Maw', 'Maw', 10, 18, 5, '#e8e0c8', 'A skeletal jaw erupts under a foe and snaps shut.', { id: 'maw_mana', name: 'Marrow Feast', desc: 'Foes killed by the jaws restore mana' }, 'rift');
   nec('stitch', 'Soul Stitch', 'Stitch', 13, 22, 7, '#7dff9a', 'Sew two foes together: they share a part of the damage.', { id: 'stitch_pulse', name: 'Frayed Ends', desc: 'A dying foe sends a damaging pulse through its thread' }, 'spell2');
   nec('cannon', 'Corpse Cannon', 'Cannon', 18, 20, 3.5, '#e8e6d0', 'Tear bone shards from the ground and blast them in a tight spread.', { id: 'cannon_corpse', name: 'Charnel Rounds', desc: 'Nearby corpses add ammunition and damage' }, 'blast');
   nec('bell', 'Grave Bell', 'Bell', 21, 26, 8, '#b9ffd8', 'A ghostly funeral bell tolls a heavy shockwave: foes are hurled back, stunned and confused.', { id: 'bell_exec', name: 'Final Toll', desc: 'The last toll executes weakened foes' }, 'curse');
-  nec('unbury', 'Unburial', 'Unbury', 28, 24, 9, '#d8c39a', 'A skeletal hand grabs a foe and holds it still.', { id: 'unbury_elite', name: 'Crushing Grip', desc: 'Elites take extra damage instead of being held' }, 'maw');
-  nec('serpent', 'Marrow Serpent', 'Serpent', 31, 28, 7, '#d8ffb0', 'A snake of living vertebrae slithers out and bites a foe.', { id: 'serpent_grow', name: 'Growing Coil', desc: 'The serpent grows longer for every kill' }, 'spear');
-  nec('borrowed', 'Borrowed Death', 'Borrowed', 35, 30, 9, '#a8d8ff', 'A spectral copy of a foe strikes its own original.', { id: 'borrow_elem', name: 'Inherited Spark', desc: 'Copies carry the element of their original' }, 'curse');
+  nec('unbury', "Death's Grasp", 'Grasp', 28, 24, 9, '#c8b6a0', 'Cursed bone hands tear out of the grave, seize a foe and hold it still while the dark squeezes.', { id: 'unbury_elite', name: 'Crushing Grip', desc: 'Elites take extra damage instead of being held' }, 'maw');
+  nec('serpent', 'Marrow Serpent', 'Serpent', 31, 28, 7, '#d8ffb0', 'A snake of living vertebrae slithers out and bites a foe.', { id: 'serpent_grow', name: 'Growing Coil', desc: 'The serpent grows longer for every kill' }, 'rift');
   nec('echo', 'Death Echo', 'Echo', 38, 12, 2.3, '#c0a0ff', 'Pulse soul-smoke into every cursed foe for a small hit (nothing happens with No Targets). Hold to curse a whole circle.', { id: 'echo_chain', name: 'Chain Echo', desc: 'Echoes set off other marked foes' }, 'blast');
   nec('puppet', 'Flesh Marionette', 'Puppet', 42, 32, 12, '#ffb0dc', 'Strings seize a foe and force it to attack others.', { id: 'puppet_boom', name: 'Burst Seams', desc: 'Puppets explode when the spell ends' }, 'unbury');
-  nec('undertaker', 'The Reaper', 'Reaper', 45, 34, 14, '#e0506a', 'A hooded skeleton cuts a great scythe swipe through the foes before you, hurling them back.', { id: 'undertaker_souls', name: 'Grave Dust', desc: 'Foes slain in the trench release homing souls' }, 'bell');
+  nec('undertaker', 'The Reaper', 'Reaper', 45, 34, 14, '#e0506a', 'The Reaper descends on the nearest foe and cuts it down with one great slash: a 1 in 10 chance of instant death (bosses are only hurt).', { id: 'undertaker_souls', name: 'Grave Dust', desc: 'Foes slain in the trench release homing souls' }, 'bell');
   // thief
   def('thief', 'spell1', 'Throwing Knives', 1, 12, 2.2, 'orig', '#cfd8e6', 'Throw a fan of knives.', { id: 'poison', name: 'Venom Tips', desc: 'Knives poison' }, 'razorwire');
   def('thief', 'spell2', 'Smoke Bomb', 4, 20, 8, 'orig', '#8a90a8', 'A smoke cloud for 5s: foes are blinded and confused, you cannot be hit by melee or shots, +7% crit, every hit is a backstab.', { id: 'slow', name: 'Choking Smoke', desc: 'Smoke lasts 0.8s longer and +1% crit per rank' }, 'step');
   def('thief', 'step', 'Shadow Step', 8, 18, 6, 'step', '#a078ff', 'Vanish and reappear behind a foe with a vicious backstab.', { id: 'bleed', name: 'Gutter', desc: 'The stab leaves a bleeding wound' }, 'spell2');
   def('thief', 'razorwire', 'Razor Wire', 16, 24, 7, 'wire', '#e6edf7', 'Throw a hooked wire that cuts and slows foes crossing it.', { id: 'bleed', name: 'Barbed Wire', desc: 'The wire opens bleeding wounds' }, 'spell1');
   def('thief', 'venom', 'Venom Flask', 26, 28, 12, 'venom', '#9aff3a', 'Shatter a flask: a toxic cloud that sickens foes.', { id: 'vuln', name: 'Weakening Toxin', desc: 'Poisoned foes take more damage' }, 'step');
-  var ORDER = { swordsman: ['spell1', 'spell2', 'leap', 'wave', 'cry'], wizard: ['spell1', 'spell2', 'bolt', 'orb', 'arcaneward'], necromancer: ['spell1', 'spell2', 'spear', 'blast', 'curse', 'maw', 'stitch', 'cannon', 'bell', 'unbury', 'serpent', 'borrowed', 'echo', 'puppet', 'undertaker'], thief: ['spell1', 'spell2', 'step', 'razorwire', 'venom'] };
+  var ORDER = { swordsman: ['spell1', 'spell2', 'leap', 'wave', 'cry'], wizard: ['spell1', 'spell2', 'bolt', 'orb', 'arcaneward'], necromancer: ['spell1', 'spell2', 'rift', 'blast', 'curse', 'maw', 'stitch', 'cannon', 'bell', 'unbury', 'serpent', 'echo', 'puppet', 'undertaker'], thief: ['spell1', 'spell2', 'step', 'razorwire', 'venom'] };
   S.AB = AB; S.ORDER = ORDER;
   function list(cls) { var c = ORDER[cls] ? cls : 'swordsman'; return ORDER[c].map(function (id) { return AB[full(c, id)]; }); }
   S.list = list;
@@ -79,7 +78,7 @@
   function free(id) { return /_spell1$/.test(id) ? 1 : 0; } // each class starts with its first spell learned
   S.MAXLV = MAXLV;
   S.level = function (p, id) { id = N(p, id); return p && AB[id] ? rk(p, spKey(id)) + free(id) : 0; };
-  S.spent = function (p) { var r = p && p.skills && p.skills.ranks, n = 0, k; if (r) for (k in r) if (k.indexOf('sp:') === 0) n += r[k]; return n; };
+  S.spent = function (p) { var r = p && p.skills && p.skills.ranks, n = 0, k; if (r) for (k in r) if (k.indexOf('sp:') === 0 && AB[k.slice(3)]) n += r[k]; return n; }; // (a spell that no longer exists refunds its points)
   S.points = function (p) { return Math.max(0, ST().total(p) - S.spent(p)); }; // skill points: one per character level above 1
   S.dmgBonus = function (L) { if (L <= 1) return 0; var n = L - 1; return 0.10 * Math.min(n, 19) + 0.07 * Math.max(0, Math.min(n, 49) - 19) + 0.04 * Math.max(0, n - 49); };
   S.nextDmgBonus = function (L) { return S.dmgBonus(L + 1) - S.dmgBonus(L); };
@@ -92,9 +91,9 @@
     wizard: tree('wizard', { spell1: [0, 0], spell2: [2, 0], arcaneward: [0, 1, ['spell1']], bolt: [2, 1, ['spell2']], orb: [2, 2, ['bolt']] }),
     thief: tree('thief', { spell1: [0, 0], spell2: [2, 0], razorwire: [0, 1, ['spell1']], step: [2, 1, ['spell2']], venom: [1, 2, ['razorwire', 'step']] }),
     necromancer: tree('necromancer', { spell1: [0.75, 0], spell2: [3.5, 0],
-      maw: [0, 1, ['spell1']], spear: [1.5, 1, ['spell1']], stitch: [3.5, 1, ['spell2']],
-      unbury: [0, 2, ['maw']], blast: [1, 2, ['spear']], cannon: [2, 2, ['spear']], bell: [3, 2, ['stitch']], curse: [4, 2, ['stitch']],
-      serpent: [0, 3, ['unbury']], puppet: [1, 3, ['unbury']], echo: [2, 3, ['cannon']], undertaker: [3, 3, ['bell']], borrowed: [4, 3, ['curse']] })
+      maw: [0, 1, ['spell1']], rift: [1.5, 1, ['spell1']], stitch: [3.5, 1, ['spell2']],
+      unbury: [0, 2, ['maw']], blast: [1, 2, ['rift']], cannon: [2, 2, ['rift']], bell: [3, 2, ['stitch']], curse: [4, 2, ['stitch']],
+      serpent: [0, 3, ['unbury']], puppet: [1, 3, ['unbury']], echo: [2, 3, ['cannon']], undertaker: [3, 3, ['bell']] })
   };
   S.TREE = TREE;
   S.node = function (p, id) { var c = p && p.classId || (AB[id] && AB[id].cls) || 'swordsman'; id = full(c, id); return (TREE[c] || TREE.swordsman)[id] || { c: 0, r: 0, req: [] }; };
@@ -193,7 +192,7 @@
     S.migrate(p); S.migrate2(p);
     if (!p) return;
     var c0 = p.classId || 'swordsman', f1 = full(c0, 'spell1'), f2 = full(c0, 'spell2');
-    if (!p.slots || p.slots.some(function (id) { return id && !AB[id]; })) p.slots = [f1, f2, null, null];
+    if (!p.slots) p.slots = [f1, f2, null, null]; else if (p.slots.some(function (id) { return id && !AB[id]; })) p.slots = p.slots.map(function (id) { return id && !AB[id] ? null : id; }); // a removed spell just empties its slot
     if (!p.slotSeen) p.slotSeen = {}; p.slotSeen[f1] = 1; if (p.slots.indexOf(f2) >= 0) p.slotSeen[f2] = 1;
     list(p.classId).forEach(function (a) { // a spell you have just learned drops into the first empty slot
       if (S.level(p, a.id) >= 1 && !p.slotSeen[a.id]) { p.slotSeen[a.id] = 1; var i = p.slots.indexOf(null); if (i >= 0 && p.slots.indexOf(a.id) < 0) { p.slots[i] = a.id; txt(p.x, p.y - 40, a.name + ' ready!', '#9fe3ff', 12); } }
@@ -294,7 +293,6 @@
         var ox = p.x, oy = p.y; area(p, ox, oy, 50 * rm, 0.9, 'frost', id); ring(p, ox, oy, 50 * rm, '#c8a8ff');
         move(p, dir.x * 150, dir.y * 150); p.iframes = Math.max(p.iframes || 0, 0.4); area(p, p.x, p.y, 50 * rm, 0.9, 'fire', id); ring(p, p.x, p.y, 50 * rm, '#c8a8ff'); burst(p.x, p.y, '#c8a8ff', 20, 140); break;
       }
-      case 'spear': { H().shoot(p, dir.a, 360, 0.7, 1.8 * S.dmgMul(p, id), 8 * rm, 'shard', 'bone', '#e8e6d0', { pierce: true, ability: id }); break; }
       case 'blast': {
         t = dir.target || nearestFoe(p.x, p.y, 260); if (!t) { ok = false; break; }
         var br = 70 * rm; area(p, t.x, t.y, br, 1.9, 'poison', id); ring(p, t.x, t.y, br, '#9aff7a'); burst(t.x, t.y, '#9aff7a', 24, 150); burst(t.x, t.y, '#d8d4c0', 10, 120); shake(5); break;

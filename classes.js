@@ -847,7 +847,7 @@
       else if (CC.Vfx) { radial(p, p.x, p.y, 56, 0.4 * sm(p, 2), 'smoke', 2.5, 0.5); p.iframes = Math.max(p.iframes, 0.5); CC.Vfx.spawn('smokeBomb', p.x, p.y, 56, {}); }
       else { addFx({ kind: 'ring', x: p.x, y: p.y, r: 56, t: 0.5, max: 0.5, col: '#8a90a8' }); addFx({ kind: 'puff', x: p.x, y: p.y, r: 22, t: 0.5, max: 0.5, col: '#5a5f78' }); fxBurst(p.x, p.y, '#8a90a8', 16, 90); }
       p.castFlash = 0.3;
-    } else { // summon tamed souls (tamedsouls.js): three souls that never expire; a summon only fills the missing places and mends the rest
+    } else { // summon tamed souls (tamedsouls.js): three souls that last a minute and then fade; a summon fills the missing places and renews the rest
       if (!CC.TamedSouls || !CC.TamedSouls.canSummon(p)) { if (noManaT <= 0) { fxText(p.x, p.y - 18, 'Your souls are all here', '#9bffb4', 10); noManaT = 0.6; } return; }
       if (!spend(p, 'spell2')) return;
       CC.TamedSouls.summon(p);

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-const IDS = ['maw', 'stitch', 'cannon', 'bell', 'unbury', 'serpent', 'borrowed', 'echo', 'puppet', 'undertaker'];
+const IDS = ['maw', 'stitch', 'cannon', 'bell', 'unbury', 'serpent', 'rift', 'echo', 'puppet', 'undertaker'];
 
 function canvas() { // a canvas that accepts anything, so every draw routine can be exercised
   const store = {};
@@ -55,7 +55,7 @@ test('grave arts: ten abilities, each with a tap + charge pair, a definition and
     assert.equal(p.cost, S.AB[id].cost, id + ' tap cost agrees');
     assert.ok(S.AB[id].eff.name && S.AB[id].short, id + ' has an upgrade and a short label');
   }
-  assert.equal(S.ORDER.necromancer.length, 15);
+  assert.equal(S.ORDER.necromancer.length, 14);
 });
 
 test('every tap and every charge runs, draws every actor without throwing, and cleans up', () => {
@@ -120,7 +120,7 @@ test('Grave Bell: one toll for the tap, three growing tolls for the charge, the 
   assert.ok(!m.dead, 'a healthy foe is not');
 });
 
-test('Unburial: a grabbed foe cannot move; bosses are only slowed; the charge grips a group', () => {
+test("Death's Grasp: a grabbed foe cannot move; bosses are only slowed; the charge grips a group", () => {
   const w = world(); const e = w.enemy(60, 0), boss = w.enemy(80, 20, { boss: true });
   w.tap('unbury', { x: 1, y: 0, a: 0, target: e }); w.step(0.5);
   const x0 = e.x; e.x += 0; w.step(1); assert.ok(Math.abs(e.x - x0) < 3, 'rooted'); assert.equal(e.state, 'stunned');
@@ -144,14 +144,35 @@ test('Marrow Serpent: bites its prey; the great serpent weaves through several f
   assert.equal(world().tap('serpent'), false, 'no prey, no cast');
 });
 
-test('Borrowed Death: the copy strikes its own original; the charge turns copies on their living twins', () => {
-  const w = world(); const e = w.enemy(80, 0); w.tap('borrowed', { x: 1, y: 0, a: 0, target: e }); w.step(1.5);
-  assert.ok(w.hits.some(h => h.e === e && h.type === 'curse'));
-  const w2 = world(); const a = w2.enemy(100, 0), b = w2.enemy(130, 0); w2.charge('borrowed', { x: 110, y: 0, dx: 1, dy: 0 }); w2.step(2);
-  assert.ok(w2.hits.some(h => h.e === a) && w2.hits.some(h => h.e === b), 'each foe was struck by the other\'s copy');
-  const w3 = world(1); const f = w3.enemy(80, 0, { type: 'slime' }); w3.tap('borrowed', { x: 1, y: 0, a: 0, target: f }); w3.step(1.5);
-  assert.ok(f.ignited, 'Inherited Spark: a poisonous foe\'s copy poisons');
+test('Nether Rift: a portal beside the nearest foe, a demon hand drags up to 3 in (hit once), a second portal hurls them out at the rest, hurting both; no foes, no cast', () => {
+  const w = world(); const a = w.enemy(90, 0), b = w.enemy(100, 14), c = w.enemy(100, -14), d = w.enemy(112, 0), far = w.enemy(150, 90), boss = w.enemy(60, 60, { boss: true });
+  assert.equal(world().tap('rift'), false, 'nothing to grab: no cast');
+  assert.equal(w.tap('rift', { x: 1, y: 0, a: 0, target: a }), true);
+  const act = () => w.CC.NecroSpells2.actors.find(x => x.kind === 'rift');
+  assert.equal(act().pr, 30); w.step(0.5);
+  assert.ok(w.list.every(e => !e.hidden), 'the hand has not struck yet'); w.step(0.3);
+  const taken = w.list.filter(e => e.hidden); assert.equal(taken.length, 3, 'up to three foes disappear into the portal'); assert.ok(!boss.hidden, 'a boss is never pulled in');
+  for (const e of taken) assert.equal(w.hits.filter(h => h.e === e).length, 1, 'the swipe hurts each once');
+  const x0 = taken[0].x; w.step(0.4); assert.equal(taken[0].x, x0, 'held still inside the nether'); assert.equal(taken[0].state, 'stunned');
+  w.step(3);
+  assert.ok(w.list.every(e => !e.hidden), 'every foe comes back out');
+  for (const e of taken) assert.ok(w.hits.filter(h => h.e === e).length >= 2, 'a thrown foe takes more damage on landing');
+  assert.ok(w.hits.some(h => h.e === far || h.e === d || h.e === boss) && w.hits.length > 6, 'the foes they land on and the splash hurt too');
+  w.step(1.5); assert.equal(w.CC.NecroSpells2.actors.length, 0, 'the rift cleans up');
+  const w2 = world(1); const t = w2.enemy(90, 0), o = w2.enemy(120, 20); w2.tap('rift', { x: 1, y: 0, a: 0, target: t }); w2.step(4); assert.ok(w2.hits.some(h => h.e === o) && o.ignited, 'Hellfire Exit sets what they hit alight');
 });
+
+test('Nether Rift charge: a portal 60% bigger grabs up to 6 foes and fires them out like a machine gun', () => {
+  const w = world(); const list = [0, 1, 2, 3, 4, 5, 6].map(i => w.enemy(100 + (i % 3) * 14, (i - 3) * 12)), extra = w.enemy(260, 0);
+  assert.equal(w.charge('rift', { x: 110, y: 0, dx: 1, dy: 0 }), true);
+  const act = w.CC.NecroSpells2.actors.find(x => x.kind === 'rift'); assert.ok(Math.abs(act.pr / 30 - 1.6) < 1e-9, 'the portal is 60% bigger');
+  w.step(0.9); assert.equal(list.filter(e => e.hidden).length, 6, 'six are taken'); assert.ok(!extra.hidden);
+  w.drawAll();
+  const launched = []; for (let i = 0; i < 80; i++) { w.step(0.02); launched.push(w.CC.NecroSpells2.actors.find(x => x.kind === 'rift') ? list.filter(e => e.hidden).length : 0); }
+  const when = launched.findIndex(n => n < 6), end = launched.findIndex(n => n === 0); assert.ok(when >= 0 && end >= 0 && (end - when) * 0.02 < 1.2, 'they come out in a rapid stream');
+  w.step(4); assert.ok(w.list.every(e => !e.hidden)); assert.ok(w.hits.length > 20);
+});
+
 
 test('Death Echo: tap with no curse says No Targets; the charge curses a whole circle; the tap then pulses every cursed foe; a cursed death explodes', () => {
   const w = world(); const a = w.enemy(80, 0), b = w.enemy(100, 10), c = w.enemy(90, -12), far = w.enemy(400, 0);
@@ -186,9 +207,12 @@ test('Flesh Marionette: a puppet attacks other foes and cannot act itself; bosse
   w3.charge('puppet', { x: 90, y: 0, dx: 1, dy: 0 }); assert.equal(w3.CC.NecroSpells2.actors.filter(a => a.kind === 'puppet').length, 4, 'up to four at once');
 });
 
-test('The Reaper: the scythe swipe knocks foes back; the charge carves a blighted furrow; Grave Dust frees homing souls', () => {
-  const w = world(); const e = w.enemy(50, 0), behind = w.enemy(-50, 0); w.tap('undertaker'); w.step(1);
-  assert.ok(w.hits.some(h => h.e === e) && !w.hits.some(h => h.e === behind), 'a swing in front only'); assert.ok(e.x > 50, 'knocked back');
+test('The Reaper: the Reaper slashes the nearest foe (1 in 10 instant death, never a boss); the charge carves a blighted furrow; Grave Dust frees homing souls', () => {
+  assert.equal(world().tap('undertaker'), false, 'no foe, no Reaper');
+  const w = world(); const e = w.enemy(90, 0), far = w.enemy(-150, 0); assert.equal(w.tap('undertaker'), true); w.step(0.9); assert.equal(w.hits.length, 0, 'it hovers first'); w.drawAll(); w.step(0.5);
+  assert.ok(w.hits.some(h => h.e === e) && !w.hits.some(h => h.e === far), 'the slash falls on the nearest foe'); w.drawAll();
+  const w3 = world(); w3.CC.NecroSpells2.tuning.reapChance = 1; const v = w3.enemy(120, 0, { hp: 99999, maxHp: 99999 }), bs = w3.enemy(300, 0, { boss: true, hp: 99999, maxHp: 99999 }); w3.tap('undertaker'); w3.step(1.3); w3.drawAll();
+  assert.ok(v.dead, 'a 1 in 10 roll kills outright'); const w4 = world(); w4.CC.NecroSpells2.tuning.reapChance = 1; const bo = w4.enemy(120, 0, { boss: true, hp: 99999, maxHp: 99999 }); w4.tap('undertaker'); w4.step(1.3); assert.ok(!bo.dead && w4.hits.length > 0, 'a boss is only hurt');   const w5 = world(); w5.CC.NecroSpells2.tuning.reapChance = 0; const q = w5.enemy(120, 0, { hp: 99999, maxHp: 99999 }); w5.tap('undertaker'); w5.step(1.3); assert.ok(!q.dead, 'otherwise just a big hit');
   const w2 = world(1); const inT = w2.enemy(100, 5, { hp: 10, maxHp: 10 }), out = w2.enemy(100, 90, { hp: 5000, maxHp: 5000 }), later = w2.enemy(140, 200);
   w2.charge('undertaker', { x: 100, y: 0, dx: 1, dy: 0 }); w2.step(1.6);
   assert.ok(w2.hits.some(h => h.e === inT), 'the trench hit a foe in it'); assert.ok(!w2.hits.some(h => h.e === out && h.type === 'bone'), 'not one beside it');
@@ -214,7 +238,7 @@ test('every grave art is unlocked by level 45, and test mode can put the highest
   const hero = level => ({ classId: 'necromancer', level, slots: ['necromancer_spell1', 'necromancer_spell2', null, null], slotSeen: {} });
   const names = p => Array.from(p.slots, id => id || null);
   let p = hero(45); S.autoSlot(p);
-  assert.deepEqual(names(p), ['undertaker', 'puppet', 'echo', 'borrowed'], 'the four highest unlocked at 45');
+  assert.deepEqual(names(p), ['undertaker', 'puppet', 'echo', 'serpent'], 'the four highest unlocked at 45');
   p = hero(20); S.autoSlot(p);
   assert.deepEqual(names(p), ['cannon', 'blast', 'stitch', 'maw'], 'and at 20');
   p = hero(1); S.autoSlot(p);

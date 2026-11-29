@@ -1,7 +1,6 @@
 /* Necromancer tap/hold pairs. SpellCharge owns mana, cooldowns and input.
  *   necromancer_spell1  Raise Skeleton  tap (existing) -> hold: BONE GUARDIAN, one large skeletal guardian instead of several skeletons
- *   necromancer_spell2  Life Drain      tap (existing) -> hold: SOUL SIPHON, a heavy channel that branches to nearby foes (capped)
- *   spear               Bone Spear      tap (existing) -> hold: IMPALING LANCE, a larger spear that pierces more and bursts into splinters
+ *   necromancer_spell2  Tamed Souls     tap (summon) -> hold: SOUL FRENZY
  *   blast               Corpse Blast    tap (existing) -> hold: CORPSE CHAIN, the blast jumps to up to two more corpses with falloff
  *   curse               Hex of Weakness tap (existing) -> hold: WITHERING CURSE, a wider hex that also rots its victims
  * The taps stay the abilities' own casts, so every existing upgrade keeps working. Only the charged versions live here.
@@ -12,7 +11,7 @@
   const CC = root.CC = root.CC || {};
   const TAU = Math.PI * 2;
   const GREEN = '#9aff7a', BONE = '#f0e8d0', VIOLET = '#b06aff';
-  const corpses = [], lances = [], siphons = [], hexes = [], blasts = [], fx = [];
+  const corpses = [], siphons = [], hexes = [], blasts = [], fx = [];
   let scene;
 
   function restoreHexed() {
@@ -23,7 +22,7 @@
   }
   function clear() {
     restoreHexed();
-    corpses.length = lances.length = siphons.length = hexes.length = blasts.length = fx.length = 0;
+    corpses.length = siphons.length = hexes.length = blasts.length = fx.length = 0;
     scene = undefined;
   }
   function sync() {
@@ -125,39 +124,6 @@
     burst(s.primary.x, s.primary.y, GREEN, 3);
   }
 
-  /* ---------- 3. Impaling Lance ---------- */
-  function lance({ player, dx, dy, angle, power, id }) {
-    add(lances, { x: player.x + dx * 10, y: player.y + dy * 10 - 2, dx, dy, angle, speed: 330, range: 300 + power * 40, travelled: 0,
-      pierce: Math.min(7, 5 + (CC.Skills?.effRank?.(player, id) || 0)), hitSet: new Set(), damage: base(player, id) * (2.5 + power * 0.7), id });
-    player.castFlash = 0.3;
-    return true;
-  }
-  function lanceBurst(l, why) {
-    for (let i = 0; i < 7; i++) {
-      const a = l.angle + (i / 6 - 0.5) * 2.4;
-      add(fx, { kind: 'splinter', x: l.x, y: l.y, a, t: 0, life: 0.5, len: 14 });
-    }
-    for (const e of nearby(l.x, l.y, 44)) if (!l.hitSet.has(e)) hit(e, l.damage * 0.32, 'bone');
-    burst(l.x, l.y, BONE, 10);
-    CC.fx?.shake?.(why === 'wall' ? 2 : 3);
-  }
-  function updateLance(l, dt) {
-    const step = l.speed * dt, sub = Math.max(1, Math.ceil(step / 6));
-    for (let i = 0; i < sub; i++) {
-      l.x += l.dx * step / sub; l.y += l.dy * step / sub; l.travelled += step / sub;
-      if (solid(l.x, l.y)) { lanceBurst(l, 'wall'); l.done = true; return; }
-      for (const e of enemies()) {
-        if (l.hitSet.has(e) || Math.hypot(e.x - l.x, e.y - l.y) > (e.r || 8) + 7) continue;
-        l.hitSet.add(e);
-        hit(e, l.damage, 'bone');
-        CC.Classes?.status?.(e, 'slow', 1.2, 0.5);
-        burst(e.x, e.y, BONE, 5);
-        if (l.hitSet.size >= l.pierce) { lanceBurst(l, 'foe'); l.done = true; return; }
-      }
-      if (l.travelled >= l.range) { lanceBurst(l, 'range'); l.done = true; return; }
-    }
-  }
-
   /* ---------- 4. Corpse Chain ---------- */
   function detonate(x, y, damage, radius, color) {
     for (const e of nearby(x, y, radius)) {
@@ -231,7 +197,6 @@
   function update(dt) {
     if (!sync()) return;
     for (let i = corpses.length - 1; i >= 0; i--) if ((corpses[i].t -= dt) <= 0) corpses.splice(i, 1);
-    sweep(lances, updateLance, dt);
     sweep(siphons, updateSiphon, dt);
     sweep(hexes, updateHex, dt);
     sweep(blasts, (b, d) => {
@@ -247,18 +212,10 @@
 
   /* ---------- drawing (world space, above the ground fx) ---------- */
   function draw(ctx, cam) {
-    if (!lances.length && !siphons.length && !fx.length && !hexes.length && !blasts.length) return;
+    if (!siphons.length && !fx.length && !hexes.length && !blasts.length) return;
     const t = (CC.Enemies?._time || 0);
     ctx.save();
     ctx.lineCap = 'round';
-    for (const l of lances) { // a long bone spear with notches and a green glow
-      const x = l.x - cam.x, y = l.y - cam.y;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(l.angle);
-      ctx.fillStyle = 'rgba(154,255,122,0.22)'; ctx.beginPath(); ctx.ellipse(-8, 0, 30, 6, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = BONE; ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(1, -4); ctx.lineTo(-24, -2.2); ctx.lineTo(-24, 2.2); ctx.lineTo(1, 4); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#8c7e66'; ctx.lineWidth = 1; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(-4 - k * 5, -3); ctx.lineTo(-6 - k * 5, 3); ctx.stroke(); }
-      ctx.restore();
-    }
     for (const s of siphons) { // jagged green channels with skulls drifting up them
       const pts = [[s.player.x, s.player.y - 4, s.primary.x, s.primary.y - 4, 3.2], ...s.branches.map(b => [s.primary.x, s.primary.y - 4, b.x, b.y - 4, 1.8])];
       for (const [x1, y1, x2, y2, w] of pts) {
@@ -315,12 +272,9 @@
     pair('necromancer_spell1', 'Raise Skeleton', 'Skeleton Frenzy', 'Raise skeleton warriors to fight for you.',
       'Your skeletons are teleported into the circle: for 5 seconds they dash about and sword-slash at double damage and double attack speed.',
       { shape: 'circle', range: 140, radius: 92, color: BONE }, [25, 40], [5, 16], ({ player, x, y }) => CC.TamedSouls ? CC.TamedSouls.skeletonFrenzy(player, x, y, 92) : false);
-    pair('necromancer_spell2', 'Summon Tamed Souls', 'Soul Frenzy', 'Summon three tamed souls that never expire. They have health bars. Cooldown 2 minutes.',
+    pair('necromancer_spell2', 'Summon Tamed Souls', 'Soul Frenzy', 'Summon three tamed souls that fight for you for one minute, then fade away. Cooldown 2 minutes.',
       'Your tamed souls are teleported into the circle (missing ones are summoned there): for 5 seconds they dash about frantically, running through every foe.',
       { shape: 'circle', range: 150, radius: 100, color: GREEN }, [40, 60], [120, 30], ({ player, x, y }) => CC.TamedSouls ? CC.TamedSouls.frenzy(player, x, y, 100) : false);
-    pair('spear', 'Bone Spear', 'Impaling Lance', 'Throw a bone spear through a line of foes.',
-      'Throw a much larger spear that pierces more foes and bursts into splinters.',
-      { shape: 'line', range: 330, radius: 20, color: BONE }, [20, 34], [4.5, 8], lance);
     pair('blast', 'Corpse Blast', 'Corpse Chain', 'Detonate a corpse (or a living foe) and poison the area.',
       'The blast jumps to up to two nearby corpses with falloff.',
       { shape: 'circle', range: 150, radius: 52, color: GREEN }, [28, 46], [7, 12], corpseChain);
@@ -337,7 +291,7 @@
   }
 
   CC.NecromancerSpells = { register, update, draw, clear,
-    get corpses() { return corpses.slice(); }, get lances() { return lances.slice(); },
+    get corpses() { return corpses.slice(); },
     get siphons() { return siphons.slice(); }, get hexes() { return hexes.slice(); } };
   register();
 })(typeof window !== 'undefined' ? window : globalThis);

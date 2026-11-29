@@ -20,34 +20,36 @@ function boot() {
   return { CC, TS: CC.TamedSouls, list, hits, minions, player, mk, run };
 }
 
-test('summon makes three tamed souls with health bars; a full set cannot be summoned again, a hurt or missing one can', () => {
+test('summon makes three tamed souls with no health bars; a summon renews the time on the ones that are here and fills the missing places', () => {
   const { TS, player, run } = boot();
   assert.equal(TS.canSummon(player), true); assert.equal(TS.summon(player), true); run(1);
   const souls = TS.state().souls; assert.equal(souls.length, 3);
-  for (const s of souls) { assert.ok(s.maxHp > 100 && s.hp === s.maxHp, 'has health'); }
-  assert.equal(TS.canSummon(player), false, 'all three are here and healthy');
-  souls[0].hp = 10; assert.equal(TS.canSummon(player), true, 'a hurt soul can be mended');
-  TS.summon(player); assert.equal(souls[0].hp, souls[0].maxHp);
-  souls.pop(); assert.equal(TS.canSummon(player), true); TS.summon(player); run(1); assert.equal(TS.state().souls.length, 3, 'the missing one is summoned');
+  for (const s of souls) { assert.equal(s.hp, undefined, 'no health'); assert.equal(s.maxHp, undefined); assert.ok(Math.abs(s.life - 59) < 0.5, 'a minute to live'); }
+  run(30); TS.summon(player); assert.ok(souls.every(s => s.life > 59), 'summoning again renews them');
+  souls.pop(); TS.summon(player); run(1); assert.equal(TS.state().souls.length, 3, 'the missing one is summoned');
 });
 
-test('tamed souls never expire and follow the hero', () => {
+test('tamed souls follow the hero for a minute, fade out in the last seconds, then expire', () => {
   const { TS, player, run } = boot();
-  TS.summon(player); run(1); run(130); player.x = 600; run(6);
-  const souls = TS.state().souls; assert.equal(souls.length, 3, 'still three after more than two minutes');
+  TS.summon(player); run(1); run(30); player.x = 600; run(6);
+  const souls = TS.state().souls; assert.equal(souls.length, 3, 'still three after 37 seconds');
   for (const s of souls) assert.ok(Math.hypot(s.x - player.x, s.y - player.y) < 140, 'they catch up with you');
+  run(21); assert.equal(TS.state().souls.length, 3, 'still here at 58 seconds'); run(3); assert.equal(TS.state().souls.length, 0, 'all gone after a minute');
 });
 
-test('souls fight nearby foes, are hurt by foes that touch them, mend out of a fight, and fall when they run out of health', () => {
+test('souls fight nearby foes and cannot be hurt by them', () => {
   const { TS, player, mk, hits, run } = boot();
   TS.summon(player); run(1);
   const foe = mk(90, 0); run(4);
   assert.ok(hits.filter(h => h.e === foe && h.type === 'drain').length >= 3, 'they strike the foe');
-  const s = TS.state().souls[0]; s.x = foe.x; s.y = foe.y; s.hp = s.maxHp; s.vx = s.vy = 0; foe.dmg = 14;
-  run(0.3); assert.ok(s.hp < s.maxHp, 'contact hurts');
-  s.hurtT = 0; s.hp = s.maxHp * 0.5; foe.hp = 0; foe.dead = true; run(5); assert.ok(s.hp > s.maxHp * 0.55, 'it mends when nothing touches it');
-  s.hp = 0.001; s.x = 20; s.y = 0; s.vx = s.vy = 0; const brute = mk(20, 0, 1e6, { dmg: 40 }); run(0.2);
-  assert.equal(TS.state().souls.length, 2, 'a destroyed soul stays gone');
+  const s = TS.state().souls[0]; s.x = foe.x; s.y = foe.y; s.vx = s.vy = 0; foe.dmg = 40; run(2);
+  assert.equal(TS.state().souls.length, 3, 'a foe on top of a soul does nothing to it');
+});
+
+test('a soul tamed by Soul Harvest lasts 40 seconds; the Lingering Souls rune adds 10 seconds per rank', () => {
+  const { TS, CC, player, run } = boot(); CC.Skills = { effRank: () => 2, dmgMul: () => 1 };
+  TS.summon(player); run(0.1); assert.ok(Math.abs(TS.state().souls[0].life - 79.9) < 0.3, '60 + 2 x 10');
+  assert.match(TS.facts(player)[1][1], /^80 s/);
 });
 
 test('Soul Frenzy: every soul is teleported into the circle (missing ones summoned) and dashes through foes for 5 seconds, then returns to normal', () => {
@@ -125,6 +127,6 @@ test('tamed souls light up the dark: each carries a map light that moves with it
   const s = TS.state().souls[0], light = s.light; run(0.5); assert.ok(Math.abs(light.x - s.x) < 1e-6 && Math.abs(light.y - (s.y - s.z - 4)) < 1e-6, 'follows the soul');
   const normal = light.r; TS.frenzy(player, 50, 50, 100); run(0.5); assert.ok(light.r > normal, 'brighter and wider in a frenzy');
   run(6); assert.equal(CC.state.map.lights.length, 3, 'no duplicates');
-  TS.state().souls[0].hp = -5; run(0.1); assert.equal(CC.state.map.lights.length, 2, 'a destroyed soul takes its light with it');
+  TS.state().souls[0].life = 0.01; run(0.1); assert.equal(CC.state.map.lights.length, 2, 'an expired soul takes its light with it');
   TS.clear(); assert.equal(CC.state.map.lights.length, 0);
 });

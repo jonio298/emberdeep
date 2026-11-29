@@ -336,6 +336,7 @@
     bell: [['f', -0.18, -0.9, 0.18, -0.9, 0.3, -0.35, 0.75, 0.5, -0.75, 0.5, -0.3, -0.35], ['d', 0, 0.78, 0.17]],
     hand: [['o', -0.6, 0.15, -0.55, -0.85], ['o', -0.2, 0.1, -0.2, -1], ['o', 0.2, 0.1, 0.2, -0.95], ['o', 0.6, 0.15, 0.5, -0.75], ['o', -0.7, 0.15, 0.7, 0.15, 0.5, 0.95, -0.5, 0.95, -0.7, 0.15]],
     serpent: [['o', -0.9, 0.55, -0.5, -0.25, -0.05, 0.4, 0.4, -0.35, 0.8, 0.1], ['d', 0.85, 0.05, 0.17]],
+    portal: [['c', 0, 0, 0.92], ['c', 0, 0, 0.6], ['a', 0, 0, 0.3, 0.3, 4.7], ['o', 0.15, -0.85, 0.5, -1.15], ['o', -0.2, 0.9, -0.55, 1.15]],
     twin: [['c', -0.25, 0, 0.55], ['c', 0.25, 0, 0.55]],
     echo: [['c', 0, 0, 0.28], ['c', 0, 0, 0.62], ['a', 0, 0, 0.95, -1, 1], ['a', 0, 0, 0.95, 2.1, 4.2]],
     puppet: [['o', -0.7, -1, -0.7, -0.15], ['o', 0, -1, 0, -0.25], ['o', 0.7, -1, 0.7, -0.15], ['o', -0.9, -0.15, 0.9, -0.15], ['c', 0, 0.2, 0.28], ['o', 0, 0.48, 0, 0.9], ['o', -0.4, 0.62, 0.4, 0.62]],
@@ -351,7 +352,7 @@
     swordsman_spell1: 'shield', swordsman_spell2: 'whirl', leap: 'leap', wave: 'wave', cry: 'burst',
     wizard_spell1: 'flame', wizard_spell2: 'frost', bolt: 'icicle', orb: 'orb', arcaneward: 'shield',
     necromancer_spell1: 'skull', necromancer_spell2: 'ghost', spear: 'bone', blast: 'burst', curse: 'hex',
-    maw: 'maw', stitch: 'stitch', cannon: 'cannon', bell: 'bell', unbury: 'hand', serpent: 'serpent', borrowed: 'twin', echo: 'echo', puppet: 'puppet', undertaker: 'scythe',
+    maw: 'maw', stitch: 'stitch', cannon: 'cannon', bell: 'bell', unbury: 'hand', serpent: 'serpent', rift: 'portal', echo: 'echo', puppet: 'puppet', undertaker: 'scythe',
     thief_spell1: 'knife', thief_spell2: 'smoke', step: 'step', razorwire: 'wire', venom: 'flask'
   };
   function glyph(c, name, cx, cy, s, col, lw) {
@@ -687,7 +688,7 @@
       if (lk) { lockIcon(c, x + 20, y + 94, 11, '#d98a6a'); plain(c, fit(c, 'Unlocks at character level ' + a.lvl + '  (you are level ' + lv(p) + ')', lw0 - 24, 12.5, 'bold'), x + 36, y + 94, 12.5, '#e0a890', 'left', 'bold'); }
       else {
         var bits = ['Damage ×' + Sk.dmgMul(p, a.id).toFixed(2)]; if (inf0 && inf0.tap.mana != null) bits.push('Mana ' + f1(inf0.tap.mana)); if (inf0 && inf0.tap.cd != null) bits.push('Cooldown ' + f1(inf0.tap.cd) + 's');
-        if (L < 1 && !can.ok) bits = [can.reason]; else if (a.id === 'necromancer_spell2' && CC.TamedSouls && CC.TamedSouls.facts) bits = ['3 souls', 'Health ' + CC.TamedSouls.facts(p)[1][1], 'Cooldown ' + f1(inf0.tap.cd) + 's'];
+        if (L < 1 && !can.ok) bits = [can.reason]; else if (a.id === 'necromancer_spell2' && CC.TamedSouls && CC.TamedSouls.facts) bits = ['3 souls', 'Lasts ' + CC.TamedSouls.facts(p)[1][1].split(',')[0], 'Cooldown ' + f1(inf0.tap.cd) + 's'];
         plain(c, fit(c, bits.join('   ·   '), lw0, 12.5, 'bold'), x + 14, y + 94, 12.5, L < 1 && !can.ok ? '#e0a890' : '#8fe07a', 'left', 'bold');
       }
     }

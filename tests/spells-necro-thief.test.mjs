@@ -34,9 +34,9 @@ const thiefStep = (CC, seconds, dt = 0.01) => { while (seconds > 1e-9) { CC.Thie
 /* ---------------- necromancer ---------------- */
 const necro = () => world('spells_necromancer.js', 'necromancer');
 
-test('necromancer: all five pairs are registered with a longer, pricier charge', () => {
+test('necromancer: all four pairs are registered with a longer, pricier charge', () => {
   const { pairs } = necro();
-  for (const id of ['necromancer_spell1', 'necromancer_spell2', 'spear', 'blast', 'curse']) {
+  for (const id of ['necromancer_spell1', 'necromancer_spell2', 'blast', 'curse']) {
     const p = pairs.get(id);
     assert.ok(p && typeof p.charge === 'function', id);
     assert.ok(p.manaMul >= 1.5 && p.manaMul <= 1.9, id + ' mana ' + p.manaMul);
@@ -44,18 +44,6 @@ test('necromancer: all five pairs are registered with a longer, pricier charge',
     assert.ok(p.tapDesc && p.chargeDesc);
   }
   assert.equal(pairs.get('necromancer_spell1').chargeName, 'Skeleton Frenzy'); assert.equal(pairs.get('necromancer_spell2').chargeName, 'Soul Frenzy'); assert.equal(pairs.get('necromancer_spell2').name, 'Summon Tamed Souls');
-});
-
-test('Impaling Lance pierces at most five distinct foes, hits each once and bursts into splinters', () => {
-  const { player, pairs, enemy, hits, step, CC } = necro();
-  const foes = [40, 80, 120, 160, 200].map(x => enemy(x));
-  const behind = enemy(250), nearBurst = enemy(200, 30);
-  pairs.get('spear').charge(player, { dx: 1, dy: 0 }, 1);
-  step(1.2, CC.NecromancerSpells);
-  for (const e of foes) assert.equal(hits.filter(h => h.e === e && h.type === 'bone').length, 1, 'once per foe');
-  assert.ok(!hits.some(h => h.e === behind && h.damage > 10 * 5), 'the sixth foe is not directly pierced');
-  assert.equal(hits.filter(h => h.e === nearBurst).length, 1, 'the burst splashes a nearby foe once');
-  assert.equal(CC.NecromancerSpells.lances.length, 0);
 });
 
 test('Corpse Chain jumps to at most two more corpses with falloff and never reuses a corpse', () => {
@@ -100,10 +88,9 @@ test('necromancer clear() restores cursed foes and drops every effect', () => {
   const { player, pairs, enemy, CC } = necro();
   const grunt = enemy(60, 0, { dmg: 20, spd: 60 });
   pairs.get('curse').charge(player, { dx: 1, dy: 0, x: 65, y: 0 }, 1);
-  pairs.get('spear').charge(player, { dx: 1, dy: 0 }, 0.5);
   CC.NecromancerSpells.clear();
   assert.equal(grunt.dmg, 20); assert.equal(grunt.spd, 60);
-  assert.equal(CC.NecromancerSpells.lances.length + CC.NecromancerSpells.hexes.length, 0);
+  assert.equal(CC.NecromancerSpells.hexes.length, 0);
 });
 
 /* ---------------- thief ---------------- */

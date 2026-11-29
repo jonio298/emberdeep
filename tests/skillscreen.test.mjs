@@ -107,18 +107,18 @@ test('the spell tree: every spell of the class has a place, arrows only come fro
     }
     env.draw(); for (const a of list) assert.ok(a.name.split(' ').every(w => env.texts.some(t => t.s === w || t.s.split(' ').includes(w))), cls + ' shows ' + a.name);
   }
-  assert.equal(boot('necromancer', 45).Sk.list('necromancer').length, 15);
+  assert.equal(boot('necromancer', 45).Sk.list('necromancer').length, 14);
 });
 
 test('learning needs the character level and the spell before it; one point is one level up to 99', () => {
   const env = boot('necromancer', 50); const { Sk, player: p } = env;
   assert.equal(Sk.level(p, 'necromancer_spell1'), 1, 'the first spell starts learned, for free');
-  assert.equal(Sk.canBuy(p, 'cannon').ok, false); assert.match(Sk.canBuy(p, 'cannon').reason, /Learn Bone Spear first/);
-  assert.equal(Sk.canBuy(p, 'spear').ok, true);
+  assert.equal(Sk.canBuy(p, 'cannon').ok, false); assert.match(Sk.canBuy(p, 'cannon').reason, /Learn Nether Rift first/);
+  assert.equal(Sk.canBuy(p, 'rift').ok, true);
   const before = Sk.points(p); assert.equal(before, 49);
-  assert.ok(Sk.buy(p, 'spear')); assert.equal(Sk.level(p, 'spear'), 1); assert.equal(Sk.points(p), before - 1);
-  assert.equal(Sk.canBuy(p, 'cannon').ok, true, 'one level in Bone Spear opens the Corpse Cannon');
-  const low = boot('necromancer', 5); assert.match(low.Sk.canBuy(low.player, 'spear').reason, /Unlocks at level 8/);
+  assert.ok(Sk.buy(p, 'rift')); assert.equal(Sk.level(p, 'rift'), 1); assert.equal(Sk.points(p), before - 1);
+  assert.equal(Sk.canBuy(p, 'cannon').ok, true, 'one level in Nether Rift opens the Corpse Cannon');
+  const low = boot('necromancer', 5); assert.match(low.Sk.canBuy(low.player, 'rift').reason, /Unlocks at level 8/);
   const hi = boot('wizard', 99); give(hi, 'wizard_spell1', 97);
   assert.equal(hi.Sk.level(hi.player, 'wizard_spell1'), 98); assert.ok(hi.Sk.buy(hi.player, 'wizard_spell1')); assert.equal(hi.Sk.level(hi.player, 'wizard_spell1'), 99);
   assert.equal(hi.Sk.canBuy(hi.player, 'wizard_spell1').ok, false); assert.match(hi.Sk.canBuy(hi.player, 'wizard_spell1').reason, /Maxed/);
@@ -159,13 +159,13 @@ test('learning a spell puts it on the first empty button', () => {
 
 test('old saves: spell upgrades are refunded once, used spells stay learned, talents and training are kept', () => {
   const env = boot('necromancer', 40); const { Sk, T, player: p } = env;
-  p.skills = { ranks: { 'ab:necromancer_spell1:pow': 6, 'ab:necromancer_spell1:eff': 2, 'ab:necromancer_spell2:eff': 1, 'ab:spear:pow': 3, 'm_bone': 2, 't:might': 4, tough: 1 }, spent: 19 };
-  p.flags = { legion: 4, vampirism: 1, other: 1 }; p.slots = ['necromancer_spell1', 'necromancer_spell2', 'spear', null]; p.slotSeen = {};
+  p.skills = { ranks: { 'ab:necromancer_spell1:pow': 6, 'ab:necromancer_spell1:eff': 2, 'ab:necromancer_spell2:eff': 1, 'ab:rift:pow': 3, 'm_bone': 2, 't:might': 4, tough: 1 }, spent: 19 };
+  p.flags = { legion: 4, vampirism: 1, other: 1 }; p.slots = ['necromancer_spell1', 'necromancer_spell2', 'rift', null]; p.slotSeen = {};
   Sk.ensure(p);
   assert.equal(p.skills.v, 2);
   assert.equal(Object.keys(p.skills.ranks).some(k => k.startsWith('ab:')), false, 'old upgrade ranks are gone');
   assert.equal(p.flags.legion, 2); assert.equal(p.flags.vampirism, 0); assert.equal(p.flags.other, 1);
-  assert.equal(Sk.level(p, 'spear'), 1); assert.equal(Sk.level(p, 'necromancer_spell2'), 1); assert.equal(Sk.level(p, 'necromancer_spell1'), 1);
+  assert.equal(Sk.level(p, 'rift'), 1); assert.equal(Sk.level(p, 'necromancer_spell2'), 1); assert.equal(Sk.level(p, 'necromancer_spell1'), 1);
   assert.equal(Sk.points(p), 39 - 2, 'two learned spells cost a point each; the first spell is free');
   assert.equal(T.rank(p, 'm_bone'), 2); assert.equal(T.rank(p, 'tough'), 1); assert.equal(T.points(p), 39 - 7, 'training points: 2 + 4 + 1 already spent');
   Sk.ensure(p); assert.equal(Sk.points(p), 37, 'it only happens once');
@@ -278,7 +278,7 @@ test('narrow screens stack the tree over the spell page; wide ones put them side
   const narrow = boot('thief', 30, 400, 1000); assert.equal(narrow.SS.state().narrow, true);
   assert.ok(narrow.has('LEVEL UP') || narrow.has('LEARN')); assert.ok((narrow.has('Throwing') || narrow.has('Throwing Knives')));
   const wide = boot('necromancer', 45, 900); assert.equal(wide.SS.state().narrow, false);
-  wide.tapText('Unburial'); assert.equal(wide.SS.state().ab, 'unbury');
+  wide.tapText("Death's"); assert.equal(wide.SS.state().ab, 'unbury');
   wide.SS.setTab('training'); wide.SS.onOpen(); wide.draw(); assert.equal(wide.SS.state().tab, 'abilities'); assert.equal(wide.SS.state().ab, 'unbury');
 });
 
@@ -379,10 +379,10 @@ test('passive details: the plain description, then what you have now in green wi
   assert.ok(env.texts.some(t => t.s.includes('+12% max health')), 'drawn as one line');
 });
 
-test('spell details: summons show their count, health, damage and how long they last', () => {
-  const env = boot('necromancer', 40); env.CC.TamedSouls = { facts: () => [['Souls', '3, never expire'], ['Soul health', '240'], ['Damage', '30 per strike, every 0.75 s'], ['Frenzy', '5 s, 60 per pass']] };
+test('spell details: summons show their count, how long they last and damage', () => {
+  const env = boot('necromancer', 40); env.CC.TamedSouls = { facts: () => [['Souls', '3'], ['Lasts', '60 s, then fades'], ['Damage', '30 per strike, every 0.75 s'], ['Frenzy', '5 s, 60 per pass']] };
   env.select('necromancer_spell2');
   assert.ok(env.has('DETAILS')); assert.equal(env.has('WHAT EACH LEVEL ADDS'), false);
-  for (const t of ['Soul health', '240', 'Frenzy']) assert.ok(env.texts.some(x => x.s === t || x.s.includes(t)), t);
+  for (const t of ['Lasts', '60 s', 'Frenzy']) assert.ok(env.texts.some(x => x.s === t || x.s.includes(t)), t);
   const plain = boot('wizard', 30); plain.select('bolt'); assert.ok(plain.has('DETAILS') && plain.has('Damage') && plain.has('Reach'), 'every spell has a details card');
 });

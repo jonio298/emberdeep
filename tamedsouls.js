@@ -1,8 +1,8 @@
 /* tamedsouls.js - the Necromancer's TAMED SOULS and the two FRENZY hold-spells.
  *
- *   SUMMON TAMED SOULS (second spell, tap; 2 minute cooldown): three smoky green souls that never expire. They orbit you and fight the foes near you,
- *     dashing in to strike, and they have health bars: foes that touch them hurt them, they slowly mend out of a fight, and a soul that is destroyed stays
- *     gone until you summon again (a summon only fills the missing places and heals the rest).
+ *   SUMMON TAMED SOULS (second spell, tap; 2 minute cooldown): three smoky green souls that last one minute (+10 s per Lingering Souls rank) and then fade away.
+ *     They orbit you and fight the foes near you, dashing in to strike. They cannot be hurt and have no health bars; summoning again fills the missing places and
+ *     renews the time on the rest. A soul tamed by Soul Harvest lasts 40 seconds.
  *   SOUL FRENZY (hold the same button, aim a circle, release): every tamed soul is teleported into the circle (missing ones are summoned there). Green light
  *     rises from the earth in wisps round glowing runes, and for 5 seconds the souls dash about frantically, running through every foe they cross.
  *   SKELETON FRENZY (hold Raise Skeleton): your skeletons are teleported into the circle and for 5 seconds dash and sword-slash at double damage and
@@ -16,7 +16,7 @@
 (function (root) {
   'use strict';
   var CC = root.CC = root.CC || {}, TS = CC.TamedSouls = {}, TAU = Math.PI * 2;
-  var TUNE = TS.TUNE = { count: 3, cap: 6, passiveCap: 3, frenzyTime: 5, frenzyDash: 430, strike: 0.5, strikeEvery: 0.75, frenzyHit: 1.0, chance: [0, 0.03, 0.05, 0.07, 0.10], follow: 54, leash: 360, range: 250, skelHit: 2, skelEvery: 0.35, skelDash: 400, spawnRise: 0.8 };
+  var TUNE = TS.TUNE = { count: 3, cap: 6, passiveCap: 3, frenzyTime: 5, frenzyDash: 430, strike: 0.5, strikeEvery: 0.75, frenzyHit: 1.0, chance: [0, 0.03, 0.05, 0.07, 0.10], follow: 54, leash: 360, range: 250, skelHit: 2, skelEvery: 0.35, skelDash: 400, spawnRise: 0.8, life: 60, lifeRank: 10, passiveLife: 40, fadeTime: 3 };
   var souls = [], circles = [], slashes = [], owner = null, world = '';
 
   function rnd(a, b) { return a + Math.random() * (b - a); }
@@ -29,14 +29,15 @@
   function sfx(name, x, y, vol) { try { if (CC.Audio && CC.Audio.fx) CC.Audio.fx(name, { x: x, y: y, vol: vol, gap: 150 }); } catch (e) { /* silent */ } }
   function spellMul(p) { return CC.Skills && CC.Skills.dmgMul ? CC.Skills.dmgMul(p, 'necromancer_spell2') : 1; }
   function baseDmg(p) { return (p.stats && p.stats.dmg || 10) * spellMul(p) * (1 + (p.mods && p.mods.spell2Pct || 0)); } // (Soul Mastery adds to it)
-  function soulHp(p) { var r = CC.Skills && CC.Skills.effRank ? CC.Skills.effRank(p, 'necromancer_spell2') : 0; return (40 + (p.level || 1) * 5) * (1 + 0.15 * r); }
+  function soulLife(p, passive) { var r = CC.Skills && CC.Skills.effRank ? CC.Skills.effRank(p, 'necromancer_spell2') : 0; return passive ? TUNE.passiveLife : TUNE.life + TUNE.lifeRank * r; }
+  
   function mv(e, dx, dy) { var D = CC.Dungeon; if (D && D.moveWithCollision) { try { D.moveWithCollision(e, dx, dy); return; } catch (err) { /* fall through */ } } e.x += dx; e.y += dy; }
   function clampCircle(e, cx, cy, r) { var d = Math.hypot(e.x - cx, e.y - cy); if (d > r) { e.x = cx + (e.x - cx) / d * r; e.y = cy + (e.y - cy) / d * r; } }
 
   /* the real numbers for the Skills screen */
   TS.facts = function (p) {
     var d = baseDmg(p);
-    return [['Souls', TUNE.count + ', never expire'], ['Soul health', String(Math.round(soulHp(p)))], ['Damage', Math.round(d * TUNE.strike) + ' per strike, every ' + TUNE.strikeEvery + ' s'], ['Frenzy', TUNE.frenzyTime + ' s, ' + Math.round(d * TUNE.frenzyHit) + ' per pass']];
+    return [['Souls', TUNE.count], ['Lasts', Math.round(soulLife(p, false)) + ' s, then fades'], ['Damage', Math.round(d * TUNE.strike) + ' per strike, every ' + TUNE.strikeEvery + ' s'], ['Frenzy', TUNE.frenzyTime + ' s, ' + Math.round(d * TUNE.frenzyHit) + ' per pass']];
   };
   TS.skeletonFacts = function (p) {
     var f = p.flags || {}, m = p.mods || {}, cap = 2 + Math.floor((p.level || 1) / 5) + 2 * (f.legion || 0) + 2 * (f.legionLeg || 0);
@@ -47,8 +48,8 @@
 
   /* ---------- souls ---------- */
   function addSoul(p, x, y, passive, rise) {
-    var hp = soulHp(p), s = { x: x, y: y, z: rise ? 26 : 0, vx: 0, vy: 0, hp: hp, maxHp: hp, passive: !!passive, mode: 'follow', rise: rise ? TUNE.spawnRise : 0, age: 0, seed: Math.random() * 100, orbit: Math.random() * TAU, trail: [], target: null,
-      cool: rnd(0.2, 0.7), flash: 0, hurtT: 0, ft: 0, dest: null, hitSet: [], dashT: 0, bob: Math.random() * 6 };
+    var life = soulLife(p, passive), s = { x: x, y: y, z: rise ? 26 : 0, vx: 0, vy: 0, life: life, passive: !!passive, mode: 'follow', rise: rise ? TUNE.spawnRise : 0, age: 0, seed: Math.random() * 100, orbit: Math.random() * TAU, trail: [], target: null,
+      cool: rnd(0.2, 0.7), flash: 0, ft: 0, dest: null, hitSet: [], dashT: 0, bob: Math.random() * 6 };
     souls.push(s); burst(x, y, '#9bffb4', 14, 110); sfx('ghost_moan', x, y, 0.6); return s;
   }
   function adopt(p) { if (p !== owner) { owner = p; souls.forEach(dropLight); souls.length = 0; circles.length = 0; slashes.length = 0; } var st = CC.state; world = st ? st.mode + ':' + st.area + ':' + st.floor : ''; } // a new hero starts with no souls
@@ -62,13 +63,13 @@
     s.light.x = s.x; s.light.y = s.y - s.z - 4; s.light.r = (fren ? 105 : 84) * fade; s.light.inten = (fren ? 0.67 : 0.53) * fade;
   }
   function spellSouls() { return souls.filter(function (s) { return !s.passive; }).length; }
-  TS.canSummon = function (p) { return spellSouls() < TUNE.count || souls.some(function (s) { return !s.passive && s.hp < s.maxHp * 0.999; }); };
+  TS.canSummon = function (p) { return true; };
   TS.summon = function (p) {
     adopt(p); var n = spellSouls(), i, made = 0;
     for (i = n; i < TUNE.count; i++) { var a = TAU * i / TUNE.count + Math.random(), d = 34; addSoul(p, p.x + Math.cos(a) * d, p.y - 6 + Math.sin(a) * d * 0.6, false, true); made++; }
-    souls.forEach(function (s) { s.hp = s.maxHp; });
+    souls.forEach(function (s) { if (!s.passive) s.life = Math.max(s.life, soulLife(p, false)); }); // a summon renews the time on every spell soul
     circles.push({ x: p.x, y: p.y, r: 46, t: 1.1, max: 1.1, kind: 'summon', seed: Math.random() * 100 });
-    note(p.x, p.y - 28, made ? 'TAMED SOULS' : 'SOULS MENDED', '#9bffb4', 12);
+    note(p.x, p.y - 28, made ? 'TAMED SOULS' : 'SOULS RENEWED', '#9bffb4', 12);
     return true;
   };
   TS.onHarvest = function (p, e) { // a Soul Harvest just happened (every fifth kill)
@@ -143,7 +144,8 @@
     for (i = circles.length - 1; i >= 0; i--) { circles[i].t -= dt; if (circles[i].t <= 0) circles.splice(i, 1); }
     for (i = slashes.length - 1; i >= 0; i--) { slashes[i].t -= dt; if (slashes[i].t <= 0) slashes.splice(i, 1); }
     for (i = souls.length - 1; i >= 0; i--) {
-      var s = souls[i]; s.age += dt; s.flash = Math.max(0, s.flash - dt * 4); s.cool -= dt; s.bob += dt; s.hurtT = Math.max(0, s.hurtT - dt);
+      var s = souls[i]; s.age += dt; s.flash = Math.max(0, s.flash - dt * 4); s.cool -= dt; s.bob += dt; s.life -= dt;
+      if (s.life <= 0) { burst(s.x, s.y, '#9bffb4', 14, 110); note(s.x, s.y - 14, 'A SOUL FADES', '#9bffb4', 9); dropLight(s); souls.splice(i, 1); continue; } // its time is up
       if (s.rise > 0) { s.rise -= dt; s.z = 26 * Math.max(0, s.rise / TUNE.spawnRise); s.y -= 4 * dt; s.trail.unshift({ x: s.x, y: s.y - s.z }); if (s.trail.length > 16) s.trail.pop(); continue; }
       if (s.mode === 'frenzy') {
         s.ft -= dt; s.dashT -= dt;
@@ -177,10 +179,6 @@
       s.vx += (gdx / gd * speed - s.vx) * Math.min(1, dt * 5); s.vy += (gdy / gd * speed - s.vy) * Math.min(1, dt * 5);
       s.x += s.vx * dt; s.y += s.vy * dt;
       if (s.target && s.cool <= 0 && gd <= (s.target.r || 8) + 12) { hit(s.target, base * TUNE.strike, 'drain'); s.cool = TUNE.strikeEvery; s.flash = 1; burst(s.target.x, s.target.y, '#9bffb4', 5, 80); s.vx = -gdx / gd * 160 + rnd(-40, 40); s.vy = -gdy / gd * 160 - 30; }
-      // foes that touch a soul hurt it; out of a fight it mends
-      for (j = 0; j < l.length; j++) { var en2 = l[j]; if (!alive(en2) || en2.asleep) continue; var cxx = en2.x - s.x, cyy = en2.y - s.y, rr = (en2.r || 8) + 10; if (cxx * cxx + cyy * cyy <= rr * rr) { s.hp -= Math.min(en2.contactDmg || en2.dmg || 5, 14) * 1.2 * dt; s.hurtT = 3; } }
-      if (s.hurtT <= 0) s.hp = Math.min(s.maxHp, s.hp + s.maxHp * 0.02 * dt);
-      if (s.hp <= 0) { burst(s.x, s.y, '#9bffb4', 16, 120); note(s.x, s.y - 14, 'A SOUL FADES', '#9bffb4', 9); dropLight(s); souls.splice(i, 1); continue; }
       s.trail.unshift({ x: s.x, y: s.y - s.z }); if (s.trail.length > 16) s.trail.pop();
     }
     for (i = 0; i < souls.length; i++) updateLight(souls[i]); // the lights follow where the souls ended up
@@ -234,7 +232,7 @@
   }
   function trailPath(ctx, cam, tr, from, to, w, col, al) { ctx.globalAlpha = al; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); for (var k = from; k < to && k < tr.length; k++) { var px = tr[k].x - cam.x, py = tr[k].y - cam.y; k === from ? ctx.moveTo(px, py) : ctx.lineTo(px, py); } ctx.stroke(); }
   function drawSoul(ctx, cam, s, t) {
-    var x = s.x - cam.x, y = s.y - s.z - cam.y, n = s.trail.length, k, fren = s.mode === 'frenzy', al = Math.min(1, s.age / 0.3 + 0.2), sz = s.passive ? 0.9 : 1;
+    var x = s.x - cam.x, y = s.y - s.z - cam.y, n = s.trail.length, k, fren = s.mode === 'frenzy', al = Math.min(1, s.age / 0.3 + 0.2) * (s.life < TUNE.fadeTime ? Math.max(0, s.life / TUNE.fadeTime) * (0.75 + 0.25 * Math.sin(s.life * 22)) : 1), sz = s.passive ? 0.9 : 1;
     if (n > 1) { // the tail: three batched paths, thick near the head and thin at the end
       var a = n / 3 | 0; trailPath(ctx, cam, s.trail, 0, a + 2, fren ? 9 : 6, '#d6ffe2', al * (fren ? 0.8 : 0.5)); trailPath(ctx, cam, s.trail, a, 2 * a + 2, fren ? 5 : 3.5, '#7dff9a', al * (fren ? 0.7 : 0.45)); trailPath(ctx, cam, s.trail, 2 * a, n, fren ? 2.5 : 1.6, '#7dff9a', al * 0.4);
     }
@@ -244,10 +242,6 @@
     ctx.fillStyle = 'rgba(12,60,30,0.9)'; ctx.beginPath(); ctx.arc(x - 2, y - 1.5, 1.4, 0, TAU); ctx.arc(x + 2, y - 1.5, 1.4, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(x, y + 2.5, 1.3, 1.9, 0, 0, TAU); ctx.fill();
     ctx.strokeStyle = '#9bffb4'; ctx.lineWidth = 2; ctx.globalAlpha = al * 0.55; ctx.beginPath(); for (k = 0; k < 3; k++) { ctx.moveTo(x - 3 + k * 3, y + 5); ctx.quadraticCurveTo(x - 4 + k * 4 + Math.sin(t * 8 + k) * 3, y + 12, x - 2 + k * 2 + Math.sin(t * 6 + k * 2) * 4, y + 18); } ctx.stroke(); // wisp-tails, one path
     if (s.flash > 0.05) { ctx.globalAlpha = s.flash * al; ctx.strokeStyle = '#eafff0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 8 + (1 - s.flash) * 26, 0, TAU); ctx.stroke(); }
-  }
-  function bar(ctx, x, y, w, f) { // health bars are drawn normally (not additive)
-    ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(x - w / 2 - 1, y - 1, w + 2, 5);
-    ctx.fillStyle = f > 0.5 ? '#7dff9a' : f > 0.25 ? '#ffd36b' : '#ff6a5a'; ctx.fillRect(x - w / 2, y, Math.max(1, w * Math.max(0, Math.min(1, f))), 3);
   }
   TS.draw = function (ctx, cam) {
     var ms = CC.Classes && CC.Classes.minions || [], frenzied = ms.filter(function (m) { return m.frenzy; });
@@ -267,9 +261,6 @@
       ctx.strokeStyle = '#9bffb4'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sy, sl.r * (0.5 + 0.5 * u), sl.a - 0.9, sl.a + 0.9); ctx.stroke();
     }
     for (i = 0; i < souls.length; i++) drawSoul(ctx, cam, souls[i], t);
-    ctx.restore();
-    ctx.save(); // the health bars, on top
-    for (i = 0; i < souls.length; i++) { var so = souls[i]; bar(ctx, so.x - cam.x, so.y - so.z - cam.y - 20, 22, so.hp / so.maxHp); }
     ctx.restore();
   };
 
