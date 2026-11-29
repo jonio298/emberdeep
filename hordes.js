@@ -24,7 +24,7 @@
   const TUNING = {
     cycle: 300,
     step: 0.25,
-    night: { length: 100, fade: 6, damage: 1.15, packRate: 1.3, luck: 15, firstStalker: 12, stalkerEvery: 26, maxStalkers: 3, firstAmbientLevel: 2, stalkerHp: 3, stalkerDmg: 1.3, bearFrom: 1, bearWeight: 3, wolfWeight: 3 }, // (night stalkers: +200% health, +30% damage; bears and extra werewolves roam at night)
+    night: { length: 100, fade: 6, damage: 1.15, packRate: 1.3, luck: 15, firstStalker: 12, stalkerEvery: 26, maxStalkers: 3, firstAmbientLevel: 2, stalkerHp: 6, stalkerDmg: 1.5, bearFrom: 1, bearWeight: 3, wolfWeight: 3 }, // (night stalkers: +500% health, +50% damage; bears and extra werewolves roam at night)
     darknessByLevel: [1, 0.85, 0.70, 0.55, 0.42, 0.32, 0.25],
     heroLightRadius: 150,
     scale: { floorPerMinute: 0.55, speedPerMinute: 0.008, maxSpeed: 1.35, damageSoftCap: 1.0 },
@@ -36,7 +36,9 @@
     camp: { radius: 220, after: 12, wakeEvery: 2, range: 1150 }, // standing still is not safe: sleeping packs start to hunt you
     elite: { chance: 0.03, perMinute: 0.004, max: 0.14 },
     horde: { at: [70, 215], warning: 4, size: 14, perMinute: 1.2, max: 44, arc: 1.4, spread: 160 },
-    boss: { at: 170, hitsBase: 18, hitsPerBoss: 3, entourage: 4, entourageMax: 10, bannerSeconds: 7, count: 4, hpMul: 3, dmgMul: 1.3 }, // (guardians: +200% health, +30% damage)
+    boss: { at: 170, hitsBase: 18, hitsPerBoss: 3, entourage: 4, entourageMax: 10, bannerSeconds: 7, count: 4, hpMul: 6, dmgMul: 1.5 }, // (guardians: +500% health, +50% damage)
+    // monsters keep getting tougher with the clock: from minute 1 to minute 10 their health climbs to x4 (+300%) and their damage to x1.5, and past minute 10 it keeps climbing
+    toughen: { from: 1, to: 10, hp: 3, dmg: 0.5, hpAfter: 0.4, dmgAfter: 0.04 },
     // from minute 10 it gets properly hard: packs arrive faster and bigger, hordes come far more often and are huge, the monster cap rises
     ramp: { from: 10, over: 5, packInterval: 0.6, packTarget: 0.7, hordeSizePerMin: 3, hordeMax: 110, capPerMin: 5, hordeCount: [2, 4, 6, 8, 9], hordeSpan: [40, 285] },
     // the pace of levelling: an average player should reach level 45 after 25 minutes; XP per kill rises when you are behind that line and eases when you are ahead
@@ -228,6 +230,10 @@
     for (const h of heroes || []) { const r = powerRatio(h); off = Math.max(off, r.off); def = Math.max(def, r.def); }
     return { hp: Math.min(s.hpMax, 1 + s.hp * Math.max(0, off - s.start)), dmg: Math.min(s.dmgMax, 1 + s.dmg * Math.max(0, def - s.start)), off, def };
   }
+  function toughness(minutes) { // the monsters' health and damage multipliers at this minute of the run
+    const t = TUNING.toughen, k = clamp((minutes - t.from) / (t.to - t.from), 0, 1), over = Math.max(0, minutes - t.to);
+    return { hp: 1 + t.hp * k + t.hpAfter * over, dmg: 1 + t.dmg * k + t.dmgAfter * over };
+  }
   function spawnEnemy(state, heroes, party, time, type, point, options = {}) {
     const minutes = minutesOf(time), floor = floorAt(minutes), night = nightInfo(time).night;
     const enemy = engines().spawn(type, point.x, point.y, options.boss ? Math.max(5, floor) : floor,
@@ -237,9 +243,9 @@
     enemy.floor = lootLevel(minutes, heroes); // what it drops and how much XP it is worth follow the minute and your level
     const s = TUNING.scale;
     enemy.spd *= Math.min(s.maxSpeed, 1 + s.speedPerMinute * minutes);
-    const snow = snowball(heroes);
-    enemy.maxHp = Math.max(1, Math.round(enemy.maxHp * party.enemyHealth * snow.hp)); enemy.hp = enemy.maxHp;
-    enemy.dmg = Math.max(1, Math.round(enemy.dmg * snow.dmg));
+    const snow = snowball(heroes), tough = options.boss ? { hp: 1, dmg: 1 } : toughness(minutes); // (guardians have their own, bigger numbers below)
+    enemy.maxHp = Math.max(1, Math.round(enemy.maxHp * party.enemyHealth * snow.hp * tough.hp)); enemy.hp = enemy.maxHp;
+    enemy.dmg = Math.max(1, Math.round(enemy.dmg * snow.dmg * tough.dmg));
     state.tracked.set(enemy, { damage: enemy.dmg });
     if (night) enemy.dmg = Math.round(enemy.dmg * TUNING.night.damage);
     return enemy;
@@ -620,7 +626,7 @@
     if (state.boss === enemy) state.boss = null;
   }
 
-  Object.assign(H, { start, startGuest: start, update, cleanup, depth, lighting, draw, drawHud, kill, nightInfo, floorAt, lootLevel, bossHealth, capAt, hordeTimes, packInterval, packTarget, pools });
+  Object.assign(H, { start, startGuest: start, update, cleanup, depth, lighting, draw, drawHud, kill, nightInfo, floorAt, lootLevel, bossHealth, capAt, hordeTimes, packInterval, packTarget, pools, toughness });
   H.powerupActive = (kind, hero) => H.state?.powerups.active(kind, hero) ?? false;
   CC.Endless.registerDirector('plains', H);
 })(typeof window !== 'undefined' ? window : globalThis);

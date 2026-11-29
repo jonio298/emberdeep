@@ -44,7 +44,7 @@
     var f = p.flags || {}, m = p.mods || {}, cap = 2 + Math.floor((p.level || 1) / 5) + 2 * (f.legion || 0) + 2 * (f.legionLeg || 0);
     var hp = Math.round((28 + (p.level || 1) * 2.7) * (1 + 0.4 * (f.sturdy || 0))), mul = (1 + (m.spell1Pct || 0)) * (CC.Skills && CC.Skills.dmgMul ? CC.Skills.dmgMul(p, 'spell1') : 1);
     var dmg = Math.round((5 + (p.stats && p.stats.dmg || 10) * 0.42) * (1 + 0.35 * (f.deadly || 0)) * mul), life = Math.round(16 * (1 + 0.5 * (f.linger || 0)));
-    return [['Skeletons', '2 per cast, up to ' + cap], ['Skeleton health', String(hp)], ['Damage', dmg + ' per hit, every 0.7 s'], ['Lasts', life + ' s'], ['Frenzy', TUNE.frenzyTime + ' s, ' + dmg * TUNE.skelHit + ' every ' + TUNE.skelEvery + ' s']];
+    return [['Skeletons', '2 per cast, up to ' + cap + '; the hold raises ' + TS.summonCount(p) + ' in its circle'], ['Skeleton health', String(hp)], ['Damage', dmg + ' per hit, every 0.7 s'], ['Lasts', life + ' s'], ['Frenzy', TUNE.frenzyTime + ' s, ' + dmg * TUNE.skelHit + ' every ' + TUNE.skelEvery + ' s']];
   };
 
   /* ---------- souls ---------- */
@@ -93,8 +93,14 @@
     sfx('ghost_moan', cx, cy, 0.9); note(cx, cy - r - 8, 'SOUL FRENZY', '#9bffb4', 13);
     return true;
   };
+  // how many skeletons the charged Raise Skeleton raises in its circle: 1 / 2 / 3 at spell levels 1-3, then on to 6 at level 10 (further levels only toughen and strengthen them)
+  TS.summonCount = function (p) {
+    var L = CC.Skills && CC.Skills.level ? Math.max(1, CC.Skills.level(p, 'spell1')) : 1;
+    return L <= 3 ? L : Math.min(6, 3 + Math.floor((L - 3) * 3 / 7));
+  };
   TS.skeletonFrenzy = function (p, cx, cy, r) {
-    adopt(p); var ms = CC.Classes && CC.Classes.minions || [];
+    adopt(p); var ms = CC.Classes && CC.Classes.minions || [], n = TS.summonCount(p);
+    if (CC.Classes && CC.Classes.raiseAt) CC.Classes.raiseAt(p, n, cx, cy, r * 0.8); // fresh skeletons rise inside the circle first
     if (!ms.length) { note(p.x, p.y - 22, 'NO SKELETONS', '#d8d4c0', 10); return false; }
     ms.forEach(function (m, k) {
       var a = TAU * k / ms.length + Math.random() * 0.6, d = r * rnd(0.3, 0.75); burst(m.x, m.y, '#e8e6d0', 6, 80);

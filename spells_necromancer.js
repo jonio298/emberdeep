@@ -289,11 +289,11 @@
         } });
     }
     pair('necromancer_spell1', 'Raise Skeleton', 'Skeleton Frenzy', 'Raise skeleton warriors to fight for you.',
-      'Your skeletons are teleported into the circle: for 5 seconds they dash about and sword-slash at double damage and double attack speed.',
+      'Raises skeletons right inside the circle (1 at spell level 1, 3 at level 3, up to 6 at level 10; after that the points make them harder and stronger) and teleports your others in: for 5 seconds they dash about and sword-slash faster.',
       { shape: 'circle', range: 140, radius: 92, color: BONE }, [25, 40], [5, 16], ({ player, x, y }) => CC.TamedSouls ? CC.TamedSouls.skeletonFrenzy(player, x, y, 92) : false);
-    pair('necromancer_spell2', 'Summon Tamed Souls', 'Soul Frenzy', 'Summon three tamed souls that fight for you for one minute, then fade away. Cooldown 2 minutes.',
+    pair('necromancer_spell2', 'Summon Tamed Souls', 'Soul Frenzy', 'Summon three tamed souls that fight for you for one minute, then fade away. Cooldown 25 seconds.',
       'Your tamed souls are teleported into the circle (missing ones are summoned there): for 5 seconds they dash about frantically, running through every foe.',
-      { shape: 'circle', range: 150, radius: 100, color: GREEN }, [40, 60], [120, 30], ({ player, x, y }) => CC.TamedSouls ? CC.TamedSouls.frenzy(player, x, y, 100) : false);
+      { shape: 'circle', range: 150, radius: 100, color: GREEN }, [40, 60], [25, 35], ({ player, x, y }) => CC.TamedSouls ? CC.TamedSouls.frenzy(player, x, y, 100) : false);
     pair('blast', 'Corpse Blast', 'Corpse Chain', 'Detonate a corpse (or a living foe) and poison the area.',
       'The blast jumps to up to two nearby corpses with falloff.',
       { shape: 'circle', range: 150, radius: 52, color: GREEN }, [28, 46], [7, 12], corpseChain);

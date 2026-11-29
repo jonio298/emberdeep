@@ -44,7 +44,7 @@
   def('wizard', 'arcaneward', 'Arcane Ward', 26, 26, 10, 'ward', '#c8a8ff', 'Raise a brief shield that absorbs incoming damage.', { id: 'resonance', name: 'Shield Resonance', desc: 'The ward absorbs more per rank' }, 'spell1');
   // necromancer
   def('necromancer', 'spell1', 'Raise Skeleton', 1, 25, 5, 'orig', '#d8d4c0', 'Raise skeleton warriors to fight for you.', { id: 'legion', name: 'Bone Legion', desc: '+1 skeleton cap per rank' }, 'spell2');
-  def('necromancer', 'spell2', 'Summon Tamed Souls', 4, 40, 120, 'orig', '#7dff9a', 'Summon three tamed souls that fight at your side for a minute, then fade away. They cannot be hurt.', { id: 'souls', name: 'Lingering Souls', desc: 'Tamed souls last 10 seconds longer per rank' }, 'spell1');
+  def('necromancer', 'spell2', 'Summon Tamed Souls', 4, 40, 25, 'orig', '#7dff9a', 'Summon three tamed souls that fight at your side for a minute, then fade away. They cannot be hurt.', { id: 'souls', name: 'Lingering Souls', desc: 'Tamed souls last 10 seconds longer per rank' }, 'spell1');
   def('necromancer', 'blast', 'Corpse Blast', 16, 28, 7, 'blast', '#9aff7a', 'Detonate rot on the nearest foe; the blast poisons.', { id: 'poison', name: 'Plague', desc: 'Poisons harder and longer' }, 'rift');
   def('necromancer', 'curse', 'Hex of Weakness', 26, 30, 14, 'curse', '#b06aff', 'A curse over a wide area: foes take extra damage and slow.', { id: 'vuln', name: 'Withering', desc: 'Foes take more damage' }, 'spell2');
   // necromancer grave arts (spells_necro2.js): id, name, unlock level, mana, cooldown, kind 'necro2', colour, description, upgrade, synergy partner

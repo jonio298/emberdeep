@@ -52,7 +52,7 @@
     wizard: { name: 'Wizard', color: '#5cc8ff', hp: 55, hpL: 8, mana: 120, manaL: 10, dmg: 10, dmgL: 2.2, speed: 88, armor: 0, crit: 0.08,
       spells: ['Fire', 'Frost'], cost: { spell1: 20, spell2: 25 }, cdMax: { attack: 0.42, spell1: 2.5, spell2: 7, dash: 2.5 } },
     necromancer: { name: 'Necromancer', color: '#a46bff', hp: 65, hpL: 10, mana: 100, manaL: 8, dmg: 8, dmgL: 1.65, speed: 86, armor: 1, crit: 0.05,
-      spells: ['Raise', 'Souls'], cost: { spell1: 25, spell2: 40 }, cdMax: { attack: 0.45, spell1: 5, spell2: 120, dash: 2.5 } }, // the second spell is Summon Tamed Souls (tamedsouls.js): 2 minute cooldown
+      spells: ['Raise', 'Souls'], cost: { spell1: 25, spell2: 40 }, cdMax: { attack: 0.45, spell1: 5, spell2: 25, dash: 2.5 } }, // the second spell is Summon Tamed Souls (tamedsouls.js): 25 second cooldown
     thief: { name: 'Thief', color: '#7de0b8', hp: 60, hpL: 9, mana: 70, manaL: 5, dmg: 9, dmgL: 1.9, speed: 108, armor: 1, crit: 0.15,
       spells: ['Knives', 'Smoke'], cost: { spell1: 12, spell2: 20 }, cdMax: { attack: 0.24, spell1: 2.2, spell2: 8, dash: 1.6 } }
   };
@@ -778,18 +778,35 @@
     p.face = dir.x >= 0 ? 1 : -1;
   }
 
+  // One skeleton: its health grows 6% a level of Raise Skeleton and its damage with the spell's level too (sm), so after the summon count is maxed the points go into toughness and damage
+  function newSkeleton(p, rx, ry) {
+    var lv = CC.Skills && CC.Skills.level ? Math.max(1, CC.Skills.level(p, 'spell1')) : 1;
+    var hp = (28 + p.level * 2.7) * (1 + 0.4 * (p.flags.sturdy || 0)) * (1 + 0.06 * (lv - 1));
+    var m = { x: rx, y: ry, r: 6, hp: hp, maxHp: hp, life: 16 * (1 + 0.5 * (p.flags.linger || 0)),
+      dmg: (5 + p.stats.dmg * 0.42) * (1 + 0.35 * (p.flags.deadly || 0)) * sm(p, 1), atkCd: 0, anim: rnd(0, 6), face: 1, spawn: 0.35 };
+    minions.push(m);
+    if (CC.Vfx) CC.Vfx.spawn('raise', rx, ry, 18, {}); else addFx({ kind: 'puff', x: rx, y: ry, r: 14, t: 0.4, max: 0.4, col: '#7dff9a' });
+    return m;
+  }
+  // Skeletons raised INSIDE a circle (the charged Raise Skeleton): they ignore the usual cap but never more than 14 minions in all
+  function raiseAt(p, count, cx, cy, radius) {
+    var made = 0;
+    for (var i = 0; i < count && minions.length < 14; i++) {
+      var a = rnd(0, 6.28), d = radius * Math.sqrt(rnd(0.05, 0.8)), rx = cx + Math.cos(a) * d, ry = cy + Math.sin(a) * d;
+      if (solidAt(rx, ry)) { rx = cx; ry = cy; }
+      newSkeleton(p, rx, ry); made++;
+    }
+    return made;
+  }
   function raise(p, count, free) {
     var cap = 2 + Math.floor(p.level / 5) + 2 * (p.flags.legion || 0) + 2 * (p.flags.legionLeg || 0);
     var n = Math.min(count, cap - minions.length);
     if (n <= 0) return 0;
     for (var i = 0; i < n; i++) {
       var a = rnd(0, 6.28), d = rnd(18, 28);
-      var hp = (28 + p.level * 2.7) * (1 + 0.4 * (p.flags.sturdy || 0));
       var rx = p.x + Math.cos(a) * d, ry = p.y + Math.sin(a) * d;
       if (solidAt(rx, ry)) { rx = p.x; ry = p.y; } // never raise a skeleton inside a wall
-      minions.push({ x: rx, y: ry, r: 6, hp: hp, maxHp: hp, life: 16 * (1 + 0.5 * (p.flags.linger || 0)),
-        dmg: (5 + p.stats.dmg * 0.42) * (1 + 0.35 * (p.flags.deadly || 0)) * sm(p, 1), atkCd: 0, anim: rnd(0, 6), face: 1, spawn: 0.35 });
-      if (CC.Vfx) CC.Vfx.spawn('raise', rx, ry, 18, {}); else addFx({ kind: 'puff', x: rx, y: ry, r: 14, t: 0.4, max: 0.4, col: '#7dff9a' });
+      newSkeleton(p, rx, ry);
     }
     if (!free) addFx({ kind: 'ring', x: p.x, y: p.y, r: 34, t: 0.4, max: 0.4, col: '#7dff9a' });
     return n;
@@ -1621,7 +1638,7 @@
   }
 
   CC.Classes = {
-    DEFS: DEFS, PERKS: PERKS, minions: minions, projectiles: projs,
+    DEFS: DEFS, PERKS: PERKS, minions: minions, projectiles: projs, raiseAt: raiseAt,
     clear: function () { minions.length = projs.length = fxs.length = 0; cur = lastMap = null; noManaT = 0; },
     create: create, update: update, draw: draw, drawPondCombat: drawPondCombat, drawPlayer: drawPlayer, drawHero: drawHero,
     drawCriticalHero: drawCriticalHero, critRadius: critRadius,

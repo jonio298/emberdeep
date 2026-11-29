@@ -20,9 +20,9 @@ test('survival snowball: a hero on the balance curve changes nothing; gear far a
   assert.ok(H.TUNING.loot.luckMax <= 40 && H.TUNING.loot.luckPerMinute < 1, 'gear quality climbs slower');
 });
 
-test('guardians and night stalkers have +200% health and +30% damage; bears and extra werewolves roam at night', () => {
+test('guardians and night stalkers have +500% health and +50% damage; bears and extra werewolves roam at night', () => {
   const CC = boot(), H = CC.Hordes, T = H.TUNING;
-  assert.equal(T.boss.hpMul, 3); assert.equal(T.boss.dmgMul, 1.3); assert.equal(T.night.stalkerHp, 3); assert.equal(T.night.stalkerDmg, 1.3);
+  assert.equal(T.boss.hpMul, 6, '+500% health'); assert.equal(T.boss.dmgMul, 1.5, '+50% damage'); assert.equal(T.night.stalkerHp, 6); assert.equal(T.night.stalkerDmg, 1.5);
   CC.Enemies.TYPES.bear = { name: 'Demon Black Bear', hp: 78, spd: 54, dmg: 14, r: 13, xp: 26, color: '#000', w: 0 };
   H.state = { isNight: false, random: Math.random }; const day = H.pools(12); H.state.isNight = true; const night = H.pools(12);
   assert.ok(!day.heavy.includes('bear'), 'no bears by day'); assert.ok(night.heavy.filter(t => t === 'bear').length >= 3, 'bears at night');
@@ -41,4 +41,10 @@ test('levelling pace: behind the line to level 45 at minute 25 means more XP per
   const CC = boot(), H = CC.Hordes; H.state = {}; CC.Endless.state = { seconds: 600 }; CC.state = { player: { level: 18 } };
   const on = H.xpMul(); assert.ok(on > 1 && on < 2, 'on the line: ' + on); CC.state.player.level = 8; const behind = H.xpMul(); assert.ok(behind > 4, 'far behind: ' + behind); CC.state.player.level = 30; assert.ok(H.xpMul() < 1, 'ahead of it: slower');
   CC.state.player.level = 1; CC.Endless.state.seconds = 1500; assert.equal(H.xpMul(), H.TUNING.pace.max, 'capped');
+});
+
+test('monsters keep getting tougher with the clock: x4 health and x1.5 damage by minute 10, and on climbing after it', () => {
+  const H = boot().Hordes, a = H.toughness(0), b = H.toughness(5), c = H.toughness(10), d = H.toughness(20);
+  assert.equal(a.hp, 1); assert.equal(a.dmg, 1); assert.ok(b.hp > 2 && b.hp < c.hp && b.dmg > 1.2 && b.dmg < c.dmg, 'noticeably stronger by minute 5: x' + b.hp.toFixed(2));
+  assert.ok(Math.abs(c.hp - 4) < 1e-9, '+300% health at minute 10'); assert.ok(Math.abs(c.dmg - 1.5) < 1e-9, '+50% damage at minute 10'); assert.ok(d.hp > c.hp * 1.5 && d.dmg > c.dmg, 'and it keeps climbing');
 });

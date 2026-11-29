@@ -586,15 +586,22 @@
 
     pickupNear: function (player, dt, partner, grant) {
       var got = [], pr = player.r || player.radius || 10;
-      var mag = 90 + (player.magnet || 0) * (player.wideMagnet ? 2 : 1) * 1.5;
+      var mag = 90 + (player.magnet || 0) * (player.wideMagnet ? 2 : 1) * 1.5, imag = 44 + (player.magnet || 0) * 0.3; // gear has a slight pull of its own
+      var lp = player._lootPos, sx0 = lp ? lp.x : player.x, sy0 = lp ? lp.y : player.y, segx = player.x - sx0, segy = player.y - sy0, segl2 = segx * segx + segy * segy, seg = segl2 > 36; // moved 6+ px since the last look: a dash or a blink
+      player._lootPos = { x: player.x, y: player.y };
       for (var i = this.drops.length - 1; i >= 0; i--) {
         var d = this.drops[i], dx = player.x - d.x, dy = player.y - d.y, dist = Math.sqrt(dx * dx + dy * dy);
         if (d.age < 0.5) continue;
+        if (seg) { // anything lying along the path travelled (a dash, a blink) is picked up on the way
+          var u = Math.max(0, Math.min(1, ((d.x - sx0) * segx + (d.y - sy0) * segy) / segl2)), px = sx0 + segx * u - d.x, py = sy0 + segy * u - d.y, sd = Math.sqrt(px * px + py * py);
+          if (sd < dist) dist = sd;
+        }
         if (partner && Math.hypot(partner.x - d.x, partner.y - d.y) < dist) continue;
         if (d.kind !== 'item' && dist < mag && dist > 1) { // magnet pull
           var sp = (180 + (mag - dist) * 5) * (dt || 0.016);
           d.x += dx / dist * sp; d.y += dy / dist * sp; d.z = 0; d.vz = 0; dist -= sp;
         }
+        if (d.kind === 'item' && dist < imag && dist > 1) { var isp = 60 * (dt || 0.016); d.x += dx / dist * isp; d.y += dy / dist * isp; d.z = 0; d.vz = 0; dist -= isp; } // a gentle drift toward you
         if (dist < pr + (d.kind === 'item' ? 16 : 8)) {
           if (grant && !grant(d)) continue;
           this.drops.splice(i, 1);

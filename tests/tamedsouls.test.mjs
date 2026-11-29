@@ -111,11 +111,11 @@ test('the spell, its costs and the passive are set up: Summon Tamed Souls (2 min
   const world = { console, Date, Math, performance }; world.window = world; world.CC = {};
   for (const f of ['skilltree.js', 'abilities.js']) runInNewContext(read(f), world, { filename: f });
   const a = world.CC.Skills.AB.necromancer_spell2;
-  assert.equal(a.name, 'Summon Tamed Souls'); assert.equal(a.cd, 120); assert.ok(a.cost >= 30);
+  assert.equal(a.name, 'Summon Tamed Souls'); assert.equal(a.cd, 25); assert.ok(a.cost >= 30);
   const node = world.CC.SkillTree.nodes('necromancer').find(n => n.id === 'm_harvest');
   assert.ok(node && node.max === 4 && node.parent === null && node.mastery, 'Soul Harvest is a four-rank necromancer mastery');
   assert.equal(world.CC.SkillTree.nodes('wizard').some(n => n.id === 'm_harvest'), false);
-  const classes = read('classes.js'); assert.match(classes, /spells: \['Raise', 'Souls'\], cost: \{ spell1: 25, spell2: 40 \}, cdMax: \{ attack: 0\.45, spell1: 5, spell2: 120/);
+  const classes = read('classes.js'); assert.match(classes, /spells: \['Raise', 'Souls'\], cost: \{ spell1: 25, spell2: 40 \}, cdMax: \{ attack: 0\.45, spell1: 5, spell2: 25/);
   assert.match(read('spells_necromancer.js'), /'Skeleton Frenzy'/); assert.match(read('spells_necromancer.js'), /'Soul Frenzy'/);
 });
 
@@ -137,4 +137,21 @@ test('Skeleton Frenzy and Soul Frenzy are toned down at level 1 but grow with th
   for (let i = 0; i < 2; i++) minions.push({ x: i * 5, y: 0, r: 6, hp: 40, maxHp: 40, dmg: 10, face: 1 }); const foe = mk(210, 10); TS.skeletonFrenzy(player, 200, 0, 90);
   let t = 0; while (t < 1.5) { for (const m of minions) if (m.frenzy) TS.skeletonStep(m, 1 / 30, player); t += 1 / 30; }
   const h = hits.filter(x => x.e === foe); assert.ok(h.length >= 2 && h.every(x => Math.abs(x.dmg - 10 * TS.TUNE.skelHit * 2.5) < 1e-6), 'the level multiplier applies to the frenzy hits');
+});
+
+test('charged Raise Skeleton raises skeletons in the circle: 1 / 2 / 3 at spell levels 1-3, 6 at level 10, then the points only toughen them', () => {
+  const { TS, CC, player } = boot(); const lv = L => { CC.Skills = { level: () => L, dmgMul: () => 1, effRank: () => 0 }; return TS.summonCount(player); };
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 30, 99].map(lv), [1, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6, 6, 6]);
+  const calls = []; CC.Classes.raiseAt = (p, n, x, y, r) => { calls.push([n, x, y, r]); return n; }; CC.Skills = { level: () => 3, dmgMul: () => 1, effRank: () => 0 };
+  assert.equal(TS.skeletonFrenzy(player, 200, 50, 90), false, 'with the (mocked) raise adding nothing there is still nothing to frenzy'); assert.deepEqual(calls[0].slice(0, 3), [3, 200, 50], 'three raised in the circle at level 3');
+});
+
+test('raiseAt puts skeletons inside the circle, past the usual cap (never over 14), and their health grows with the spell level', () => {
+
+  const sandbox = { console, Math, Date }; sandbox.window = sandbox; runInNewContext(read('classes.js'), sandbox, { filename: 'classes.js' });
+  const CC = sandbox.CC, p = CC.Classes.create('necromancer'); p.level = 10; p.x = 0; p.y = 0; CC.state = { player: p, mode: 'dungeon' };
+  CC.Skills = { level: () => 1, dmgMul: () => 1, radMul: () => 1, cdMul: () => 1 }; const n1 = CC.Classes.raiseAt(p, 6, 300, 100, 80);
+  assert.equal(n1, 6); const ms = CC.Classes.minions; assert.equal(ms.length, 6); assert.ok(ms.every(m => Math.hypot(m.x - 300, m.y - 100) <= 81), 'inside the circle'); const hp1 = ms[0].maxHp;
+  CC.Skills = { level: () => 11, dmgMul: () => 2, radMul: () => 1, cdMul: () => 1 }; CC.Classes.raiseAt(p, 6, 300, 100, 80); assert.ok(ms[ms.length - 1].maxHp > hp1 * 1.5, 'level 11 skeletons are sturdier'); assert.ok(ms[ms.length - 1].dmg > ms[0].dmg * 1.8, 'and hit harder');
+  CC.Classes.raiseAt(p, 6, 300, 100, 80); assert.ok(ms.length <= 14, 'never more than 14');
 });

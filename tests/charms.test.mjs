@@ -30,3 +30,11 @@ test('old charms with a drawback lose it (negative numbers and the name) and the
   L.cleanCharms(p); assert.deepEqual({ ...old.stats }, { lifesteal: 4 }); assert.equal(old.name, 'Hungry Fang'); assert.equal(old.tradeoff, null); assert.equal(old.effect.desc, '+4 Life Steal %');
   assert.ok(Object.values(CC.state.inventory[0].stats).every(v => v > 0)); assert.ok(applied() >= 1, 'stats recalculated');
 });
+
+test('loot: anything on the path of a dash or blink is picked up, and gear drifts a little toward you', () => {
+  const { L, p } = boot(); p.x = 0; p.y = 0; p.r = 8; const item = (x, y) => ({ kind: 'item', x, y, z: 0, vz: 0, age: 2, item: { slot: 'ring' } }), take = () => L.pickupNear(p, 0.016, null, () => true).length;
+  L.drops.length = 0; L.drops.push(item(5000, 5000)); take(); // remember where we stand
+  L.drops.push(item(40, 4), item(40, 90)); p.x = 100; p.y = 0; assert.equal(take(), 1, 'the item on the line from (0,0) to (100,0) is collected, the one 90px off is not'); assert.equal(L.drops.length, 2);
+  L.drops.length = 0; const far = item(120, 0); L.drops.push(far); p.x = 100; p.y = 0; take(); take(); const x0 = far.x; for (let i = 0; i < 20; i++) take(); assert.ok(far.x < x0 || L.drops.length === 0, 'gear within about 44px drifts toward you');
+  L.drops.length = 0; const out = item(300, 0); L.drops.push(out); for (let i = 0; i < 20; i++) take(); assert.equal(out.x, 300, 'far gear does not move');
+});
