@@ -40,7 +40,7 @@ test('glows a spell draws are captured as coloured lights (through the transform
   g = c.createRadialGradient(0, 0, 0, 0, 0, 900); g.addColorStop(0, '#9aff7a'); // a screen-wide wash
   g = c.createRadialGradient(1, 1, 0, 1, 1, 12); g.addColorStop(0, '#9aff7a');
   SL.end(c);
-  const l = SL.lights().shots; assert.equal(l.length, 2); assert.equal(l[0].c, '255,40,70'); assert.equal(l[0].x, 5 * 2 + 10); assert.ok(Math.abs(l[0].r - 20 * 2 * SL.TUNE.scale) < 1e-9, 'positioned through the canvas transform');
+  const l = SL.lights().shots; assert.equal(l.length, 2); assert.equal(l[0].c, '255,40,70'); assert.equal(l[0].x, 5 * 2 + 10); assert.ok(Math.abs(l[0].r - 20 * 2 * SL.TUNE.scale * 1.2) < 1e-9, 'positioned through the canvas transform');
   assert.equal(l[1].c, '154,255,122');
   SL.draw(c, { x: 0, y: 0 }); assert.equal(SL.lights().shots.length, 0, 'the frame list is consumed');
 });

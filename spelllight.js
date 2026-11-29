@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   var CC = root.CC = root.CC || {}, SL = CC.SpellLight = {};
-  var TUNE = SL.TUNE = { max: 70, scale: 1.7, alpha: 0.5, day: 0.34, night: 1.0, perfect: '255,211,74', minR: 7, maxR: 230 };
+  var TUNE = SL.TUNE = { max: 70, scale: 1.7, alpha: 0.4, day: 0.34, night: 1.0, perfect: '255,211,74', minR: 7, maxR: 230 };
   var world = [], shots = [], pending = [], colCache = {}, sprites = {}, depth = 0, orig = null, hooked = null;
 
   function rgb(col) { // '#ffd34a' / '#fc0' / 'rgb(...)' / 'rgba(...)' -> '255,211,74' (null when it is not a colour)
@@ -28,7 +28,7 @@
   function mkCanvas() { return root.document && root.document.createElement ? root.document.createElement('canvas') : null; }
   function sprite(c) { // one soft round sprite per colour, blitted with drawImage
     if (sprites[c] !== undefined) return sprites[c];
-    var cv = null; try { cv = mkCanvas(); if (cv) { cv.width = cv.height = 64; var g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(' + c + ',1)'); gr.addColorStop(0.45, 'rgba(' + c + ',0.45)'); gr.addColorStop(1, 'rgba(' + c + ',0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); } } catch (e) { cv = null; }
+    var cv = null; try { cv = mkCanvas(); if (cv) { cv.width = cv.height = 64; var g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(' + c + ',0)'); gr.addColorStop(0.22, 'rgba(' + c + ',0.06)'); gr.addColorStop(0.5, 'rgba(' + c + ',0.5)'); gr.addColorStop(0.75, 'rgba(' + c + ',0.22)'); gr.addColorStop(1, 'rgba(' + c + ',0)'); /* a halo: clear in the middle so the spell's own sprite stays visible, brightest round it, fading out */ g.fillStyle = gr; g.fillRect(0, 0, 64, 64); } } catch (e) { cv = null; }
     return (sprites[c] = cv);
   }
 
@@ -54,7 +54,7 @@
     for (var i = 0; i < pending.length && shots.length < TUNE.max; i++) {
       var p = pending[i], c = rgb(p.col); if (!c || p.r < TUNE.minR || p.r > TUNE.maxR || luma(c) < 70) continue; // too small, a screen-wide wash, or a shadow
       var a = alphaOf(p.col); if (a < 0.1) continue;
-      shots.push({ x: p.x, y: p.y, r: p.r * TUNE.scale, c: c, a: Math.min(0.5, TUNE.alpha * (0.4 + 0.6 * a)) });
+      shots.push({ x: p.x, y: p.y, r: p.r * TUNE.scale * 1.2, c: c, a: Math.min(0.4, TUNE.alpha * (0.4 + 0.6 * a)) });
     }
     pending.length = 0;
   };
@@ -66,13 +66,13 @@
     var pj = CC.Classes && CC.Classes.projectiles; // 1. the hero's shots
     if (pj) for (i = 0; i < pj.length && list.length < TUNE.max; i++) {
       p = pj[i]; if (!p || p.life <= 0) continue;
-      if (p.perfect) list.push({ x: p.x - cam.x, y: p.y - cam.y, r: 96 + 12 * Math.sin(t * 9), c: TUNE.perfect, a: 0.8, wx: 1 }); // the PERFECT shot: a big golden glow
-      else { var c = rgb(p.col); if (c && luma(c) > 60) list.push({ x: p.x - cam.x, y: p.y - cam.y, r: 42 + (p.r || 4) * 4.5, c: c, a: 0.5, wx: 1 }); }
+      if (p.perfect) list.push({ x: p.x - cam.x, y: p.y - cam.y, r: 96 + 12 * Math.sin(t * 9), c: TUNE.perfect, a: 0.62, wx: 1 }); // the PERFECT shot: a big golden glow
+      else { var c = rgb(p.col); if (c && luma(c) > 60) list.push({ x: p.x - cam.x, y: p.y - cam.y, r: 46 + (p.r || 4) * 5, c: c, a: 0.36, wx: 1 }); }
     }
     var ep = CC.Enemies && CC.Enemies.projectiles; // 2. enemy shots
-    if (ep) for (i = 0; i < ep.length && list.length < TUNE.max; i++) { p = ep[i]; var ec = p && (rgb(p.col) || rgb(p.color)); if (ec && luma(ec) > 60) list.push({ x: p.x - cam.x, y: p.y - cam.y, r: 34 + (p.r || 4) * 3, c: ec, a: 0.38, wx: 1 }); }
+    if (ep) for (i = 0; i < ep.length && list.length < TUNE.max; i++) { p = ep[i]; var ec = p && (rgb(p.col) || rgb(p.color)); if (ec && luma(ec) > 60) list.push({ x: p.x - cam.x, y: p.y - cam.y, r: 38 + (p.r || 4) * 3, c: ec, a: 0.3, wx: 1 }); }
     var el = CC.Enemies && CC.Enemies.list; // burning monsters
-    if (el) for (i = 0; i < el.length && list.length < TUNE.max; i++) { p = el[i]; if (p && p.burn > 0 && !p.dead && !p.hidden) list.push({ x: p.x - cam.x, y: p.y - cam.y - 4, r: 46, c: '255,140,50', a: 0.4 + 0.1 * Math.sin(t * 14 + i), wx: 1 }); }
+    if (el) for (i = 0; i < el.length && list.length < TUNE.max; i++) { p = el[i]; if (p && p.burn > 0 && !p.dead && !p.hidden) list.push({ x: p.x - cam.x, y: p.y - cam.y - 4, r: 46, c: '255,140,50', a: 0.3 + 0.08 * Math.sin(t * 14 + i), wx: 1 }); }
     for (i = 0; i < shots.length && list.length < TUNE.max * 2; i++) list.push(shots[i]); // 3. captured glows (already in pixels)
     world.length = 0; shots.length = 0;
     if (!list.length) return;
