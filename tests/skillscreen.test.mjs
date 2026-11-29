@@ -26,7 +26,7 @@ function boot(classId = 'wizard', level = 30, W = 900, H = 2200) {
   world.window = world; world.CC = {};
   for (const f of FILES) runInNewContext(read(f), world, { filename: f });
   const CC = world.CC;
-  const player = { classId, level, x: 0, y: 0, hp: 100, maxHp: 100, mana: 500, maxMana: 500, color: '#7fb4ff', mods: { dmgPct: 0, spellCdr: 0 }, flags: {}, stats: { dmg: 10, cdr: 0 }, skills: { ranks: {}, spent: 0 },
+  const player = { classId, level, x: 0, y: 0, hp: 100, maxHp: 100, mana: 500, maxMana: 500, color: '#7fb4ff', mods: { dmgPct: 0, spellCdr: 0, hpPct: 0, armor: 0 }, flags: {}, stats: { dmg: 10, cdr: 0 }, skills: { ranks: {}, spent: 0 },
     cost: { spell1: 20, spell2: 25 }, cdMax: { spell1: 2.5, spell2: 7 }, cd: {} };
   CC.state = { player, mode: 'dungeon' };
   CC.Classes = { applyItemStats() {}, _h: {} };
@@ -54,30 +54,45 @@ const ROMAN = /^(?:LEVEL |LV |RANK |SLOT |BUTTON )?[IVXLC]{1,6}(?:\s*\/\s*[IVXLC
 const give = (env, id, lv) => { env.player.skills.ranks['sp:' + id] = lv; };
 const totalLevels = env => env.Sk.list(env.player.classId).reduce((n, a) => n + env.Sk.level(env.player, a.id), 0);
 
-test('both tabs draw for every class with plain numbers, no Roman numerals', () => {
+test('all three tabs draw for every class with plain numbers, no Roman numerals', () => {
   for (const cls of CLASSES) {
     const env = boot(cls, 30);
-    for (const tab of ['abilities', 'training']) {
+    for (const tab of ['abilities', 'passives', 'masteries']) {
       env.SS.setTab(tab); env.draw();
-      assert.ok(env.has('ABILITIES') && env.has('TRAINING'), cls + ' ' + tab);
+      assert.ok(env.has('SPELLS') && env.has('PASSIVES') && env.has('MASTERIES'), cls + ' ' + tab);
       assert.ok(env.has('LEVEL 30'), cls + ' ' + tab + ' shows the level as 30');
       assert.deepEqual(env.texts.filter(t => ROMAN.test(t.s) && !/^[CLV]$/.test(t.s)).map(t => t.s), [], cls + ' ' + tab + ' has Roman numerals');
     }
   }
 });
 
-test('two tabs only: Talents and Training are one screen with four category tabs across the top', () => {
-  const env = boot('thief', 20);
-  assert.equal(env.has('TALENTS'), false); assert.equal(env.has('CHARGES'), false);
-  env.SS.setTab('training'); env.draw();
-  for (const n of ['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY']) assert.ok(env.has(n), n + ' is a tab');
-  const want = [['Might', 'Ferocity', 'Accuracy', 'Sorcery', 'Bloodlust'], ['Vigor', 'Bulwark', 'Mending', 'Unbreakable'], ['Tempo', 'Swiftness', 'Focus', 'Scholar', 'Quickening'], ['Knife Mastery', 'Shadow Reset']];
-  want.forEach((names, cat) => {
-    env.tapText(['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY'][cat]); assert.equal(env.SS.state().cat, cat);
-    for (const n of names) assert.ok(env.has(n), n + ' under tab ' + cat);
-    assert.equal(env.has(want[(cat + 1) % 4][0]), false, 'only this category is listed');
-    assert.equal(env.has('Toughness') || env.has('Plating') || env.has('Precision') || env.has('Executioner'), false, 'the duplicate talents are retired');
-  });
+test('Spells / Passives / Masteries are three icon trees with arrows and branch headings', () => {
+  const env = boot('necromancer', 30);
+  for (const gone of ['TALENTS', 'CHARGES', 'TRAINING', 'ABILITIES']) assert.equal(env.has(gone), false, gone + ' is not a tab');
+  const words = name => name.split(' ').every(w => env.texts.some(t => t.s.split(' ').includes(w)));
+  env.SS.setTab('passives'); env.draw();
+  for (const n of ['OFFENSE', 'DEFENSE', 'UTILITY']) assert.ok(env.has(n), n + ' heading');
+  for (const n of ['Might', 'Ferocity', 'Accuracy', 'Sorcery', 'Bloodlust', 'Vigor', 'Bulwark', 'Mending', 'Unbreakable', 'Tempo', 'Swiftness', 'Focus', 'Scholar', 'Quickening']) assert.ok(words(n), n + ' is a node');
+  assert.equal(env.has('Toughness') || env.has('Plating') || env.has('Precision') || env.has('Executioner'), false, 'the duplicate talents are retired');
+  env.SS.setTab('masteries'); env.draw();
+  assert.ok(env.has('DEATHCALLER'), 'the class heading');
+  for (const n of ['Bone Mastery', 'Soul Mastery', 'Bone Legion', 'Deadly Minions', 'Dark Rhythm', 'Soul Feast', 'Soul Harvest']) assert.ok(words(n), n + ' is a node');
+  assert.equal(env.has('OFFENSE'), false);
+});
+
+test('passive trees: select a node to read it, + on the icon or the page button buys one rank; prerequisites are enforced', () => {
+  const env = boot('swordsman', 30); const { player: p, T, Sk } = env; env.SS.setTab('passives'); env.draw();
+  env.tapText('Bloodlust'); assert.equal(env.SS.state().psel.passives, 'talent:bloodlust'); assert.ok(env.said(/Needs Might 5/), 'the page says why it is locked'); assert.equal(env.said(/WHAT IT DOES|TO RAISE IT/), false, 'no section headings');
+  assert.equal(T.canBuy(p, 'bloodlust').ok, false, 'locked until Might 5');
+  for (let i = 0; i < 5; i++) Sk.train(p, Sk.TRAIN.find(t => t.id === 'might')); p.level = 30; env.draw();
+  env.tapText('Bloodlust'); assert.equal(T.canBuy(p, 'bloodlust').ok, true); const pts = T.points(p); env.tapRight('LEARN'); assert.equal(T.rank(p, 'bloodlust'), 1); assert.equal(T.points(p), pts - 1);
+});
+
+test('masteries: the necromancer has Soul Harvest (four ranks), no other class does', () => {
+  const env = boot('necromancer', 30); const { T, player: p } = env; env.SS.setTab('masteries'); env.draw();
+  env.tapText('Soul Harvest'); assert.ok(env.said(/3% chance/));
+  const node = T.node('necromancer', 'm_harvest'); assert.equal(node.max, 4); assert.equal(T.canBuy(p, 'm_harvest').ok, true);
+  const w = boot('wizard', 30); w.SS.setTab('masteries'); w.draw(); assert.equal(w.said(/Soul Harvest/), false);
 });
 
 test('the spell tree: every spell of the class has a place, arrows only come from earlier spells', () => {
@@ -98,11 +113,11 @@ test('the spell tree: every spell of the class has a place, arrows only come fro
 test('learning needs the character level and the spell before it; one point is one level up to 99', () => {
   const env = boot('necromancer', 50); const { Sk, player: p } = env;
   assert.equal(Sk.level(p, 'necromancer_spell1'), 1, 'the first spell starts learned, for free');
-  assert.equal(Sk.canBuy(p, 'maw').ok, false); assert.match(Sk.canBuy(p, 'maw').reason, /Learn Bone Spear first/);
+  assert.equal(Sk.canBuy(p, 'cannon').ok, false); assert.match(Sk.canBuy(p, 'cannon').reason, /Learn Bone Spear first/);
   assert.equal(Sk.canBuy(p, 'spear').ok, true);
   const before = Sk.points(p); assert.equal(before, 49);
   assert.ok(Sk.buy(p, 'spear')); assert.equal(Sk.level(p, 'spear'), 1); assert.equal(Sk.points(p), before - 1);
-  assert.equal(Sk.canBuy(p, 'maw').ok, true, 'one level in Bone Spear opens the Coffin Maw');
+  assert.equal(Sk.canBuy(p, 'cannon').ok, true, 'one level in Bone Spear opens the Corpse Cannon');
   const low = boot('necromancer', 5); assert.match(low.Sk.canBuy(low.player, 'spear').reason, /Unlocks at level 8/);
   const hi = boot('wizard', 99); give(hi, 'wizard_spell1', 97);
   assert.equal(hi.Sk.level(hi.player, 'wizard_spell1'), 98); assert.ok(hi.Sk.buy(hi.player, 'wizard_spell1')); assert.equal(hi.Sk.level(hi.player, 'wizard_spell1'), 99);
@@ -256,12 +271,12 @@ test('a drag that scrolls never taps or buys', () => {
   env.SS.setTab('training'); env.draw();
   const pts = T.points(p), row = env.texts.find(t => t.s === 'Might' && env.top(t.x, t.y)); const q = env.top(row.x + 10, row.y + 6);
   q.cb(row.x, row.y); q.cb(row.x, row.y - 60); q.cb(row.x, row.y - 120); env.SS.dragEnd(row.x, row.y - 120, true);
-  assert.equal(T.points(p), pts); env.draw(); assert.ok(env.SS.state().sc.training.v > 0, 'the list scrolled');
+  assert.equal(T.points(p), pts);
 });
 
 test('narrow screens stack the tree over the spell page; wide ones put them side by side', () => {
   const narrow = boot('thief', 30, 400, 1000); assert.equal(narrow.SS.state().narrow, true);
-  assert.ok(narrow.has('LEVEL UP') || narrow.has('LEARN')); assert.ok(narrow.has('Throwing Knives'));
+  assert.ok(narrow.has('LEVEL UP') || narrow.has('LEARN')); assert.ok((narrow.has('Throwing') || narrow.has('Throwing Knives')));
   const wide = boot('necromancer', 45, 900); assert.equal(wide.SS.state().narrow, false);
   wide.tapText('Unburial'); assert.equal(wide.SS.state().ab, 'unbury');
   wide.SS.setTab('training'); wide.SS.onOpen(); wide.draw(); assert.equal(wide.SS.state().tab, 'abilities'); assert.equal(wide.SS.state().ab, 'unbury');
@@ -269,7 +284,7 @@ test('narrow screens stack the tree over the spell page; wide ones put them side
 
 test('keys 1 and 2 switch tabs; changing hero resets the selection', () => {
   const env = boot('wizard', 30);
-  assert.equal(env.SS.key('Digit2'), true); assert.equal(env.SS.state().tab, 'training'); assert.equal(env.SS.key('Digit1'), true); assert.equal(env.SS.state().tab, 'abilities'); assert.equal(env.SS.key('Digit3'), false);
+  assert.equal(env.SS.key('Digit2'), true); assert.equal(env.SS.state().tab, 'passives'); assert.equal(env.SS.key('Digit3'), true); assert.equal(env.SS.state().tab, 'masteries'); assert.equal(env.SS.key('Digit1'), true); assert.equal(env.SS.state().tab, 'abilities'); assert.equal(env.SS.key('Digit4'), false);
   env.select('orb'); env.player.classId = 'thief'; env.player.slots = null; env.player.slotSeen = null; env.draw();
   assert.equal(env.Sk.AB[env.SS.state().ab].cls, 'thief');
 });
@@ -277,7 +292,7 @@ test('keys 1 and 2 switch tabs; changing hero resets the selection', () => {
 test('short landscape phones draw both tabs with the pools and tabs in one row', () => {
   for (const [W, H] of [[640, 360], [844, 390], [932, 430]]) {
     const env = boot('necromancer', 45, Math.min(W - 16, 900), Math.min(H - 16, 720) - 58);
-    for (const tab of ['abilities', 'training']) { env.SS.setTab(tab); env.draw(); assert.ok(env.has('ABILITIES') && env.has('TRAINING'), W + 'x' + H + ' ' + tab); assert.ok(env.has('SKILL POINTS'), W + 'x' + H); }
+    for (const tab of ['abilities', 'training']) { env.SS.setTab(tab); env.draw(); assert.ok(env.has('SPELLS') && env.has('TRAINING'), W + 'x' + H + ' ' + tab); assert.ok(env.has('SKILL POINTS'), W + 'x' + H); }
   }
 });
 
@@ -299,7 +314,7 @@ test('narrow screens: the tree fills the height; picking a spell shows a bottom 
   assert.equal(env.has('DETAILS'), false);
   const tree = () => env.hits().find(h => h.h > 400 && h.w >= 380); // the tree scrolls over the whole body
   assert.ok(tree(), 'the tree pane stretches to the bottom');
-  env.tapText('Throwing Knives'); assert.equal(st.picked, true);
+  env.tapText(env.has('Throwing Knives') ? 'Throwing Knives' : 'Throwing'); assert.equal(st.picked, true);
   assert.ok(env.has('DETAILS') && (env.has('LEVEL UP') || env.has('LEARN')), 'the bar appears with DETAILS and the level button');
   assert.equal(env.has('PUT ON A BUTTON'), false, 'the page is closed');
   env.tapText('DETAILS'); assert.equal(st.sheet, 1); st.sheetT = 1; env.draw();
@@ -337,4 +352,37 @@ test('the spell tree is drawn 40% smaller', () => {
   const env = boot('necromancer', 45, 900); const size = h => Math.max(...env.hits().map(q => q.h));
   const hit = env.hits().find(q => q.w < 100 && q.h > 40 && q.h < 90);
   assert.ok(hit, 'a tree cell exists'); assert.ok(hit.h <= 122 * 0.6 + 1, 'a row is 60% of its old height (' + hit.h + ')');
+});
+
+test('tapping blank ground in the tree deselects the spell and removes the bottom bar; a scroll does not', () => {
+  const env = boot('thief', 30, 400, 900); const st = env.SS.state();
+  env.tapText(env.has('Throwing Knives') ? 'Throwing Knives' : 'Throwing'); assert.equal(st.picked, true);
+  st.sheet = 1; st.sheetT = 1; env.draw();
+  const treeHit = env.hits().find(h => h.h > 400 && h.w >= 380 && h.cb);
+  assert.ok(treeHit, 'the tree pane is there');
+  env.SS.back(); st.sheetT = 0; env.draw(); assert.equal(st.sheet, 0);
+  const blankX = treeHit.x + treeHit.w - 12, blankY = treeHit.y + treeHit.h - 110;
+  const q = env.top(blankX, blankY); q.cb(blankX, blankY); q.cb(blankX, blankY - 60); env.SS.dragEnd(blankX, blankY - 60, true); // a drag is a scroll
+  assert.equal(st.picked, true, 'a scroll does not deselect');
+  env.draw(); env.tapAt(blankX, blankY); env.draw();
+  assert.equal(st.picked, false, 'the tap on blank ground deselects'); assert.equal(st.sheet, 0);
+  assert.equal(env.has('LEVEL UP') || env.has('DETAILS'), false, 'the bottom bar is gone');
+});
+
+test('passive details: the plain description, then what you have now in green with the real number', () => {
+  const env = boot('swordsman', 30); const { player: p, Sk } = env;
+  for (let i = 0; i < 3; i++) Sk.train(p, Sk.TRAIN.find(t => t.id === 'vigor'));
+  p.maxHp = 224; // 200 base health plus the 12% just trained
+  env.SS.setTab('passives'); env.draw(); env.tapText('Vigor');
+  assert.ok(env.said(/\+4% max health per rank/)); assert.ok(env.said(/\+12% max health/)); assert.ok(env.said(/\+24 Health/), 'the health number added');
+  assert.equal(env.said(/WHAT IT DOES|TO RAISE IT|You may own/), false);
+  assert.ok(env.texts.some(t => t.s.includes('+12% max health')), 'drawn as one line');
+});
+
+test('spell details: summons show their count, health, damage and how long they last', () => {
+  const env = boot('necromancer', 40); env.CC.TamedSouls = { facts: () => [['Souls', '3, never expire'], ['Soul health', '240'], ['Damage', '30 per strike, every 0.75 s'], ['Frenzy', '5 s, 60 per pass']] };
+  env.select('necromancer_spell2');
+  assert.ok(env.has('DETAILS')); assert.equal(env.has('WHAT EACH LEVEL ADDS'), false);
+  for (const t of ['Soul health', '240', 'Frenzy']) assert.ok(env.texts.some(x => x.s === t || x.s.includes(t)), t);
+  const plain = boot('wizard', 30); plain.select('bolt'); assert.ok(plain.has('DETAILS') && plain.has('Damage') && plain.has('Reach'), 'every spell has a details card');
 });

@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import test from 'node:test';
+
+const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+
+function boot() {
+  const world = { console, Date, Math }; world.window = world; world.CC = {};
+  const list = [], hits = [], minions = [];
+  const player = { x: 0, y: 0, hp: 500, maxHp: 500, level: 30, stats: { dmg: 100 }, flags: {}, isHero: true };
+  const CC = world.CC;
+  CC.state = { mode: 'dungeon', area: 'forest', floor: 1, player };
+  CC.Enemies = { list };
+  CC.Classes = { minions, hitEnemy(e, dmg, type, opts) { hits.push({ e, dmg, type, opts }); e.hp -= dmg; if (e.hp <= 0) e.dead = true; return dmg; } };
+  CC.fx = { burst() {}, shake() {}, text() {} };
+  runInNewContext(read('tamedsouls.js'), world, { filename: 'tamedsouls.js' });
+  const mk = (x, y, hp = 100000, extra = {}) => { const e = { x, y, r: 9, hp, maxHp: hp, dmg: 10, ...extra }; list.push(e); return e; };
+  const run = (sec, dt = 1 / 30) => { for (let t = 0; t < sec - 1e-9; t += dt) CC.TamedSouls.update(dt); };
+  return { CC, TS: CC.TamedSouls, list, hits, minions, player, mk, run };
+}
+
+test('summon makes three tamed souls with health bars; a full set cannot be summoned again, a hurt or missing one can', () => {
+  const { TS, player, run } = boot();
+  assert.equal(TS.canSummon(player), true); assert.equal(TS.summon(player), true); run(1);
+  const souls = TS.state().souls; assert.equal(souls.length, 3);
+  for (const s of souls) { assert.ok(s.maxHp > 100 && s.hp === s.maxHp, 'has health'); }
+  assert.equal(TS.canSummon(player), false, 'all three are here and healthy');
+  souls[0].hp = 10; assert.equal(TS.canSummon(player), true, 'a hurt soul can be mended');
+  TS.summon(player); assert.equal(souls[0].hp, souls[0].maxHp);
+  souls.pop(); assert.equal(TS.canSummon(player), true); TS.summon(player); run(1); assert.equal(TS.state().souls.length, 3, 'the missing one is summoned');
+});
+
+test('tamed souls never expire and follow the hero', () => {
+  const { TS, player, run } = boot();
+  TS.summon(player); run(1); run(130); player.x = 600; run(6);
+  const souls = TS.state().souls; assert.equal(souls.length, 3, 'still three after more than two minutes');
+  for (const s of souls) assert.ok(Math.hypot(s.x - player.x, s.y - player.y) < 140, 'they catch up with you');
+});
+
+test('souls fight nearby foes, are hurt by foes that touch them, mend out of a fight, and fall when they run out of health', () => {
+  const { TS, player, mk, hits, run } = boot();
+  TS.summon(player); run(1);
+  const foe = mk(90, 0); run(4);
+  assert.ok(hits.filter(h => h.e === foe && h.type === 'drain').length >= 3, 'they strike the foe');
+  const s = TS.state().souls[0]; s.x = foe.x; s.y = foe.y; s.hp = s.maxHp; s.vx = s.vy = 0; foe.dmg = 14;
+  run(0.3); assert.ok(s.hp < s.maxHp, 'contact hurts');
+  s.hurtT = 0; s.hp = s.maxHp * 0.5; foe.hp = 0; foe.dead = true; run(5); assert.ok(s.hp > s.maxHp * 0.55, 'it mends when nothing touches it');
+  s.hp = 0.001; s.x = 20; s.y = 0; s.vx = s.vy = 0; const brute = mk(20, 0, 1e6, { dmg: 40 }); run(0.2);
+  assert.equal(TS.state().souls.length, 2, 'a destroyed soul stays gone');
+});
+
+test('Soul Frenzy: every soul is teleported into the circle (missing ones summoned) and dashes through foes for 5 seconds, then returns to normal', () => {
+  const { TS, player, mk, hits, run } = boot();
+  TS.summon(player); run(2); TS.state().souls.pop();
+  const a = mk(300, 200), b = mk(330, 230), far = mk(900, 900);
+  assert.equal(TS.frenzy(player, 310, 210, 100), true);
+  const souls = TS.state().souls; assert.equal(souls.length, 3);
+  for (const s of souls) { assert.ok(Math.hypot(s.x - 310, s.y - 210) <= 101, 'inside the circle'); assert.equal(s.mode, 'frenzy'); }
+  assert.equal(TS.state().circles.length, 1);
+  run(2); const during = hits.filter(h => h.e === a || h.e === b).length; assert.ok(during >= 4, 'frantic dashing hits the foes (' + during + ')');
+  for (const s of souls) assert.ok(Math.hypot(s.x - 310, s.y - 210) <= 101, 'never leaves the circle');
+  assert.equal(hits.some(h => h.e === far), false);
+  run(3.5); for (const s of souls) assert.equal(s.mode, 'follow', 'back to normal after the frenzy');
+  run(1); assert.equal(TS.state().circles.length, 0, 'the circle fades');
+});
+
+test('Skeleton Frenzy: skeletons teleport into the circle, dash and slash at double damage and double attack speed for 5 seconds', () => {
+  const { TS, CC, player, mk, hits, minions } = boot();
+  assert.equal(TS.skeletonFrenzy(player, 200, 0, 90), false, 'nothing to frenzy without skeletons');
+  for (let i = 0; i < 3; i++) minions.push({ x: i * 5, y: 0, r: 6, hp: 40, maxHp: 40, dmg: 10, face: 1 });
+  const foe = mk(210, 10);
+  assert.equal(TS.skeletonFrenzy(player, 200, 0, 90), true);
+  for (const m of minions) { assert.ok(m.frenzy); assert.ok(Math.hypot(m.x - 200, m.y) <= 91); }
+  let t = 0; while (t < 2) { for (const m of minions) if (m.frenzy) TS.skeletonStep(m, 1 / 30, player); t += 1 / 30; }
+  const slashes = hits.filter(h => h.e === foe); assert.ok(slashes.length >= 3, 'repeated slashes (' + slashes.length + ')');
+  assert.ok(slashes.every(h => h.dmg === 20 && h.type === 'bone'), 'double the skeleton damage');
+  for (const m of minions) assert.ok(Math.hypot(m.x - 200, m.y) <= 91, 'stays in the circle');
+  while (t < 5.5) { for (const m of minions) if (m.frenzy) TS.skeletonStep(m, 1 / 30, player); t += 1 / 30; }
+  for (const m of minions) assert.equal(m.frenzy, null, 'back to normal');
+});
+
+test('Soul Harvest passive: a 3 / 5 / 7 / 10% chance per Soul Harvest to summon a tamed soul, never with no ranks, capped', () => {
+  const { TS, CC, player } = boot(); const e = { x: 10, y: 10 };
+  const orig = Math.random;
+  try {
+    assert.equal(TS.TUNE.chance.join(), '0,0.03,0.05,0.07,0.1');
+    player.flags.soulTame = 0; Math.random = () => 0; assert.equal(TS.onHarvest(player, e), false, 'no ranks, no souls');
+    for (const [rank, p] of [[1, 0.03], [2, 0.05], [3, 0.07], [4, 0.10]]) {
+      player.flags.soulTame = rank; Math.random = () => p - 0.001; const before = TS.state().souls.length;
+      assert.equal(TS.onHarvest(player, e), true, 'rank ' + rank + ' succeeds just under ' + p); assert.equal(TS.state().souls.length, before + 1);
+      TS.clear(); Math.random = () => p + 0.001; assert.equal(TS.onHarvest(player, e), false, 'rank ' + rank + ' fails just over ' + p);
+    }
+    player.flags.soulTame = 4; Math.random = () => 0; for (let i = 0; i < 10; i++) TS.onHarvest(player, e);
+    assert.equal(TS.state().souls.filter(s => s.passive).length, 3, 'at most three passive souls');
+  } finally { Math.random = orig; }
+  assert.equal(CC.state.player, player);
+});
+
+test('every phase draws without error', () => {
+  const { TS, player, mk, minions, run } = boot();
+  const gradient = { addColorStop() {} }, ctx = new Proxy({}, { get: (t, m) => m === 'createRadialGradient' || m === 'createLinearGradient' ? () => gradient : m in t ? t[m] : () => {}, set: (t, m, v) => { t[m] = v; return true; } });
+  minions.push({ x: 0, y: 0, r: 6, hp: 40, maxHp: 40, dmg: 10, face: 1 }); mk(60, 20); mk(90, -10);
+  TS.summon(player); TS.skeletonFrenzy(player, 80, 0, 90); TS.frenzy(player, 80, 0, 100);
+  for (let i = 0; i < 300; i++) { run(1 / 30); for (const m of minions) if (m.frenzy) TS.skeletonStep(m, 1 / 30, player); TS.draw(ctx, { x: 0, y: 0 }); }
+});
+
+test('the spell, its costs and the passive are set up: Summon Tamed Souls (2 min), Soul Harvest ranks', () => {
+  const world = { console, Date, Math, performance }; world.window = world; world.CC = {};
+  for (const f of ['skilltree.js', 'abilities.js']) runInNewContext(read(f), world, { filename: f });
+  const a = world.CC.Skills.AB.necromancer_spell2;
+  assert.equal(a.name, 'Summon Tamed Souls'); assert.equal(a.cd, 120); assert.ok(a.cost >= 30);
+  const node = world.CC.SkillTree.nodes('necromancer').find(n => n.id === 'm_harvest');
+  assert.ok(node && node.max === 4 && node.parent === null && node.mastery, 'Soul Harvest is a four-rank necromancer mastery');
+  assert.equal(world.CC.SkillTree.nodes('wizard').some(n => n.id === 'm_harvest'), false);
+  const classes = read('classes.js'); assert.match(classes, /spells: \['Raise', 'Souls'\], cost: \{ spell1: 25, spell2: 40 \}, cdMax: \{ attack: 0\.45, spell1: 5, spell2: 120/);
+  assert.match(read('spells_necromancer.js'), /'Skeleton Frenzy'/); assert.match(read('spells_necromancer.js'), /'Soul Frenzy'/);
+});
+
+test('tamed souls light up the dark: each carries a map light that moves with it, grows in a frenzy and goes out with it', () => {
+  const { TS, CC, player, run } = boot(); CC.state.map = { lights: [] };
+  TS.summon(player); run(1);
+  assert.equal(CC.state.map.lights.length, 3, 'one light per soul');
+  for (const l of CC.state.map.lights) { assert.ok(l.r >= 100 && l.inten > 0.5, 'a real radius'); assert.equal(l.color, '120,255,170'); }
+  const s = TS.state().souls[0], light = s.light; run(0.5); assert.ok(Math.abs(light.x - s.x) < 1e-6 && Math.abs(light.y - (s.y - s.z - 4)) < 1e-6, 'follows the soul');
+  const normal = light.r; TS.frenzy(player, 50, 50, 100); run(0.5); assert.ok(light.r > normal, 'brighter and wider in a frenzy');
+  run(6); assert.equal(CC.state.map.lights.length, 3, 'no duplicates');
+  TS.state().souls[0].hp = -5; run(0.1); assert.equal(CC.state.map.lights.length, 2, 'a destroyed soul takes its light with it');
+  TS.clear(); assert.equal(CC.state.map.lights.length, 0);
+});

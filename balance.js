@@ -67,7 +67,7 @@
       { id: 'meteor', name: 'Meteor Storm', charge: 3, mult: 15, n: 1.5 }],
     necromancer: [
       { id: 'raise', name: 'Raise Skeletons', slot: 'spell1', utility: true },
-      { id: 'drain', name: 'Life Drain', slot: 'spell2', mult: 2.7, n: 1 },
+      { id: 'souls', name: 'Summon Tamed Souls', slot: 'spell2', utility: true },
       { id: 'soulspear', name: 'Soul Spear', charge: 1, mult: 4.2, n: 2.5 }, // 1.0 impact + 8 pulses of 0.4 (soulspear.js TUNE), up to three foes; the souls come on top
       { id: 'plague', name: 'Plague Nova', charge: 2, mult: 4, n: 3 },
       { id: 'army', name: 'Army of the Dead', charge: 3, mult: 2.0, n: 2.5, extra: 4 * 0.54 * 6 }], // plus four skeletons that fight for 18 s

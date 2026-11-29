@@ -312,12 +312,12 @@
             dx: Math.cos(angle), dy: Math.sin(angle), angle, power: Math.max(0, Math.min(1, power)) }) !== false;
         } });
     }
-    pair('necromancer_spell1', 'Raise Skeleton', 'Bone Guardian', 'Raise skeleton warriors to fight for you.',
-      'Raise ONE large, tough bone guardian instead of several skeletons.',
-      { shape: 'circle', range: 130, radius: 32, color: BONE }, [25, 42], [5, 9], boneGuardian);
-    pair('necromancer_spell2', 'Life Drain', 'Soul Siphon', 'Drain life from a nearby foe.',
-      'Channel a heavy drain that branches to two nearby foes. Healing is capped.',
-      { shape: 'cone', range: 190, radius: 60, half: 0.75, color: GREEN }, [15, 26], [4, 7], soulSiphon);
+    pair('necromancer_spell1', 'Raise Skeleton', 'Skeleton Frenzy', 'Raise skeleton warriors to fight for you.',
+      'Your skeletons are teleported into the circle: for 5 seconds they dash about and sword-slash at double damage and double attack speed.',
+      { shape: 'circle', range: 140, radius: 92, color: BONE }, [25, 40], [5, 16], ({ player, x, y }) => CC.TamedSouls ? CC.TamedSouls.skeletonFrenzy(player, x, y, 92) : false);
+    pair('necromancer_spell2', 'Summon Tamed Souls', 'Soul Frenzy', 'Summon three tamed souls that never expire. They have health bars. Cooldown 2 minutes.',
+      'Your tamed souls are teleported into the circle (missing ones are summoned there): for 5 seconds they dash about frantically, running through every foe.',
+      { shape: 'circle', range: 150, radius: 100, color: GREEN }, [40, 60], [120, 30], ({ player, x, y }) => CC.TamedSouls ? CC.TamedSouls.frenzy(player, x, y, 100) : false);
     pair('spear', 'Bone Spear', 'Impaling Lance', 'Throw a bone spear through a line of foes.',
       'Throw a much larger spear that pierces more foes and bursts into splinters.',
       { shape: 'line', range: 330, radius: 20, color: BONE }, [20, 34], [4.5, 8], lance);

@@ -1,13 +1,15 @@
-/* skillscreen.js - the Skills screen, in the game's iron & leather look. Two tabs, laid out like Diablo II:
+/* skillscreen.js - the Skills screen, in the game's iron & leather look. Three TREES in the same space (Diablo II style): SPELLS, PASSIVES, MASTERIES.
  *
- *   ABILITIES  your four buttons (and the attack charge) along the top; below, the SPELL TREE: icons joined by arrows to the spells they unlock, forking
+ *   SPELLS     your four buttons (and the attack charge) along the top; below, the SPELL TREE: icons joined by arrows to the spells they unlock, forking
  *              where a spell opens two others. Every spell has a level 1-99: click the green + on an icon (or LEVEL UP in its page) to spend one skill
- *              point. A spell needs its character level and at least one level in each spell with an arrow into it. Tap an icon to read its page: put it on
- *              a button with one tap, TAP and HOLD costs, what each level adds, synergies (spells that boost each other) and what it needs.
- *   TRAINING   the talents and the repeatable training skills together, in four categories: Offense, Defense, Utility and Class Mastery. Spent with
- *              training points (one per character level, separate from skill points).
- * Wide screens put the tree beside the page; narrow ones stack them. Everything scrolls (wheel or drag) and a tap fires on release, so a scroll never buys
- * anything. Keys 1 / 2 switch tabs; Escape leaves the attack picker before the window closes. Ranks and levels are plain numbers.
+ *              point. A spell needs its character level and a level in each spell with an arrow into it. Tap an icon to read its page; hold it and drag
+ *              it onto a button 1-4. The page has TAP and HOLD costs, what each level adds, synergies and what it needs.
+ *   PASSIVES   the shared talents and repeatable training skills as an icon tree under OFFENSE, DEFENSE and UTILITY, with arrows where one needs another.
+ *   MASTERIES  the class's own skills (the necromancer's include Soul Harvest) as an icon tree.
+ *              Passives and masteries are bought with training points (one per character level, separate from skill points) with the same + on the icon.
+ * Wide screens put the tree beside the page; narrow or short ones give the tree the whole height and raise a bar from the bottom (DETAILS slides the page
+ * over the tree). The tree zooms to fit. Tap blank ground to deselect. Everything scrolls and a tap fires on release, so a scroll never buys anything.
+ * Keys 1 / 2 / 3 switch trees; Escape closes the page or the attack picker before the window closes. Ranks and levels are plain numbers.
  *
  * API (CC.SkillScreen): draw(c, addHit, x, y, w, h, p, U)  key(code)  back()  wheel(dy)  onOpen()  dragEnd(x,y,released)  title()  setTab(id)  state()
  *   icon(c, spell, cx, cy, R)  hubFrame / hubTab (plain fallback chrome)  rune()  RUNE_NAMES  roman(n) (the hub's fallback tabs only)
@@ -18,7 +20,7 @@
   var CC = root.CC = root.CC || {}, S = CC.SkillScreen = {}, TAU = Math.PI * 2;
   var FONT = 'Georgia, "Palatino Linotype", "Book Antiqua", serif';
   var GOLD = '#e8b04a', GOLD2 = '#ffd98a', LOCK = '#6f675a', RED = '#b0604f', GOOD = '#9be36b', DIM = '#8f8576', TEXT = '#e6dcc6';
-  var st = { tab: 'abilities', view: 'tree', ab: null, picked: false, cat: 0, sheet: 0, sheetT: 0, sheetAt: 0, chgLook: null, sc: {}, hero: null, cls: null, drag: null, flash: {}, toast: null, mouse: null, narrow: false };
+  var st = { tab: 'abilities', view: 'tree', ab: null, picked: false, psel: { passives: null, masteries: null }, sheet: 0, sheetT: 0, sheetAt: 0, chgLook: null, sc: {}, hero: null, cls: null, drag: null, flash: {}, toast: null, mouse: null, narrow: false };
 
   /* ---------- small helpers ---------- */
   var ROMANS = [[90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
@@ -294,11 +296,10 @@
   }
   function clickFx() { try { if (CC.Audio && CC.Audio.fx) CC.Audio.fx('click', { vol: 0.6, gap: 60 }); } catch (e) { /* silent */ } }
   function anyAffordable(p) {
-    var T = ST(), K = SK(), out = { abilities: false, talents: false, training: false };
+    var T = ST(), K = SK(), out = { abilities: false, passives: false, masteries: false };
     if (K && K.list && K.points(p) > 0) K.list(p.classId).forEach(function (a) { if (K.canBuy(p, a.id).ok) out.abilities = true; });
     if (T.points(p) < 1) return out;
-    T.nodes(p.classId).forEach(function (nd) { if (T.canBuy(p, nd.id).ok) out.training = true; });
-    if (K && K.TRAIN) K.TRAIN.forEach(function (t) { if (K.canTrain(p, t).ok) out.training = true; });
+    var cols = trainItems(p); out.passives = [0, 1, 2].some(function (i) { return cols[i].some(function (it) { return itemOk(p, it); }); }); out.masteries = cols[3].some(function (it) { return itemOk(p, it); });
     return out;
   }
 
@@ -325,6 +326,7 @@
     wave: [['a', -0.35, 0, 1.0, -1.0, 1.0], ['a', -0.35, 0, 0.62, -1.0, 1.0]],
     burst: [['o', 0, -1, 0, -0.45], ['o', 0, 1, 0, 0.45], ['o', -1, 0, -0.45, 0], ['o', 1, 0, 0.45, 0], ['o', -0.7, -0.7, -0.32, -0.32], ['o', 0.7, -0.7, 0.32, -0.32], ['o', -0.7, 0.7, -0.32, 0.32], ['o', 0.7, 0.7, 0.32, 0.32], ['d', 0, 0, 0.2]],
     skull: [['c', 0, -0.15, 0.68], ['d', -0.27, -0.2, 0.16], ['d', 0.27, -0.2, 0.16], ['o', -0.3, 0.45, -0.3, 0.95, 0.3, 0.95, 0.3, 0.45], ['o', 0, 0.55, 0, 0.95]],
+    ghost: [['f', -0.55, 0.9, -0.6, -0.1, -0.35, -0.75, 0, -0.95, 0.35, -0.75, 0.6, -0.1, 0.55, 0.9, 0.3, 0.6, 0, 0.95, -0.3, 0.6], ['d', -0.2, -0.2, 0.1], ['d', 0.2, -0.2, 0.1]],
     drop: [['f', 0, -1, 0.5, 0.1, 0.4, 0.7, 0, 1, -0.4, 0.7, -0.5, 0.1], ['o', -0.2, 0.2, -0.15, 0.5]],
     bone: [['o', -0.75, 0.75, 0.75, -0.75], ['d', -0.85, 0.55, 0.2], ['d', -0.55, 0.85, 0.2], ['d', 0.85, -0.55, 0.2], ['d', 0.55, -0.85, 0.2]],
     hex: [['o', 0, -1, 0.87, 0.5, -0.87, 0.5, 0, -1], ['o', 0, 1, 0.87, -0.5, -0.87, -0.5, 0, 1], ['d', 0, 0, 0.14]],
@@ -347,7 +349,7 @@
   var ICONS = {
     swordsman_spell1: 'shield', swordsman_spell2: 'whirl', leap: 'leap', wave: 'wave', cry: 'burst',
     wizard_spell1: 'flame', wizard_spell2: 'frost', bolt: 'icicle', orb: 'orb', arcaneward: 'shield',
-    necromancer_spell1: 'skull', necromancer_spell2: 'drop', spear: 'bone', blast: 'burst', curse: 'hex',
+    necromancer_spell1: 'skull', necromancer_spell2: 'ghost', spear: 'bone', blast: 'burst', curse: 'hex',
     maw: 'maw', stitch: 'stitch', cannon: 'cannon', bell: 'bell', unbury: 'hand', serpent: 'serpent', borrowed: 'twin', echo: 'echo', puppet: 'puppet', undertaker: 'shovel',
     thief_spell1: 'knife', thief_spell2: 'smoke', step: 'step', razorwire: 'wire', venom: 'flask'
   };
@@ -425,12 +427,12 @@
   }
   function fixedEnv(hit, U) { return makeEnv(hit, U, null, -1e5, -1e5, 2e5, 2e5, 0); }
   // a clipped, scrolling region; fn(env, x, y, w) draws from y and returns the bottom of its content
-  function pane(c, hit, U, id, x, y, w, h, fn) {
+  function pane(c, hit, U, id, x, y, w, h, fn, onBlank) { // onBlank: a tap (not a scroll) on empty space
     var s = st.sc[id] || (st.sc[id] = { v: 0, max: 0 });
     s.v = clamp(s.v, 0, s.max);
     var env = makeEnv(hit, U, id, x, y, w, h, s.v);
     panes.push({ id: id, x: x, y: y, w: w, h: h });
-    gest(hit, x, y, w, h, null, id, null); // empty space scrolls too
+    gest(hit, x, y, w, h, onBlank || null, id, null); // empty space scrolls too
     c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.translate(0, -s.v);
     var end = fn(env, x, y, w);
     c.restore();
@@ -565,16 +567,16 @@
     return h + 6;
   }
 
-  var TREE_ZOOM = 0.6; // the spell tree is drawn 40% smaller, so more of it fits on screen
+  var TREE_ZOOM = 0.7, TREE_ZOOM_MIN = 0.5; // the spell tree is drawn smaller than full size and shrinks only as far as it must to fit the window without scrolling
   function treePane(c, hit, U, x, y, w, h, p, padBottom) {
     var Sk = SK(), AB = Sk.AB, TR = Sk.TREE[p.classId] || {}, ids = Object.keys(TR), t = now();
     var cols = 1, rows = 1; ids.forEach(function (id) { cols = Math.max(cols, TR[id].c + 1); rows = Math.max(rows, TR[id].r + 1); });
     pane(c, hit, U, 'tree', x, y, w, h, function (env, px, py, pw) {
-      var Z = TREE_ZOOM, base = clamp((pw - 12) / cols, 66, 124), cellW = base * Z, rowH = 122 * Z, R = (base < 82 ? 20 : 24) * Z, ox = px + Math.max(6, (pw - cols * cellW) / 2), fs = Math.max(9, 11.5 * Z + 2), lh = fs + 2;
+      var Z = clamp((h - 18 - (padBottom || 0)) / (rows * 122), TREE_ZOOM_MIN, TREE_ZOOM), base = clamp((pw - 12) / cols, 66, 124), cellW = base, rowH = 122 * Z, R = (base < 82 ? 20 : 24) * Z, ox = px + Math.max(6, (pw - cols * cellW) / 2), fs = Math.max(9, 11.5 * Z + 2), lh = fs + 2;
       function pos(id) { var n = TR[id]; return { x: ox + (n.c + 0.5) * cellW, y: py + 10 + n.r * rowH + R + 6 }; }
       ids.forEach(function (id) { TR[id].req.forEach(function (q) { arrow(c, pos(q), pos(id), R, Sk.level(p, q) > 0); }); }); // the arrows first, so icons sit on top
       ids.forEach(function (id) {
-        var a = AB[id], ps = pos(id), L = Sk.level(p, id), can = Sk.canBuy(p, id), lk = lv(p) < a.lvl, sel = st.ab === id, slot = p.slots.indexOf(id), cx = ps.x - cellW / 2 + 1, cy = ps.y - R - 6;
+        var a = AB[id], ps = pos(id), L = Sk.level(p, id), can = Sk.canBuy(p, id), lk = lv(p) < a.lvl, sel = st.ab === id && (st.picked || !st.sheetMode), slot = p.slots.indexOf(id), cx = ps.x - cellW / 2 + 1, cy = ps.y - R - 6;
         var state = lk ? 'lock' : L > 0 ? 'own' : can.ok ? 'avail' : 'lock';
         if (sel) slab(c, cx, cy, cellW - 2, rowH - 4, 8, 'raised', hex(a.col, 0.14)); else if (hov(env, cx, cy, cellW - 2, rowH - 4)) slab(c, cx, cy, cellW - 2, rowH - 4, 8, 'flat', 'rgba(255,230,160,0.06)');
         if (state === 'avail') { c.save(); c.globalAlpha = 0.35 + 0.3 * Math.sin(t * 4); c.strokeStyle = GOOD; c.lineWidth = 2; c.beginPath(); c.arc(ps.x, ps.y, R + 4, 0, TAU); c.stroke(); c.restore(); }
@@ -586,18 +588,18 @@
         var ly = ps.y + R + 11 + nl.length * lh + 3;
         if (L > 0) carve(c, 'LV ' + L, ps.x, ly, fs + 1.5, GOLD2, 'center', 'bold', 0.2);
         else if (can.ok) carve(c, 'LEARN', ps.x, ly, fs, GOOD, 'center', 'bold', 0.3);
-        else if (lk) carve(c, 'CHAR LV ' + a.lvl, ps.x, ly, fs, '#d98a6a', 'center', 'bold', 0);
+        else if (lk) carve(c, 'LV ' + a.lvl, ps.x, ly, fs, '#d98a6a', 'center', 'bold', 0);
         else carve(c, 'LOCKED', ps.x, ly, fs, '#d98a6a', 'center', 'bold', 0.2);
         env.tap(cx, cy, cellW - 2, rowH - 4, function () { st.ab = id; st.picked = true; st.view = 'tree'; if (st.sc.detail) st.sc.detail.v = 0; }, L >= 1 && !lk ? { drag: { id: id, from: -1 } } : null); // hold, then drag a learned spell onto a button 1-4 at the top
         if (can.ok) { // the Diablo-style + on the icon: one click, one level
           var qx = ps.x + R - 1, qy = ps.y - R + 2;
           c.save(); c.fillStyle = '#2f7a3a'; c.beginPath(); c.arc(qx, qy, 8.5, 0, TAU); c.fill(); c.lineWidth = 1.3; c.strokeStyle = '#d6ffbe'; c.stroke(); c.restore();
           carve(c, '+', qx, qy + 0.5, 13, '#fff', 'center', 'bold', 0);
-          env.tap(qx - 17, qy - 17, 34, 34, function () { st.ab = id; st.picked = true; learn(p, id); });
+          env.tap(qx - 12, qy - 12, 24, 24, function () { st.ab = id; st.picked = true; learn(p, id); });
         }
       });
       return py + 10 + rows * rowH + 8 + (padBottom || 0);
-    });
+    }, function () { st.picked = false; st.sheet = 0; }); // a tap on blank ground deselects: the bottom bar goes away
   }
 
   function detailBody(c, env, x, y, w, p, a) {
@@ -634,9 +636,11 @@
       extra: [['Hold the same button, aim, then release to cast the charged version. It is not a separate spell.', DIM]] }) + 8;
     // what levels do
     var dm = Sk.dmgMul(p, a.id), rm = Sk.radMul(p, a.id), cm = Sk.cdMul(p, a.id), nextEff = er >= 5 ? null : (Math.floor(L / 10) + 1) * 10;
-    var effTxt = a.eff.name + ': ' + a.eff.desc + '.', eh = blockH(c, effTxt, iw - 28, 12.5, 17), lvH = 34 + 3 * 26 + 12 + eh + 22;
-    section(c, x + 4, yy, iw, lvH, 'WHAT EACH LEVEL ADDS');
+    var facts = a.id === 'necromancer_spell2' && CC.TamedSouls && CC.TamedSouls.facts ? CC.TamedSouls.facts(p) : a.id === 'necromancer_spell1' && CC.TamedSouls && CC.TamedSouls.skeletonFacts ? CC.TamedSouls.skeletonFacts(p) : [];
+    var effTxt = a.eff.name + ': ' + a.eff.desc + '.', eh = blockH(c, effTxt, iw - 28, 12.5, 17), lvH = 34 + (facts.length + 3) * 26 + 12 + eh + 22;
+    section(c, x + 4, yy, iw, lvH, 'DETAILS');
     var ry = yy + 34;
+    facts.forEach(function (f) { plain(c, f[0], x + 16, ry + 11, 13, TEXT, 'left', 'bold'); plain(c, fit(c, f[1], iw - 130, 13.5, 'bold'), x + 120, ry + 11, 13.5, '#8fe07a', 'left', 'bold'); ry += 26; }); // summons: how many, health, damage, how long
     [['Damage', '×' + dm.toFixed(2), L < Sk.MAXLV ? 'next level +' + Math.round(Sk.nextDmgBonus(L) * 100) + '%' : ''], ['Reach', '×' + rm.toFixed(2), rm < 1.4 ? '+2% a level, up to +40%' : 'at its limit'], ['Cooldown', cm >= 1 ? 'normal' : '−' + Math.round((1 - cm) * 100) + '%', cm > 0.75 ? '−1% a level, up to −25%' : 'at its limit']].forEach(function (r) {
       plain(c, r[0], x + 16, ry + 11, 13, TEXT, 'left', 'bold'); plain(c, r[1], x + 100, ry + 11, 14, GOLD2, 'left', 'bold'); plain(c, fit(c, r[2], iw - 190, 11.5, 'normal'), x + iw - 6, ry + 11, 11.5, DIM, 'right'); ry += 26;
     });
@@ -752,57 +756,143 @@
     [['might', 0], ['precision', 0], ['executioner', 0], ['tough', 1], ['plating', 1]].forEach(function (r) { var nd = byId[r[0]]; if (nd && T.rank(p, nd.id) > 0) cols[r[1]].push(tl(nd.id)); }); // retired talents a hero already owns
     return cols;
   }
-  function trainCard(c, env, x, y, w, p, it, prev) {
-    var T = ST(), K = SK(), cc = classColor(p), iw = w - 20, t = now(), rank, cap, max, name, desc, cb, rune, shape = 'round', note = '', retired = false, buy;
-    if (it.kind === 'train') {
-      var tr = it.t; rank = (p.skills && p.skills.ranks['t:' + tr.id]) || 0; max = tr.max; cap = K.trainMax(p, tr); name = tr.name; desc = tr.desc; cb = K.canTrain(p, tr); rune = runeFor('t:' + tr.id);
-      buy = function () { if (K.train(p, tr)) { markFlash('t:' + tr.id); say(lastU, tr.name.toUpperCase() + ' RANK ' + ((p.skills.ranks['t:' + tr.id]) || 0) + '  ·  ' + T.points(p) + ' TRAINING POINTS LEFT'); queueSave(); } };
-      if (rank < max && cap < max) note = (rank >= cap ? 'Level cap for now. ' + cb.reason + '.' : 'Up to rank ' + cap + ' at your level (max ' + max + ').');
-    } else {
-      var nd = it.nd; rank = T.rank(p, nd.id); max = nd.max; cap = max; name = nd.name; desc = nd.desc; cb = T.canBuy(p, nd.id); rune = runeFor(nd.id); shape = nd.capstone ? 'diamond' : 'round'; retired = !!nd.retired;
-      buy = function () { if (T.buy(p, nd.id)) { markFlash(nd.id); say(lastU, nd.name.toUpperCase() + ' RANK ' + T.rank(p, nd.id) + '  ·  ' + T.points(p) + ' TRAINING POINTS LEFT'); queueSave(); } };
-      if (retired) note = 'Replaced by Training. You keep what you bought.'; else if (!cb.ok && rank < max) note = cb.reason + (cb.reason.indexOf('Needs') === 0 || cb.reason.indexOf('No ') === 0 ? '' : '') + '.';
-      if (!retired && lv(p) < nd.lvl) note = 'Needs character level ' + nd.lvl + '.';
-    }
-    var maxed = rank >= max, dh = blockH(c, desc, iw, 12.5, 17), nh = note ? blockH(c, note, iw, 12, 16) + 4 : 0, h = 56 + dh + nh + 8;
-    var state = maxed ? 'max' : rank > 0 ? 'own' : cb.ok ? 'avail' : 'lock';
-    slab(c, x, y, w, h, 8, cb.ok ? 'raised' : 'inset', cb.ok ? 'rgba(155,227,107,0.07)' : null);
-    medal(c, x + 24, y + 28, 15, { state: state, rune: rune, col: cc, shape: shape, t: t });
-    flashRing(c, it.kind === 'train' ? 't:' + it.id : it.id, x + 24, y + 28, 15);
-    carve(c, fit(c, name, w - 44 - 56, 13.5), x + 46, y + 18, 13.5, rank > 0 ? GOLD2 : TEXT, 'left', 'bold', 0.2);
-    plain(c, 'RANK ' + rank + ' / ' + (it.kind === 'train' ? cap : max), x + 46, y + 40, 11.5, rank > 0 ? GOLD2 : DIM, 'left', 'bold');
-    button(c, env, x + w - 54, y + 6, 48, 48, maxed ? 'MAX' : '+', buy, { on: cb.ok, px: maxed ? 11 : 24, tint: cb.ok ? GOOD : null, col: cb.ok ? '#d6ffbe' : GOLD2 });
-    var yy = y + 56; yy += block(c, desc, x + 10, yy, iw, 12.5, TEXT, 17);
-    if (note) block(c, note, x + 10, yy + 4, iw, 12, cb.ok ? '#bfe9a8' : '#e0a890', 16);
-    return h;
-  }
+  /* ---------- PASSIVES and MASTERIES: icon trees, like the spell tree ---------- */
+  function itemKey(it) { return it.kind + ':' + it.id; }
   function itemOk(p, it) { return it.kind === 'train' ? SK().canTrain(p, it.t).ok : ST().canBuy(p, it.id).ok; }
-  function trainingTab(c, hit, U, x, y, w, h, p) { // four category tabs across the top, then that category's cards
-    var cols0 = trainItems(p), T = ST(), env0 = fixedEnv(hit, U), titles = w >= 520 ? ['OFFENSE', 'DEFENSE', 'UTILITY', 'CLASS MASTERY'] : ['OFFENSE', 'DEFENSE', 'UTILITY', 'MASTERY'], gap = 4, tw = (w - gap * 3) / 4, k, t = now(), cc = classColor(p);
-    st.cat = clamp(st.cat | 0, 0, 3);
-    for (k = 0; k < 4; k++) (function (kk) {
-      var tx = x + kk * (tw + gap), on = st.cat === kk, ok = cols0[kk].some(function (it) { return itemOk(p, it); }), hv = hov(env0, tx, y, tw, 44);
-      slab(c, tx, y + (on ? 0 : 3), tw, on ? 44 : 41, 7, on ? 'raised' : 'inset', hv && !on ? 'rgba(255,230,160,0.1)' : null);
-      if (on) { c.save(); c.fillStyle = kk === 3 ? cc : GOLD; c.shadowColor = c.fillStyle; c.shadowBlur = 8; c.fillRect(tx + 8, y + 40, tw - 16, 3); c.restore(); }
-      carve(c, fit(c, titles[kk], tw - 10, tw < 100 ? 11.5 : 13), tx + tw / 2, y + (on ? 21 : 24), tw < 100 ? 11.5 : 13, on ? GOLD2 : DIM, 'center', 'bold', 0.3);
-      if (ok && !on) { c.fillStyle = 'rgba(155,227,107,' + (0.6 + 0.4 * Math.sin(t * 4)) + ')'; c.beginPath(); c.arc(tx + tw - 10, y + 12, 4.5, 0, TAU); c.fill(); }
-      env0.tap(tx, y, tw, 44, function () { st.cat = kk; if (st.sc.training) st.sc.training.v = 0; });
-    })(k);
-    var py0 = y + 50;
-    pane(c, hit, U, 'training', x, py0, w, h - 50, function (env, px, py, pw) {
-      var inner = pw - 8, list = cols0[st.cat], cols = inner >= 760 ? 3 : inner >= 460 ? 2 : 1, gp = 8, bw = (inner - gp * (cols - 1)) / cols, per = Math.ceil(list.length / cols), yy0 = py + 2, bottom = yy0, ci;
-      if (st.cat === 3) { slab(c, px, yy0, inner, 36, 8, 'flat'); carve(c, T.colTitle(p.classId, 3).toUpperCase(), px + 12, yy0 + 18, 14, cc, 'left', 'bold', 1); plain(c, 'your class skills', px + inner - 10, yy0 + 18, 12, DIM, 'right'); yy0 += 44; }
-      for (ci = 0; ci < cols; ci++) {
-        var bx = px + ci * (bw + gp), cy = yy0, part = list.slice(ci * per, (ci + 1) * per);
-        part.forEach(function (it, n) {
-          var hh = trainCard(c, env, bx, cy, bw, p, it, null), nxt = part[n + 1], link = nxt && nxt.kind === 'talent' && nxt.nd.parent === it.id; // an arrow where one talent leads to the next
-          if (link) { var on = it.kind === 'talent' && T.rank(p, it.id) > 0; c.save(); c.strokeStyle = on ? GOLD : 'rgba(255,240,205,0.3)'; c.fillStyle = c.strokeStyle; c.lineWidth = on ? 3 : 2; c.beginPath(); c.moveTo(bx + 24, cy + hh); c.lineTo(bx + 24, cy + hh + 11); c.stroke(); c.beginPath(); c.moveTo(bx + 18, cy + hh + 7); c.lineTo(bx + 30, cy + hh + 7); c.lineTo(bx + 24, cy + hh + 13); c.closePath(); c.fill(); c.restore(); cy += hh + 12; }
-          else cy += hh + 8;
-        });
-        bottom = Math.max(bottom, cy);
+  function itemInfo(p, it) { // everything the tree and its page need to know about one passive
+    var T = ST(), K = SK(), o = { it: it, key: itemKey(it), reqs: [], note: '' }, pts = T.points(p), nd, tr;
+    if (it.kind === 'train') {
+      tr = it.t; o.name = tr.name; o.desc = tr.desc; o.rank = (p.skills && p.skills.ranks['t:' + tr.id]) || 0; o.max = tr.max; o.cap = K.trainMax(p, tr); o.cb = K.canTrain(p, tr); o.rune = runeFor('t:' + tr.id); o.shape = 'round';
+      o.buy = function () { if (K.train(p, tr)) { markFlash(o.key); say(lastU, tr.name.toUpperCase() + ' RANK ' + ((p.skills.ranks['t:' + tr.id]) || 0) + '  ·  ' + T.points(p) + ' TRAINING POINTS LEFT'); queueSave(); } };
+      if (o.rank < o.max) o.reqs.push([o.rank < o.cap, o.rank < o.cap ? 'Rank ' + (o.rank + 1) + ' is open at your level' : 'Rank ' + (o.rank + 1) + ' opens at character level ' + K.trainNext(tr, o.rank)]);
+      o.note = 'You may own ' + o.cap + ' ranks at your level, up to ' + o.max + ' as you grow.';
+    } else {
+      nd = it.nd; o.name = nd.name; o.desc = nd.desc; o.rank = T.rank(p, nd.id); o.max = nd.max; o.cap = nd.max; o.cb = T.canBuy(p, nd.id); o.rune = runeFor(nd.id); o.shape = nd.capstone ? 'diamond' : 'round'; o.retired = !!nd.retired;
+      o.buy = function () { if (T.buy(p, nd.id)) { markFlash(o.key); say(lastU, nd.name.toUpperCase() + ' RANK ' + T.rank(p, nd.id) + '  ·  ' + T.points(p) + ' TRAINING POINTS LEFT'); queueSave(); } };
+      if (o.retired) o.note = 'Replaced by Training. You keep what you bought.';
+      else {
+        o.reqs.push([lv(p) >= nd.lvl, 'Character level ' + nd.lvl + (lv(p) < nd.lvl ? '  (you are ' + lv(p) + ')' : '')]);
+        if (nd.parent) { var pn = T.node(p.classId, nd.parent); o.reqs.push([T.rank(p, nd.parent) >= 1, 'Learn ' + (pn ? pn.name : nd.parent) + ' first']); }
+        if (nd.req) o.reqs.push([T.rank(p, 't:' + nd.req.t) >= nd.req.r, nd.req.name + ' rank ' + nd.req.r + ' in Passives  (you have ' + T.rank(p, 't:' + nd.req.t) + ')']);
       }
-      return bottom + 4;
+    }
+    if (!o.retired && o.rank < o.max) o.reqs.push([pts >= 1, '1 training point  (you have ' + pts + ')']);
+    o.current = o.retired ? '' : curText(p, it.kind === 'talent' ? 'talent:' + it.id.replace(/^m_/, 'm_') : o.key, o.rank, o.desc);
+    return o;
+  }
+  // "+4% max health per rank" -> what you have right now, from the real stats (green)
+  function curText(p, key, r, desc) {
+    var m = p.mods || {}, st2 = p.stats || {}, baseHp = (p.maxHp || 0) / (1 + (m.hpPct || 0)), baseDmg = (st2.dmg || 0) / (1 + (m.dmgPct || 0)), n = function (v) { return String(Math.round(v * 10) / 10); };
+    switch (key) {
+      case 'train:might': return '+' + n(3 * r) + '% damage  ·  +' + Math.round(baseDmg * 0.03 * r) + ' damage';
+      case 'train:vigor': return '+' + n(4 * r) + '% max health  ·  +' + Math.round(baseHp * 0.04 * r) + ' Health';
+      case 'train:ferocity': return '+' + n(4 * r) + '% crit damage';
+      case 'train:accuracy': return '+' + n(0.6 * r) + '% crit chance';
+      case 'train:tempo': return '+' + n(r) + '% cooldown reduction';
+      case 'train:sorcery': return '+' + n(3 * r) + '% damage on all spells';
+      case 'train:bulwark': return '+' + n(r) + ' armor';
+      case 'talent:bloodlust': return r ? '+10% damage  ·  heal 4% of damage dealt' : '+0% damage';
+      case 'talent:mending': return '+' + n(1.5 * r) + ' health per second';
+      case 'talent:unbreakable': return r ? '+20% max health  ·  +' + Math.round(baseHp * 0.2) + ' Health  ·  +3 armor' : '+0 Health';
+      case 'talent:swift': return '+' + n(5 * r) + '% move speed';
+      case 'talent:focus': return '-' + n(5 * r) + '% cooldowns  ·  +' + n(35 * r) + '% dash landing damage';
+      case 'talent:scholar': return r ? '+15% experience' : '+0% experience';
+      case 'talent:quickening': return r ? '-10% cooldowns  ·  +10% speed  ·  +30% dash landing damage' : '';
+      case 'talent:m_harvest': return [0, 3, 5, 7, 10][Math.min(4, r)] + '% chance per Soul Harvest';
+      case 'talent:m_bone': return '+' + n(25 * r) + '% skeleton damage';
+      case 'talent:m_drain': return '+' + n(25 * r) + '% tamed soul damage';
+      case 'talent:m_legion': return '+' + 2 * r + ' skeleton cap';
+      case 'talent:m_deadly': return '+' + n(50 * r) + '% skeleton damage';
+      case 'talent:m_rhythm': case 'talent:m_tempo': case 'talent:m_flow': return '-' + n(10 * r) + '% spell cooldowns';
+    }
+    var pm = /([+-]?)(\d+(?:\.\d+)?)%/.exec(desc || '');
+    if (pm && /per rank/.test(desc)) return desc.replace(/ per rank/, '').replace(pm[0], pm[1] + n(parseFloat(pm[2]) * r) + '%'); // any other "X% per rank" line, scaled to your rank
+    return '';
+  }
+  var PASSIVE_POS = { 'train:might': [0, 0], 'train:ferocity': [1, 0], 'talent:bloodlust': [0, 1], 'train:accuracy': [1, 1], 'train:sorcery': [1, 2],
+    'train:vigor': [2, 0], 'train:bulwark': [3, 0], 'talent:mending': [2, 1], 'talent:unbreakable': [2, 2],
+    'talent:swift': [4, 0], 'train:tempo': [5, 0], 'talent:focus': [4, 1], 'talent:scholar': [4, 2], 'talent:quickening': [4, 3],
+    'talent:might': [0, 3], 'talent:precision': [1, 3], 'talent:executioner': [0, 4], 'talent:tough': [2, 3], 'talent:plating': [3, 3] }; // (the last five are retired talents a hero already owns)
+  var MASTERY_SNAKE = [[0, 0], [1, 0], [2, 0], [2, 1], [1, 1], [0, 1]]; // the class chain winds through three columns
+  function pModel(p, mode) {
+    var cols = trainItems(p), T = ST(), nodes = [], byKey = {}, heads = [], k = 0;
+    var list = mode === 'masteries' ? cols[3] : cols[0].concat(cols[1], cols[2]);
+    list.forEach(function (it) {
+      var key = itemKey(it), pos = mode === 'masteries' ? (it.id === 'm_harvest' ? [1, 2] : (MASTERY_SNAKE[k++] || [k, 2])) : PASSIVE_POS[key] || [0, 5];
+      var n = { key: key, it: it, c: pos[0], r: pos[1], req: [], info: itemInfo(p, it) };
+      if (it.kind === 'talent') { if (it.nd.parent) n.req.push('talent:' + it.nd.parent); if (it.nd.req) n.req.push('train:' + it.nd.req.t); }
+      nodes.push(n); byKey[key] = n;
     });
+    if (mode === 'masteries') heads.push({ c0: 0, c1: 2, label: T.colTitle(p.classId, 3).toUpperCase() });
+    else heads.push({ c0: 0, c1: 1, label: 'OFFENSE' }, { c0: 2, c1: 3, label: 'DEFENSE' }, { c0: 4, c1: 5, label: 'UTILITY' });
+    return { nodes: nodes, byKey: byKey, heads: heads };
+  }
+  function ptreePane(c, hit, U, x, y, w, h, p, M, mode, padBottom) {
+    var t = now(), cc = classColor(p), cols = 1, rows = 1; M.nodes.forEach(function (n) { cols = Math.max(cols, n.c + 1); rows = Math.max(rows, n.r + 1); });
+    pane(c, hit, U, 'ptree-' + mode, x, y, w, h, function (env, px, py, pw) {
+      var headH = 22, Z = clamp((h - 18 - headH - (padBottom || 0)) / (rows * 122), TREE_ZOOM_MIN, TREE_ZOOM), base = clamp((pw - 12) / cols, 66, 124), cellW = base, rowH = 122 * Z, R = (base < 82 ? 20 : 24) * Z, ox = px + Math.max(6, (pw - cols * cellW) / 2), fs = Math.max(9, 11.5 * Z + 2), lh = fs + 2;
+      function pos(n) { return { x: ox + (n.c + 0.5) * cellW, y: py + headH + 8 + n.r * rowH + R + 6 }; }
+      M.heads.forEach(function (hd) { var x0 = ox + hd.c0 * cellW + 4, x1 = ox + (hd.c1 + 1) * cellW - 4; slab(c, x0, py + 2, x1 - x0, 18, 6, 'flat'); carve(c, hd.label, (x0 + x1) / 2, py + 11.5, 11, GOLD2, 'center', 'bold', 1); });
+      M.nodes.forEach(function (n) { n.req.forEach(function (rk) { var q = M.byKey[rk]; if (q) arrow(c, pos(q), pos(n), R, q.info.rank > 0); }); });
+      M.nodes.forEach(function (n) {
+        var o = n.info, ps = pos(n), maxed = o.rank >= o.max, sel = st.psel[mode] === n.key && (st.picked || !st.sheetMode), cx = ps.x - cellW / 2 + 1, cy = ps.y - R - 6;
+        var state = maxed ? 'max' : o.rank > 0 ? 'own' : o.cb.ok ? 'avail' : 'lock';
+        if (sel) slab(c, cx, cy, cellW - 2, rowH - 4, 8, 'raised', hex(cc, 0.14)); else if (hov(env, cx, cy, cellW - 2, rowH - 4)) slab(c, cx, cy, cellW - 2, rowH - 4, 8, 'flat', 'rgba(255,230,160,0.06)');
+        if (state === 'avail') { c.save(); c.globalAlpha = 0.35 + 0.3 * Math.sin(t * 4); c.strokeStyle = GOOD; c.lineWidth = 2; c.beginPath(); c.arc(ps.x, ps.y, R + 4, 0, TAU); c.stroke(); c.restore(); }
+        medal(c, ps.x, ps.y, R, { state: state, rune: o.rune, col: cc, shape: o.shape, sel: sel, t: t });
+        flashRing(c, o.key, ps.x, ps.y, R);
+        var nl = wrap(c, o.name, cellW - 2, fs, 'bold'); if (nl.length > 2) nl = [fit(c, nl[0], cellW - 2, fs), fit(c, nl.slice(1).join(' '), cellW - 2, fs)];
+        nl.forEach(function (ln, i) { carve(c, ln, ps.x, ps.y + R + 11 + i * lh, fs, o.rank > 0 ? TEXT : '#a89c88', 'center', 'bold', 0); });
+        var ly = ps.y + R + 11 + nl.length * lh + 3;
+        carve(c, maxed ? 'MAX' : o.rank + ' / ' + (n.it.kind === 'train' ? o.cap : o.max), ps.x, ly, fs + 1.5, o.rank > 0 ? GOLD2 : (o.cb.ok ? GOOD : '#8a7c6c'), 'center', 'bold', 0.2);
+        env.tap(cx, cy, cellW - 2, rowH - 4, function () { st.psel[mode] = n.key; st.picked = true; if (st.sc.pdetail) st.sc.pdetail.v = 0; });
+        if (o.cb.ok) { // the + on the icon: one click, one rank
+          var qx = ps.x + R - 1, qy = ps.y - R + 2;
+          c.save(); c.fillStyle = '#2f7a3a'; c.beginPath(); c.arc(qx, qy, 8.5, 0, TAU); c.fill(); c.lineWidth = 1.3; c.strokeStyle = '#d6ffbe'; c.stroke(); c.restore();
+          carve(c, '+', qx, qy + 0.5, 13, '#fff', 'center', 'bold', 0);
+          env.tap(qx - 12, qy - 12, 24, 24, function () { st.psel[mode] = n.key; st.picked = true; o.buy(); });
+        }
+      });
+      return py + headH + 8 + rows * rowH + 8 + (padBottom || 0);
+    }, function () { st.picked = false; st.sheet = 0; });
+  }
+  function pDetailPane(c, hit, U, x, y, w, h, p, o, sheet) { // the passive's page: bar (name, rank, button) and below it what it does and what it needs
+    var env = fixedEnv(hit, U), cc = classColor(p), hh = 66, maxed = o.rank >= o.max, bw = sheet ? 98 : 112, tgW = sheet ? 80 : 0, nameW = w - 60 - bw - 18 - (tgW ? tgW + 6 : 0), t = now();
+    slab(c, x, y, w, hh, 8, 'raised', hex(cc, 0.1));
+    medal(c, x + 32, y + 33, 20, { state: maxed ? 'max' : o.rank > 0 ? 'own' : o.cb.ok ? 'avail' : 'lock', rune: o.rune, col: cc, shape: o.shape, t: t });
+    carve(c, fit(c, o.name, nameW, 17), x + 60, y + 22, 17, o.rank > 0 ? GOLD2 : TEXT, 'left', 'bold', 0.3);
+    plain(c, 'RANK ' + o.rank + ' / ' + (o.it.kind === 'train' ? o.cap : o.max) + (o.it.kind === 'train' && o.cap < o.max ? '  (max ' + o.max + ')' : ''), x + 60, y + 46, 13, o.rank > 0 ? GOLD2 : DIM, 'left', 'bold');
+    button(c, env, x + w - bw - 8, y + 9, bw, 48, maxed ? 'MAX' : o.rank < 1 ? 'LEARN' : 'UPGRADE', o.buy, { on: o.cb.ok, px: 14, tint: o.cb.ok ? GOOD : null, col: o.cb.ok ? '#d6ffbe' : GOLD2, sub: o.cb.ok ? '+1 · 1 point' : null });
+    if (tgW) { var tx0 = x + w - bw - 8 - tgW - 6, open = st.sheet === 1; button(c, env, tx0, y + 9, tgW, 48, '', function () { st.sheet = open ? 0 : 1; }, { on: true }); vchev(c, tx0 + tgW / 2, y + 22, 12, !open, GOLD2); carve(c, 'DETAILS', tx0 + tgW / 2, y + 41, 11.5, GOLD2, 'center', 'bold', 0.4); }
+    if (h - hh - 6 > 40) pane(c, hit, U, 'pdetail', x, y + hh + 6, w, h - hh - 6, function (env2, px, py, pw) { // just the details: what it does, then what you have now (green), and why it is locked if it is
+      var iw = pw - 8, yy = py + 2, why = !o.retired && o.rank < o.max && !o.cb.ok ? o.cb.reason + '.' : '';
+      var dh = blockH(c, o.desc, iw - 24, 14, 20), ch = o.current ? blockH(c, o.current, iw - 24, 14, 20) + 6 : 0, wh = why ? blockH(c, why, iw - 24, 12.5, 17) + 8 : 0, bh = 16 + dh + ch + wh + 10;
+      slab(c, px + 4, yy, iw, bh, 8, 'inset'); var ty = yy + 14;
+      ty += block(c, o.desc, px + 16, ty, iw - 24, 14, TEXT, 20) + 6;
+      if (o.current) ty += block(c, o.current, px + 16, ty, iw - 24, 14, '#8fe07a', 20, 'bold') + 6;
+      if (why) block(c, why, px + 16, ty + 2, iw - 24, 12.5, '#e0a890', 17);
+      return yy + bh + 8;
+    });
+  }
+  function passiveTab(c, hit, U, x, y, w, h, p, mode) {
+    var M = pModel(p, mode), wide = w >= 600, sheetMode = !wide || h < 330;
+    st.narrow = !wide; st.sheetMode = sheetMode;
+    var key = st.psel[mode]; if (!key || !M.byKey[key]) key = st.psel[mode] = M.nodes[0].key;
+    var o = M.byKey[key].info;
+    if (!sheetMode) {
+      var lw = clamp(Math.round(w * 0.5), 260, 520), gap = 8;
+      ptreePane(c, hit, U, x, y, lw, h, p, M, mode, 0); pDetailPane(c, hit, U, x + lw + gap, y, w - lw - gap, h, p, o, false);
+      return;
+    }
+    var barH = 66, tgt = st.picked && st.sheet ? 1 : 0, tn = now(), dt = Math.min(0.1, tn - (st.sheetAt || tn));
+    st.sheetAt = tn; st.sheetT += (tgt - st.sheetT) * Math.min(1, dt * 14); if (Math.abs(tgt - st.sheetT) < 0.01) st.sheetT = tgt;
+    ptreePane(c, hit, U, x, y, w, h, p, M, mode, st.picked ? barH + 12 : 6);
+    if (st.picked) {
+      var top = y + (h - barH) * (1 - st.sheetT), ph = y + h - top;
+      slab(c, x, top - 3, w, ph + 3, 9, 'flat'); slab(c, x, top - 3, w, ph + 3, 9, 'raised');
+      gest(hit, x, top - 3, w, ph + 3, null, null, null);
+      pDetailPane(c, hit, U, x, top, w, ph, p, o, true);
+    }
   }
 
   /* ---------- header, tabs and the screen ---------- */
@@ -818,21 +908,22 @@
     carve(c, label, x + w / 2, y + h - 9, 10, n > 0 ? '#d6ffbe' : DIM, 'center', 'bold', 0.3);
     env.tap(x, y, w, h, cb);
   }
-  var TABS = [['abilities', 'ABILITIES'], ['training', 'TRAINING']];
+  var TABS = [['abilities', 'SPELLS'], ['passives', 'PASSIVES'], ['masteries', 'MASTERIES']];
+  function goTab(id) { if (st.tab !== id) { st.tab = id; st.picked = false; st.sheet = 0; st.sheetT = 0; } }
   function tabRow(c, hit, U, x, y, w, p) {
-    var tw = (w - 4) / 2, mark = anyAffordable(p), t = now(), env = fixedEnv(hit, U), cc = classColor(p);
+    var tw = (w - 8) / 3, mark = anyAffordable(p), t = now(), env = fixedEnv(hit, U), cc = classColor(p);
     TABS.forEach(function (tb, i) {
       var tx = x + i * (tw + 4), on = st.tab === tb[0], hv = hov(env, tx, y, tw, 44);
       slab(c, tx, y + (on ? 0 : 3), tw, on ? 44 : 41, 7, on ? 'raised' : 'inset', hv && !on ? 'rgba(255,230,160,0.1)' : null);
       if (on) { c.save(); c.fillStyle = cc; c.shadowColor = cc; c.shadowBlur = 8; c.fillRect(tx + 10, y + 40, tw - 20, 3); c.restore(); }
-      carve(c, tb[1], tx + tw / 2, y + (on ? 21 : 24), tw < 120 ? 12 : 14, on ? GOLD2 : DIM, 'center', 'bold', tw < 120 ? 0.2 : 1);
+      carve(c, tb[1], tx + tw / 2, y + (on ? 21 : 24), tw < 130 ? 12 : 14, on ? GOLD2 : DIM, 'center', 'bold', tw < 130 ? 0.2 : 1);
       if (mark[tb[0]] && !on) { c.fillStyle = 'rgba(155,227,107,' + (0.6 + 0.4 * Math.sin(t * 4)) + ')'; c.beginPath(); c.arc(tx + tw - 12, y + 14, 4.5, 0, TAU); c.fill(); }
-      env.tap(tx, y, tw, 44, function () { st.tab = tb[0]; });
+      env.tap(tx, y, tw, 44, function () { goTab(tb[0]); });
     });
   }
   function ensureHero(p) {
     if (st.hero === p && st.cls === p.classId) return;
-    st.hero = p; st.cls = p.classId; st.view = 'tree'; st.ab = null; st.picked = false; st.sheet = 0; st.sheetT = 0; st.chgLook = null; st.sc = {}; G = null;
+    st.hero = p; st.cls = p.classId; st.view = 'tree'; st.ab = null; st.psel = { passives: null, masteries: null }; st.picked = false; st.sheet = 0; st.sheetT = 0; st.chgLook = null; st.sc = {}; G = null;
   }
   S.draw = function (c, hit, x, y, w, h, p, U) {
     if (!p) { plain(c, 'No hero yet', x + w / 2, y + h / 2, 14, DIM, 'center'); return; }
@@ -844,19 +935,19 @@
     if (compact) { // short landscape phones: one row holds who you are, the tabs and both point pools
       var lw = 150, rw = 168;
       idBlock(c, x, y, p, true); tabRow(c, hit, U, x + lw, y, w - lw - rw, p);
-      poolChip(c, env, x + w - rw + 4, y + 3, 78, 40, sp, 'SKILL POINTS', st.tab === 'abilities', function () { st.tab = 'abilities'; });
-      poolChip(c, env, x + w - 82, y + 3, 82, 40, tp, 'TRAINING', st.tab === 'training', function () { st.tab = 'training'; });
+      poolChip(c, env, x + w - rw + 4, y + 3, 78, 40, sp, 'SKILL POINTS', st.tab === 'abilities', function () { goTab('abilities'); });
+      poolChip(c, env, x + w - 82, y + 3, 82, 40, tp, 'TRAINING', st.tab !== 'abilities', function () { goTab('passives'); });
       by = y + 50;
     } else {
       idBlock(c, x, y, p, false);
-      poolChip(c, env, x + w - 192, y, 94, 42, sp, 'SKILL POINTS', st.tab === 'abilities', function () { st.tab = 'abilities'; });
-      poolChip(c, env, x + w - 94, y, 94, 42, tp, 'TRAINING POINTS', st.tab === 'training', function () { st.tab = 'training'; });
+      poolChip(c, env, x + w - 192, y, 94, 42, sp, 'SKILL POINTS', st.tab === 'abilities', function () { goTab('abilities'); });
+      poolChip(c, env, x + w - 94, y, 94, 42, tp, 'TRAINING POINTS', st.tab !== 'abilities', function () { goTab('passives'); });
       tabRow(c, hit, U, x, y + 48, w, p);
       by = y + 48 + 50;
     }
     var bh = y + h - by;
     c.save();
-    if (st.tab === 'training') trainingTab(c, hit, U, x, by, w, bh, p); else abilitiesTab(c, hit, U, x, by, w, bh, p);
+    if (st.tab === 'passives' || st.tab === 'masteries') passiveTab(c, hit, U, x, by, w, bh, p, st.tab); else abilitiesTab(c, hit, U, x, by, w, bh, p);
     c.restore();
     if (st.drag && SK().AB[st.drag.id]) { var dab = SK().AB[st.drag.id]; c.save(); c.globalAlpha = 0.95; c.shadowColor = dab.col; c.shadowBlur = 14; iconBadge(c, st.drag.x, st.drag.y - 14, 22, dab, 'own', true, now()); c.shadowBlur = 0; carve(c, dab.name.toUpperCase(), st.drag.x, st.drag.y + 20, 12, GOLD2, 'center', 'bold', 0.4); c.restore(); }
     if (st.toast && now() - st.toast.t < 2.4) { // a short message that fades
@@ -864,19 +955,19 @@
     }
     c.restore();
   };
-  S.key = function (code) { // 1 / 2 switch Abilities / Training
-    var i = ['Digit1', 'Digit2', 'Numpad1', 'Numpad2'].indexOf(code);
+  S.key = function (code) { // 1 / 2 / 3 switch Abilities / Passives / Masteries
+    var i = ['Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3'].indexOf(code);
     if (i < 0) return false;
-    st.tab = TABS[i % 2][0]; return true;
+    goTab(TABS[i % 3][0]); return true;
   };
   S.back = function () { // Escape: close the details sheet, or leave the attack picker, before the window closes
     if (st.tab === 'abilities' && st.view === 'charge') { st.view = 'tree'; return true; }
-    if (st.tab === 'abilities' && st.sheet) { st.sheet = 0; return true; }
+    if (st.sheet) { st.sheet = 0; return true; }
     return false;
   };
   S.onOpen = function () { st.tab = 'abilities'; st.picked = false; st.sheet = 0; st.sheetT = 0; G = null; }; // Skills always opens on Abilities; the selection and scroll stay
-  S.title = function () { return st.tab === 'training' ? 'TRAINING' : 'ABILITIES'; };
-  S.setTab = function (id) { if (TABS.some(function (t) { return t[0] === id; })) st.tab = id; };
+  S.title = function () { return st.tab === 'passives' ? 'PASSIVES' : st.tab === 'masteries' ? 'MASTERIES' : 'SPELLS'; };
+  S.setTab = function (id) { if (id === 'training') id = 'passives'; if (TABS.some(function (t) { return t[0] === id; })) goTab(id); };
   S.state = function () { return st; };
   S.dragEnd = S.dragEnd; // (taps fire on release; see gest above)
   S.icon = function (c, a, cx, cy, R, state) { iconBadge(c, cx, cy, R, a, state || 'own', false, now()); }; // the spell's pictogram, for other screens

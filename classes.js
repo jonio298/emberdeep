@@ -52,7 +52,7 @@
     wizard: { name: 'Wizard', color: '#5cc8ff', hp: 55, hpL: 8, mana: 120, manaL: 10, dmg: 10, dmgL: 2.2, speed: 88, armor: 0, crit: 0.08,
       spells: ['Fire', 'Frost'], cost: { spell1: 20, spell2: 25 }, cdMax: { attack: 0.42, spell1: 2.5, spell2: 7, dash: 2.5 } },
     necromancer: { name: 'Necromancer', color: '#a46bff', hp: 65, hpL: 10, mana: 100, manaL: 8, dmg: 8, dmgL: 1.65, speed: 86, armor: 1, crit: 0.05,
-      spells: ['Raise', 'Drain'], cost: { spell1: 25, spell2: 15 }, cdMax: { attack: 0.45, spell1: 5, spell2: 4, dash: 2.5 } },
+      spells: ['Raise', 'Souls'], cost: { spell1: 25, spell2: 40 }, cdMax: { attack: 0.45, spell1: 5, spell2: 120, dash: 2.5 } }, // the second spell is Summon Tamed Souls (tamedsouls.js): 2 minute cooldown
     thief: { name: 'Thief', color: '#7de0b8', hp: 60, hpL: 9, mana: 70, manaL: 5, dmg: 9, dmgL: 1.9, speed: 108, armor: 1, crit: 0.15,
       spells: ['Knives', 'Smoke'], cost: { spell1: 12, spell2: 20 }, cdMax: { attack: 0.24, spell1: 2.2, spell2: 8, dash: 1.6 } }
   };
@@ -152,6 +152,7 @@
     if (p.maxHp > oldHp) p.hp += p.maxHp - oldHp;
     if (p.maxMana > oldMana) p.mana += p.maxMana - oldMana;
     p.hp = Math.min(p.hp, p.maxHp); p.mana = Math.min(p.mana, p.maxMana);
+    if (p.cost && d.cost) { p.cost.spell1 = d.cost.spell1; p.cost.spell2 = d.cost.spell2; } // older saves pick up changed spell costs
     for (var c in d.cdMax) p.cdMax[c] = d.cdMax[c] * (1 - p.stats.cdr) * ((c === 'spell1' || c === 'spell2') ? (1 - Math.min(0.5, m.spellCdr || 0)) * (CC.Skills ? CC.Skills.cdMul(p, c) : 1) : 1);
   }
 
@@ -297,6 +298,7 @@
         p.souls = 0;
         raise(p, 1, true);
         fxText(p.x, p.y - 24, 'SOUL HARVEST', '#7dff9a', 11);
+        if (CC.TamedSouls && CC.TamedSouls.onHarvest) CC.TamedSouls.onHarvest(p, e); // the Soul Harvest mastery: a chance to tame the soul too
       }
     }
   }
@@ -845,13 +847,11 @@
       else if (CC.Vfx) { radial(p, p.x, p.y, 56, 0.4 * sm(p, 2), 'smoke', 2.5, 0.5); p.iframes = Math.max(p.iframes, 0.5); CC.Vfx.spawn('smokeBomb', p.x, p.y, 56, {}); }
       else { addFx({ kind: 'ring', x: p.x, y: p.y, r: 56, t: 0.5, max: 0.5, col: '#8a90a8' }); addFx({ kind: 'puff', x: p.x, y: p.y, r: 22, t: 0.5, max: 0.5, col: '#5a5f78' }); fxBurst(p.x, p.y, '#8a90a8', 16, 90); }
       p.castFlash = 0.3;
-    } else { // life drain
-      var t = nearest(p.x, p.y, 110);
-      if (!t) { if (noManaT <= 0) { fxText(p.x, p.y - 18, 'No target', '#aaa', 10); noManaT = 0.6; } return; }
+    } else { // summon tamed souls (tamedsouls.js): three souls that never expire; a summon only fills the missing places and mends the rest
+      if (!CC.TamedSouls || !CC.TamedSouls.canSummon(p)) { if (noManaT <= 0) { fxText(p.x, p.y - 18, 'Your souls are all here', '#9bffb4', 10); noManaT = 0.6; } return; }
       if (!spend(p, 'spell2')) return;
-      if (CC.DrainChain) CC.DrainChain.start(p, t); // a channelled chain: pulses of damage and healing for about 2.4 s
-      else { var dealt = hitEnemy(t, p.stats.dmg * 1.7 * sm(p, 2), 'drain'); heal(p, dealt * (0.38 + 0.27 * (p.flags.vampirism || 0))); addFx({ kind: 'beam', x: p.x, y: p.y, x2: t.x, y2: t.y, t: 0.3, max: 0.3, col: '#7dff9a', ref: t }); }
-      p.castFlash = 0.3; p.face = t.x >= p.x ? 1 : -1;
+      CC.TamedSouls.summon(p);
+      p.castFlash = 0.3;
     }
     p.cd.spell2 = p.cdMax.spell2;
   }
@@ -1023,7 +1023,7 @@
       for (k = 0; k < l.length; k++) { // enemies chew on skeletons they touch
         var en = l[k]; if (!alive(en)) continue;
         var cx = en.x - m.x, cy = en.y - m.y, rr = (en.r || 8) + m.r + 2;
-        if (cx * cx + cy * cy <= rr * rr) m.hp -= Math.min(en.contactDmg || en.dmg || 5, 12) * 1.5 * dt;
+        if (cx * cx + cy * cy <= rr * rr && !m.frenzy) m.hp -= Math.min(en.contactDmg || en.dmg || 5, 12) * 1.5 * dt; // (a frenzied skeleton cannot be chewed on)
       }
       if (m.life <= 0 || m.hp <= 0) {
         addFx({ kind: 'puff', x: m.x, y: m.y, r: 14, t: 0.4, max: 0.4, col: '#e8e6d0' });
@@ -1031,6 +1031,7 @@
         minions.splice(i, 1);
         continue;
       }
+      if (m.frenzy && CC.TamedSouls && CC.TamedSouls.skeletonStep(m, dt, p)) continue; // Skeleton Frenzy: it dashes and slashes inside the circle
       var t = nearest(m.x, m.y, 150), dx, dy, d;
       if (t) {
         dx = t.x - m.x; dy = t.y - m.y; d = Math.sqrt(dx * dx + dy * dy) || 1;

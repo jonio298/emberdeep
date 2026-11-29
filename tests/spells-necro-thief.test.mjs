@@ -40,22 +40,10 @@ test('necromancer: all five pairs are registered with a longer, pricier charge',
     const p = pairs.get(id);
     assert.ok(p && typeof p.charge === 'function', id);
     assert.ok(p.manaMul >= 1.5 && p.manaMul <= 1.9, id + ' mana ' + p.manaMul);
-    assert.ok(p.cdMul >= 1.5 && p.cdMul <= 2.1, id + ' cooldown ' + p.cdMul);
+    if (id !== 'necromancer_spell1' && id !== 'necromancer_spell2') assert.ok(p.cdMul >= 1.5 && p.cdMul <= 2.1, id + ' cooldown ' + p.cdMul); // the two frenzies have their own cooldown maths (see tamedsouls.test.mjs)
     assert.ok(p.tapDesc && p.chargeDesc);
   }
-  assert.equal(pairs.get('necromancer_spell1').chargeName, 'Bone Guardian');
-});
-
-test('Bone Guardian replaces several skeletons with ONE large guardian', () => {
-  const { player, pairs, minions, CC } = necro();
-  for (let i = 0; i < 3; i++) minions.push({ x: i, y: 0, hp: 40, maxHp: 40, dmg: 5, r: 7 });
-  assert.equal(pairs.get('necromancer_spell1').charge(player, { dx: 1, dy: 0, x: 50, y: 0 }, 1), true);
-  const guardians = minions.filter(m => m.guardian);
-  assert.equal(guardians.length, 1, 'exactly one guardian');
-  const cap = 3 + Math.floor(player.level / 5);
-  assert.ok(minions.length - 1 + 3 <= cap, 'the guardian counts as three skeletons: the cap holds');
-  assert.ok(guardians[0].maxHp > 40 * 3 && guardians[0].dmg > 10);
-  assert.equal(CC.state.player.hp, 100);
+  assert.equal(pairs.get('necromancer_spell1').chargeName, 'Skeleton Frenzy'); assert.equal(pairs.get('necromancer_spell2').chargeName, 'Soul Frenzy'); assert.equal(pairs.get('necromancer_spell2').name, 'Summon Tamed Souls');
 });
 
 test('Impaling Lance pierces at most five distinct foes, hits each once and bursts into splinters', () => {
@@ -93,20 +81,6 @@ test('Corpse Chain falls back to a living foe when there are no corpses', () => 
   assert.ok(hits.some(h => h.e === foe));
   const empty = necro();
   assert.equal(empty.pairs.get('blast').charge(empty.player, { dx: 1, dy: 0, x: 70, y: 0 }, 1), false, 'nothing to blast: refunded');
-});
-
-test('Soul Siphon branches to at most two foes and its healing is capped', () => {
-  const { player, pairs, enemy, hits, step, CC } = necro();
-  const primary = enemy(60);
-  const others = [enemy(90, 10), enemy(100, -10), enemy(110, 20)];
-  player.hp = 1; player.maxHp = 100;
-  assert.equal(pairs.get('necromancer_spell2').charge(player, { dx: 1, dy: 0 }, 1), true);
-  step(0.25, CC.NecromancerSpells);
-  assert.equal(hits.filter(h => h.e === primary).length, 2 > 0 ? hits.filter(h => h.e === primary).length : 0);
-  assert.equal(others.filter(e => hits.some(h => h.e === e)).length, 2, 'two branches, never three');
-  step(3, CC.NecromancerSpells);
-  assert.ok(player.hp - 1 <= 25.01, 'healing capped at 25% of max health: ' + player.hp);
-  assert.equal(CC.NecromancerSpells.siphons.length, 0);
 });
 
 test('Withering Curse weakens foes, rots them, spares boss speed, and restores everything', () => {

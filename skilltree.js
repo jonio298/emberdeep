@@ -64,11 +64,12 @@
       ['twin', 'Twin Bolt', 'Capstone: arcane bolt fires two missiles', 1, flag('twin'), 24]] },
     necromancer: { title: 'Deathcaller', nodes: [
       ['bone', 'Bone Mastery', 'Raised skeletons hit +25% harder per rank', 2, mod('spell1Pct', 0.25), 2],
-      ['drain', 'Drain Mastery', 'Life Drain deals +25% damage per rank', 2, mod('spell2Pct', 0.25), 4],
+      ['drain', 'Soul Mastery', 'Tamed souls deal +25% damage per rank', 2, mod('spell2Pct', 0.25), 4],
       ['legion', 'Bone Legion', '+2 skeleton cap per rank', 2, flag('legion'), 8],
       ['deadly', 'Deadly Minions', 'Skeletons +50% damage per rank', 2, flag('deadly'), 12],
       ['rhythm', 'Dark Rhythm', 'Spell cooldowns -10% per rank', 2, mod('spellCdr', 0.1), 18],
-      ['feast', 'Soul Feast', 'Capstone: kills restore more health and mana', 1, flag('feast'), 24]] },
+      ['feast', 'Soul Feast', 'Capstone: kills restore more health and mana', 1, flag('feast'), 24],
+      ['harvest', 'Soul Harvest', 'When a Soul Harvest happens (every fifth kill), a 3% chance that a Tamed Soul is summoned too: 5% at rank 2, 7% at rank 3, 10% at rank 4. Tamed souls fight for you and never expire.', 4, flag('soulTame'), 14]] },
     thief: { title: 'Shadow', nodes: [
       ['knife', 'Knife Mastery', 'Throwing Knives deal +25% damage per rank', 2, mod('spell1Pct', 0.25), 2],
       ['smoke', 'Smoke Mastery', 'Smoke Bomb deals +25% damage per rank', 2, mod('spell2Pct', 0.25), 4],
@@ -120,7 +121,7 @@
     });
     var m = MASTERY[key].nodes;
     m.forEach(function (n, tier) {
-      list.push({ id: 'm_' + n[0], name: n[1], desc: n[2], col: 3, tier: tier, max: n[3], apply: n[4], lvl: n[5], mastery: true, capstone: tier === 5, parent: tier ? 'm_' + m[tier - 1][0] : null });
+      list.push({ id: 'm_' + n[0], name: n[1], desc: n[2], col: 3, tier: tier, max: n[3], apply: n[4], lvl: n[5], mastery: true, capstone: tier === 5, parent: tier && n[0] !== 'harvest' ? 'm_' + m[tier - 1][0] : null });
     });
     cache[key] = list;
     return list;

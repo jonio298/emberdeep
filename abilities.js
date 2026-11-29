@@ -44,7 +44,7 @@
   def('wizard', 'arcaneward', 'Arcane Ward', 26, 26, 10, 'ward', '#c8a8ff', 'Raise a brief shield that absorbs incoming damage.', { id: 'resonance', name: 'Shield Resonance', desc: 'The ward absorbs more per rank' }, 'spell1');
   // necromancer
   def('necromancer', 'spell1', 'Raise Skeleton', 1, 25, 5, 'orig', '#d8d4c0', 'Raise skeleton warriors to fight for you.', { id: 'legion', name: 'Bone Legion', desc: '+1 skeleton cap per rank' }, 'spell2');
-  def('necromancer', 'spell2', 'Life Drain', 4, 15, 4, 'orig', '#7dff9a', 'Drain life from a nearby foe.', { id: 'leech', name: 'Soul Leech', desc: 'Heal more of the damage dealt' }, 'spell1');
+  def('necromancer', 'spell2', 'Summon Tamed Souls', 4, 40, 120, 'orig', '#7dff9a', 'Summon three tamed souls that fight at your side and never expire. They have health bars.', { id: 'souls', name: 'Hardened Souls', desc: 'Tamed souls have +15% health per rank' }, 'spell1');
   def('necromancer', 'spear', 'Bone Spear', 8, 20, 4.5, 'spear', '#f0e8d0', 'A spear of bone that pierces a whole line of foes.', { id: 'bleed', name: 'Splinters', desc: 'Opens bleeding wounds' }, 'blast');
   def('necromancer', 'blast', 'Corpse Blast', 16, 28, 7, 'blast', '#9aff7a', 'Detonate rot on the nearest foe; the blast poisons.', { id: 'poison', name: 'Plague', desc: 'Poisons harder and longer' }, 'spear');
   def('necromancer', 'curse', 'Hex of Weakness', 26, 30, 14, 'curse', '#b06aff', 'A curse over a wide area: foes take extra damage and slow.', { id: 'vuln', name: 'Withering', desc: 'Foes take more damage' }, 'spell2');
@@ -91,10 +91,10 @@
     swordsman: tree('swordsman', { spell1: [0, 0], spell2: [2, 0], leap: [0, 1, ['spell1']], wave: [2, 1, ['spell2']], cry: [1, 2, ['leap', 'wave']] }),
     wizard: tree('wizard', { spell1: [0, 0], spell2: [2, 0], arcaneward: [0, 1, ['spell1']], bolt: [2, 1, ['spell2']], orb: [2, 2, ['bolt']] }),
     thief: tree('thief', { spell1: [0, 0], spell2: [2, 0], razorwire: [0, 1, ['spell1']], step: [2, 1, ['spell2']], venom: [1, 2, ['razorwire', 'step']] }),
-    necromancer: tree('necromancer', { spell1: [1, 0], spell2: [3, 0], spear: [1, 1, ['spell1']], stitch: [3, 1, ['spell2']],
-      maw: [0, 2, ['spear']], blast: [2, 2, ['spear']], bell: [3, 2, ['stitch']],
-      unbury: [0, 3, ['maw']], serpent: [1, 3, ['maw']], cannon: [2, 3, ['blast']], curse: [3, 3, ['bell']], undertaker: [4, 3, ['bell']],
-      puppet: [0, 4, ['unbury']], echo: [2, 4, ['cannon']], borrowed: [3, 4, ['curse']] })
+    necromancer: tree('necromancer', { spell1: [0.75, 0], spell2: [3.5, 0],
+      maw: [0, 1, ['spell1']], spear: [1.5, 1, ['spell1']], stitch: [3.5, 1, ['spell2']],
+      unbury: [0, 2, ['maw']], blast: [1, 2, ['spear']], cannon: [2, 2, ['spear']], bell: [3, 2, ['stitch']], curse: [4, 2, ['stitch']],
+      serpent: [0, 3, ['unbury']], puppet: [1, 3, ['unbury']], echo: [2, 3, ['cannon']], undertaker: [3, 3, ['bell']], borrowed: [4, 3, ['curse']] })
   };
   S.TREE = TREE;
   S.node = function (p, id) { var c = p && p.classId || (AB[id] && AB[id].cls) || 'swordsman'; id = full(c, id); return (TREE[c] || TREE.swordsman)[id] || { c: 0, r: 0, req: [] }; };
@@ -179,7 +179,7 @@
     for (k in ranks) {
       m = /^ab:([^:]+):(.+)$/.exec(k); if (!m) continue;
       had[m[1]] = 1; refunded += ranks[k];
-      var oa = AB[m[1]]; if (m[2] === 'eff' && oa) { if (oa.eff.id === 'legion') p.flags.legion = Math.max(0, (p.flags.legion || 0) - ranks[k]); if (oa.eff.id === 'leech') p.flags.vampirism = Math.max(0, (p.flags.vampirism || 0) - ranks[k]); }
+      var oa = AB[m[1]]; if (m[2] === 'eff' && oa) { if (oa.eff.id === 'legion') p.flags.legion = Math.max(0, (p.flags.legion || 0) - ranks[k]); if (m[1] === 'necromancer_spell2') p.flags.vampirism = Math.max(0, (p.flags.vampirism || 0) - ranks[k]); }
       delete ranks[k];
     }
     s.spent = Math.max(0, (s.spent || 0) - refunded);
