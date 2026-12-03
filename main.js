@@ -35,8 +35,9 @@
   // view eases toward it every frame, so the zoom is smooth. 1 = the normal view; below 1 zooms out.
   var ZOOM_MIN = 0.28, ZOOM_MAX = 2.2, userTarget = 0.92, userCur = 0.92, userAt = 0; // the game loads at 92% zoom
   try { var savedZoom = parseFloat(localStorage.getItem('emberdeep-zoom')); if (savedZoom >= ZOOM_MIN && savedZoom <= ZOOM_MAX) userTarget = userCur = savedZoom; } catch (_) { /* storage may be blocked */ }
+  function zoomMax() { return CC.Town && CC.Town.editor && CC.Town.editor.on ? 40 : ZOOM_MAX; } // the town painter zooms in far enough to paint single pixels
   function setUserZoom(z) {
-    userTarget = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+    userTarget = Math.max(ZOOM_MIN, Math.min(zoomMax(), z));
     if (Math.abs(userTarget - 1) < 0.04) userTarget = 1; // a gentle detent at the normal view
   }
   CC.getUserZoom = function () { return userCur; };
@@ -794,6 +795,7 @@
     var npcs, j;
     if (s.mode === 'town') {
       if (CC.Town && CC.Town.dialog) return true;
+      if (CC.Town && CC.Town.nearAction) return CC.Town.nearAction(p); // shop doors and the keepers inside them
       npcs = CC.Town && CC.Town.map && CC.Town.map.npcs || [];
       for (j = 0; j < npcs.length; j++) if (near(npcs[j], 48)) return true;
       return false;
@@ -1021,7 +1023,7 @@
     if (!playing() || paused || uiOpen()) return;
     e.preventDefault();
     setUserZoom(userTarget * Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0016)));
-    try { localStorage.setItem('emberdeep-zoom', String(userTarget)); } catch (_) { /* optional */ }
+    if (userTarget <= ZOOM_MAX) try { localStorage.setItem('emberdeep-zoom', String(userTarget)); } catch (_) { /* optional */ } // a painter close-up is not remembered
   }, { passive: false });
   canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   ['gesturestart', 'gesturechange', 'dblclick'].forEach(function (n) {
@@ -1296,6 +1298,7 @@
     if (p && (s.mode === 'town' || s.mode === 'dungeon')) {
       var cf = CC.camFocus, fx0 = cf ? p.x + (cf.x - p.x) * cf.k : p.x, fy0 = cf ? p.y + (cf.y - p.y) * cf.k : p.y;
       var tx = fx0 - cam.w / 2, ty = fy0 - cam.h / 2, k = 1 - Math.pow(cf ? 0.02 : 0.0005, dt);
+      var tcc = s.mode === 'town' && CC.Town && CC.Town.camClamp && CC.Town.camClamp(tx, ty, cam.w, cam.h); if (tcc) { tx = tcc.x; ty = tcc.y; } // a shop interior keeps its room framed
       cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
     }
 

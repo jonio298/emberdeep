@@ -87,7 +87,7 @@ Q.update=function(dt){
  if(CC.Eagle&&CC.Eagle.update)CC.Eagle.update(dt);
 };
 Q.drawTownNest=function(c,cam){
- var x=24*32+131-cam.x,y=18*32+27-cam.y;
+ var np=CC.Town&&CC.Town.nestPos||{x:899,y:603},x=np.x-cam.x,y=np.y-cam.y;
  c.save();c.translate(x,y);
  c.fillStyle='rgba(0,0,0,.3)';c.beginPath();c.ellipse(0,6,25,10,0,0,TAU);c.fill();
  c.strokeStyle='#956e45';c.lineWidth=3.2;c.lineCap='round';

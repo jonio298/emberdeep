@@ -1,436 +1,433 @@
-/* CC.Town - the starting town: a dark mountain clearing of giant sequoias in fog, ringed by a wooden palisade with archer towers.
+/* CC.Town - ELDERHEART VILLAGE, the starting town: storefronts and homes built into enormous ancient trees around a stone plaza.
+ * (Replaces Hollowpine. This town IS the approved picture: assets/town/elderheart.webp is drawn as the backdrop, one image, and the hero walks on top of it.
+ * What can be walked on is a hand-traced layout over that picture: the plaza, the decks in front of every shop, the stairs and the rope bridges.
+ * The picture's own HUD was painted out of it - the real game HUD is drawn over the town as everywhere else.)
  *
- * Shell contract (see main.js): load(), enter(), update(dt), draw(ctx,cam), interact(), drawPanel(ctx,W,H,addHit).
- * Layout: a fire (with villagers) lights the centre, three shops (Ironroot Smithy sells junk, Moss & Mortar sells potions,
- * the Lantern Trader sells mystery gear) and a guard at the south gate. The drawbridge stays up until the guard is talked to
- * (CC.state.bridgeDown); walking over it starts the Giant Forest (CC.startRun(1, 'forest')). Archers on the towers keep
- * shooting the shades and wolves that prowl outside the palisade. The town is a CC.Realm map, so CC.Dungeon points at it here.
- * Load order: after realm.js and forest.js.
+ * Shell contract (see main.js): load(), enter(), leave(), update(dt), draw(ctx,cam), interact(), drawPanel(ctx,W,H,addHit), map (a CC.Realm map: npcs, doors).
+ * Also: floors, layout (anchors + transitions), walkAt/heroOK/levelAt, isSafePosition(x,y,level,r), serialize()/restore(saved).
+ *
+ * THE LAYOUT (picture pixels = world pixels; all numbers below are read off the picture):
+ *   floor 0 'town-ground'  the plaza (campfire, rune stone, market stalls, notice board) and the south lane to the Giant Forest
+ *   floor 1 'town-lower'   the decks of the Blacksmith, General Goods, Restaurant, Magic Shop and Apothecary, and the Elderheart's lower walkways
+ *   floor 2 'town-upper'   the Inn deck, the Casino deck and the Elderheart's upper walkway and rope bridges
+ *   floor 3 'town-summit'  the lookout platform at the top of the Elderheart
+ *   Routes: Pub (door on the plaza) | Apothecary (stair + ramp down the pub's right side) | Magic Shop (ONE stair, centre of its deck) | Casino (right-hand stair lands on the Magic
+ *   Shop's deck, rope bridge to the Elderheart) | General Goods (stair to the plaza) | Blacksmith (shares General Goods' deck) | Inn (stair down to that deck, rope bridge to the Elderheart)
+ *   | Restaurant (deck, bridge across the water, landing, plaza) | Elderheart (stairs round the trunk to the walkway, then up to the lookout; no door, no house in it).
+ *   The hero's collision is a fine walk-mask (4 px cells) traced from the shapes below, so a rope bridge 22 px wide is walkable and a railing is a wall.
  */
 (function (root) {
   'use strict';
   var CC = root.CC = root.CC || {};
   var T = CC.TILE = CC.TILE || 32;
   var PI2 = Math.PI * 2;
-  var W = 48, H = 42;
-  var FX0 = 6, FX1 = 41, FY0 = 5, FY1 = 32;          // palisade rectangle (tiles)
-  var GATE_X = 23, MOAT_Y = 33, EXIT_Y = 36.4;       // gate tiles are x 23..24 on row 32; the moat is rows 33..34
-  var Town = CC.Town = { map: null, dialog: null, bridgeAnim: 0, creeps: [], arrows: [], towers: [], hintT: 8, note: null, built: false };
+  var IW = 1672, IH = 941, CS = 4, GW = Math.ceil(IW / CS), GH = Math.ceil(IH / CS);
+  var TW = Math.ceil(IW / T), TH = Math.ceil(IH / T);
+  var FS = 1, FW = Math.ceil(IW / FS), FH = Math.ceil(IH / FS); // the foreground mask: 1 px cells (single pixels) marking railings (and the like) the hero walks BEHIND
+  var SPAWN = { x: 873, y: 775 }, EXIT_Y = 930, GATE_Y = 912, GATE_X0 = 796, GATE_X1 = 944;
+  var Town = CC.Town = { map: null, dialog: null, bridgeAnim: 0, hintT: 8, note: null, built: false, level: 0, doors: [], flights: [], bridges: [], npcs: [], layout: null, grid: null, debug: false };
+  Town.nestPos = { x: 706, y: 738 }; // where the Egg Quest's nest is drawn (egg_quest.js)
+  Town.geom = { W: IW, H: IH, SPAWN: SPAWN, EXIT_Y: EXIT_Y, FIRE_X: 873, FIRE_Y: 682, IMAGE: 'assets/town/elderheart.webp', LAYOUT: 'assets/town/town_layout.json' };
+  Town.floors = [
+    { id: 'town-ground', level: 0, name: 'Plaza and Roots' },
+    { id: 'town-lower', level: 1, name: 'Lower Decks' },
+    { id: 'town-upper', level: 2, name: 'Upper Canopy' },
+    { id: 'town-summit', level: 3, name: 'Elderheart Summit' },
+    { id: 'root-cellar', level: null, name: 'The Hidden Root Cellar' } // a separate floor (the secret area: a later slice)
+  ];
+  Town.floorId = function (level) { var f = Town.floors.filter(function (q) { return q.level === (level | 0); })[0]; return f ? f.id : null; };
+  Town.landmarks = [{ id: 'elderheart', name: 'The Elderheart', type: 'uninhabited-tree', hasDoor: false, hasInterior: false, hasResidence: false }];
 
-  function seeded(seed) { var a = seed >>> 0; return function () { a = (a + 0x6D2B79F5) >>> 0; var t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   function st() { return CC.state; }
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
-  /* ---------- art ---------- */
-  function ground(kind, hv) {
-    if (kind === 5) return hv < 0.5 ? '#0f2536' : '#102a3c';
-    if (kind === 6) return hv < 0.5 ? '#5a3c22' : '#533720';
-    if (kind === 2) return hv < 0.5 ? '#3a3226' : '#362e23';
-    if (kind === 1) return '#4a3220';
-    var g = 20 + Math.floor(hv * 9);
-    return 'rgb(' + (16 + Math.floor(hv * 5)) + ',' + (g + 12) + ',' + (g + 2) + ')';
-  }
-  function detail(ctx, kind, sx, sy, hv, t) {
-    if (kind === 5) { // moat ripples
-      ctx.strokeStyle = 'rgba(120,170,200,0.25)'; ctx.lineWidth = 1;
-      var o = Math.sin(t * 1.5 + hv * 20) * 3;
-      ctx.beginPath(); ctx.moveTo(sx + 6 + o, sy + 10 + hv * 10); ctx.lineTo(sx + 20 + o, sy + 10 + hv * 10); ctx.stroke();
-    } else if (kind === 6) {
-      ctx.fillStyle = 'rgba(0,0,0,0.3)'; for (var i = 0; i < 4; i++) ctx.fillRect(sx, sy + i * 8, T, 1);
-    } else if (kind === 2 && hv > 0.7) { // road: pebbles and a cart rut
-      ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(sx + 4, sy + 9 + hv * 8, 18, 2);
-      ctx.fillStyle = 'rgba(120,105,85,0.5)'; ctx.fillRect(sx + (hv * 733 % 1) * 24 + 2, sy + (hv * 197 % 1) * 22 + 4, 3, 2);
-    } else if (kind === 0 && hv > 0.62) {
-      ctx.strokeStyle = 'rgba(70,120,80,0.4)'; ctx.lineWidth = 1;
-      var x = sx + (hv * 911 % 1) * 24 + 4, y = sy + (hv * 277 % 1) * 22 + 6;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 2, y - 5); ctx.moveTo(x, y); ctx.lineTo(x + 2, y - 5); ctx.stroke();
+  /* ---------- what can be walked on (picture pixels). poly = [level, [x,y,...]] | rib = ribbon along a centre line: [levels, halfWidth, [x,y,...]] ---------- */
+  var DECKS = [ // [name, level, polygon]
+    ['plaza', 0, [555, 648, 600, 640, 640, 636, 780, 634, 800, 598, 1150, 598, 1158, 745, 1262, 752, 1276, 772, 1222, 794, 1212, 950, 780, 950, 765, 800, 700, 795, 610, 785, 560, 775]],
+    ['shared deck (blacksmith + general goods)', 1, [75, 484, 628, 484, 628, 528, 75, 528]],
+    ['restaurant deck', 1, [125, 684, 290, 684, 290, 720, 125, 720]],
+    ['restaurant landing', 1, [440, 740, 566, 738, 570, 798, 440, 802]],
+    ['magic shop deck', 1, [1100, 480, 1338, 480, 1338, 516, 1100, 516]],
+    ['apothecary deck', 1, [1405, 520, 1658, 520, 1658, 556, 1405, 556]],
+    ['inn deck', 2, [198, 262, 500, 252, 500, 292, 198, 296]],
+    ['casino deck', 2, [1222, 276, 1530, 276, 1530, 306, 1222, 306]],
+    ['summit', 3, [775, 128, 1030, 126, 1030, 160, 775, 160]]
+  ];
+  var FLIGHTS = [ // stairs, rope bridges, ramps: [id, kind, levels (low to high along the line), half width, centre line from the low end to the high end]
+    ['goods-plaza', 'stairs', [0, 1], 22, [625, 640, 600, 622, 560, 578, 517, 525]],
+    ['inn-goods', 'stairs', [1, 2], 17, [345, 520, 362, 470, 352, 432, 318, 398, 288, 365, 250, 322, 222, 292]],
+    ['magic-plaza', 'stairs', [0, 1], 20, [1168, 600, 1192, 568, 1214, 540, 1232, 514]],
+    ['casino-magic', 'stairs', [1, 2], 18, [1322, 498, 1352, 470, 1400, 438, 1448, 398, 1472, 358, 1468, 325, 1445, 300]],
+    ['apothecary-plaza', 'stairs', [0, 1], 15, [1262, 758, 1300, 750, 1342, 734, 1388, 712, 1427, 690, 1445, 660, 1438, 625, 1425, 592, 1440, 565, 1472, 548]],
+    ['elderheart-climb', 'stairs', [0, 0, 1, 1, 2], 15, [895, 596, 895, 552, 860, 530, 810, 505, 772, 480, 765, 460, 800, 440, 860, 420, 930, 402, 985, 388, 996, 368, 965, 350, 935, 340]],
+    ['elderheart-branch', 'stairs', [2, 2], 11, [935, 340, 975, 315, 1005, 285, 1022, 250, 1034, 218]],
+    ['elderheart-summit-right', 'stairs', [2, 3], 11, [1034, 218, 1030, 185, 1024, 158]],
+    ['elderheart-summit-left', 'stairs', [2, 3], 11, [722, 240, 738, 196, 776, 160]],
+    ['restaurant-bridge', 'bridge', [1, 1], 13, [285, 702, 330, 712, 380, 730, 430, 748, 470, 760]],
+    ['inn-bridge', 'bridge', [2, 2], 11, [498, 266, 540, 256, 600, 242, 640, 232, 690, 236, 722, 240]],
+    ['casino-bridge', 'bridge', [2, 2], 11, [1226, 266, 1180, 268, 1130, 264, 1090, 252, 1055, 238, 1034, 218]]
+  ];
+  var BLOCKS = [ // things standing on the walkable floor: [kind, ...]  e = ellipse (cx, cy, rx, ry), r = rectangle (x0, y0, x1, y1)
+    ['e', 873, 682, 76, 32],            // the campfire and its stone ring
+    ['e', 997, 803, 50, 27], ['r', 975, 728, 1020, 790], // the waypoint rune stone
+    ['r', 1062, 788, 1184, 890],        // the notice board
+    ['r', 708, 792, 792, 942],          // the lamp, fence and root left of the south lane
+    ['r', 535, 654, 642, 744],          // the market stall on the plaza's west edge
+    ['e', 1043, 703, 28, 17], ['e', 1125, 712, 28, 17], ['e', 1182, 756, 26, 13] // pub tables
+  ];
+  var BUILDINGS = [ // the eight storefronts: where the hero stands to knock, and who keeps them
+    { id: 'blacksmith', name: 'Blacksmith', level: 1, door: [205, 500], keeper: { name: 'Brann', cloak: '#3a2a22', hair: '#8a8a88', shop: 'smith', at: [244, 506] } },
+    { id: 'goods', name: 'General Goods', level: 1, door: [512, 504], keeper: { name: 'Tovin', cloak: '#6a2a2e', hair: '#4a3020', shop: 'trader', at: [552, 508] } },
+    { id: 'inn', name: 'Inn', level: 2, door: [366, 278], keeper: { name: 'Elowen', cloak: '#6a3a2a', hair: '#5a3a28', shop: 'inn', at: [404, 280] } },
+    { id: 'restaurant', name: 'Restaurant', level: 1, door: [236, 702], keeper: { name: 'Oren', cloak: '#d8d0b8', hair: '#3a2a20', shop: 'kitchen', at: [270, 704] } },
+    { id: 'magic', name: 'Magic Shop', level: 1, door: [1214, 498], keeper: { name: 'Aldren', cloak: '#3a3a7a', hair: '#8a8aa0', shop: 'arcane', at: [1252, 500] } },
+    { id: 'casino', name: 'Casino', level: 2, door: [1316, 290], keeper: { name: 'Pip', cloak: '#5a3a5a', hair: '#7a5a3a', shop: 'arcade', at: [1354, 292] } },
+    { id: 'apothecary', name: 'Apothecary', level: 1, door: [1490, 538], keeper: { name: 'Mira', cloak: '#5a5a2e', hair: '#6a4a2a', shop: 'herb', at: [1530, 540] } },
+    { id: 'pub', name: 'Pub', level: 0, door: [1262, 752], keeper: { name: 'Fen', cloak: '#4a4a52', hair: '#2a1e18', shop: 'pub', at: [1226, 754] } }
+  ];
+  var LAMPS = [ // [x, y, radius, colour, strength]: the warm and coloured glows that breathe over the picture
+    [873, 668, 230, '255,150,60', 0.45], [205, 462, 110, '255,150,60', 0.3], [512, 492, 110, '255,170,80', 0.3], [366, 252, 120, '255,160,60', 0.3], [236, 640, 130, '255,160,70', 0.3],
+    [1214, 455, 120, '180,100,255', 0.32], [1316, 255, 120, '190,90,255', 0.32], [1490, 490, 120, '120,230,120', 0.28], [1272, 676, 150, '255,150,60', 0.4],
+    [1087, 658, 80, '255,180,90', 0.3], [1196, 660, 80, '255,180,90', 0.3], [775, 822, 80, '255,180,90', 0.3], [498, 686, 80, '255,180,90', 0.3], [545, 745, 80, '255,180,90', 0.3],
+    [845, 345, 150, '255,190,90', 0.38], [997, 760, 100, '90,220,240', 0.4]
+  ];
+
+  /* ---------- the walk mask ---------- */
+  function inPoly(x, y, p) { var c = false, i, j, n = p.length / 2; for (i = 0, j = n - 1; i < n; j = i++) { var xi = p[i * 2], yi = p[i * 2 + 1], xj = p[j * 2], yj = p[j * 2 + 1]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+  function ribbonAt(x, y, hw, p) { // 0..1 along the centre line if (x,y) lies within hw of it, else -1
+    var n = p.length / 2 - 1, total = 0, seg = [], i, best = 1e9, bt = -1;
+    for (i = 0; i < n; i++) { var l = Math.hypot(p[i * 2 + 2] - p[i * 2], p[i * 2 + 3] - p[i * 2 + 1]); seg.push(l); total += l; }
+    var run = 0;
+    for (i = 0; i < n; i++) {
+      var ax = p[i * 2], ay = p[i * 2 + 1], bx = p[i * 2 + 2], by = p[i * 2 + 3], dx = bx - ax, dy = by - ay, u = clamp01(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)), d = Math.hypot(x - (ax + dx * u), y - (ay + dy * u));
+      if (d < best) { best = d; bt = (run + seg[i] * u) / total; } run += seg[i];
     }
+    return best <= hw ? bt : -1;
   }
-  function drawSolid(ctx, kind, sx, sy, hv, t, tx, ty) {
-    if (kind === 3) {
-      if (CC.Forest && CC.Forest.drawTree) CC.Forest.drawTree(ctx, sx, sy, hv, true);
-      else { ctx.fillStyle = '#3a1e10'; ctx.fillRect(sx + 4, sy - 120, 24, 120 + T); } // plain trunk if forest.js is missing
-      return;
-    }
-    if (kind === 7) { // palisade: pointed stakes
-      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(sx, sy + T - 4, T, 4);
-      for (var i = 0; i < 4; i++) {
-        var h = 42 + ((hv * (i + 3) * 17) % 1) * 10, x = sx + i * 8;
-        ctx.fillStyle = i % 2 ? '#4a3220' : '#563a26'; ctx.fillRect(x, sy + T - h, 8, h);
-        ctx.fillStyle = '#6a4a30'; ctx.beginPath(); ctx.moveTo(x, sy + T - h); ctx.lineTo(x + 4, sy + T - h - 7); ctx.lineTo(x + 8, sy + T - h); ctx.fill();
-        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x + 7, sy + T - h, 1, h);
+  function buildGrid() {
+    var walk = new Uint8Array(GW * GH), lvl = new Uint8Array(GW * GH), flight = new Uint8Array(GW * GH), x, y, i, k;
+    DECKS.forEach(function (d) {
+      var p = d[2], x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); y0 = Math.min(y0, p[k + 1]); y1 = Math.max(y1, p[k + 1]); }
+      for (y = Math.max(0, Math.floor(y0 / CS)); y <= Math.min(GH - 1, Math.ceil(y1 / CS)); y++) for (x = Math.max(0, Math.floor(x0 / CS)); x <= Math.min(GW - 1, Math.ceil(x1 / CS)); x++) if (inPoly(x * CS + CS / 2, y * CS + CS / 2, p)) { i = y * GW + x; walk[i] = 1; lvl[i] = d[1]; }
+    });
+    FLIGHTS.forEach(function (f, fi) {
+      var hw = f[3], p = f[4], lv = f[2], x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); y0 = Math.min(y0, p[k + 1]); y1 = Math.max(y1, p[k + 1]); }
+      for (y = Math.max(0, Math.floor((y0 - hw) / CS)); y <= Math.min(GH - 1, Math.ceil((y1 + hw) / CS)); y++) for (x = Math.max(0, Math.floor((x0 - hw) / CS)); x <= Math.min(GW - 1, Math.ceil((x1 + hw) / CS)); x++) {
+        var t = ribbonAt(x * CS + CS / 2, y * CS + CS / 2, hw, p); if (t < 0) continue; i = y * GW + x; walk[i] = 1; lvl[i] = lv[Math.min(lv.length - 1, Math.floor(t * lv.length))]; flight[i] = fi + 1;
       }
-      return;
-    }
-    if (kind === 4) { // building body: sequoia bark and timber, hewn into the great trunk that drawShop raises behind it
-      ctx.fillStyle = '#4e2c18'; ctx.fillRect(sx, sy - 10, T, T + 10);
-      ctx.fillStyle = 'rgba(0,0,0,0.32)'; for (var l = 0; l < 4; l++) ctx.fillRect(sx + 3 + l * 8 + ((hv * (l + 2) * 13) % 1) * 3, sy - 10, 2, T + 10); // bark furrows
-      ctx.fillStyle = 'rgba(190,110,60,0.18)'; for (l = 0; l < 4; l++) ctx.fillRect(sx + 5 + l * 8 + ((hv * (l + 2) * 13) % 1) * 3, sy - 10, 1, T + 10);
-      ctx.fillStyle = 'rgba(0,0,0,0.28)'; for (l = 0; l < 4; l++) ctx.fillRect(sx, sy - 2 + l * 8, T, 1); // timber courses
-      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(sx, sy + T - 3, T, 3);
-    }
+    });
+    BLOCKS.forEach(function (b) {
+      var bx0 = b[0] === 'e' ? b[1] - b[3] : b[1], by0 = b[0] === 'e' ? b[2] - b[4] : b[2], bx1 = b[0] === 'e' ? b[1] + b[3] : b[3], by1 = b[0] === 'e' ? b[2] + b[4] : b[4];
+      for (y = Math.max(0, Math.floor(by0 / CS)); y <= Math.min(GH - 1, Math.ceil(by1 / CS)); y++) for (x = Math.max(0, Math.floor(bx0 / CS)); x <= Math.min(GW - 1, Math.ceil(bx1 / CS)); x++) {
+        var cx = x * CS + CS / 2, cy = y * CS + CS / 2, hit = b[0] === 'e' ? Math.pow((cx - b[1]) / b[3], 2) + Math.pow((cy - b[2]) / b[4], 2) <= 1 : cx >= b[1] && cx <= b[3] && cy >= b[2] && cy <= b[4];
+        if (hit && !flight[y * GW + x]) walk[y * GW + x] = 0; // a stair is never blocked by a prop
+      }
+    });
+    return { cs: CS, gw: GW, gh: GH, walk: walk, lvl: lvl, flight: flight };
+  }
+  function gateShut() { var s = st(); return !(s && s.bridgeDown && Town.bridgeAnim >= 1); }
+  function walkAt(x, y) { // can a point stand here?
+    var G = Town.grid; if (!G || !isFinite(x) || !isFinite(y) || x < 0 || y < 0 || x >= IW || y >= IH) return false;
+    if (y >= GATE_Y && x >= GATE_X0 && x <= GATE_X1 && gateShut()) return false;
+    return G.walk[((y / CS) | 0) * GW + ((x / CS) | 0)] === 1;
+  }
+  var RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]];
+  function heroOK(x, y, r) { // the hero's body (a circle of radius 0.75 r) lies on the walk mask
+    var k = (r || 8) * 0.75, i; if (!walkAt(x, y)) return false;
+    for (i = 0; i < 8; i++) if (!walkAt(x + RING[i][0] * k, y + RING[i][1] * k)) return false;
+    return true;
+  }
+  function levelAt(x, y) { var G = Town.grid; if (!G || !isFinite(x) || !isFinite(y) || x < 0 || y < 0 || x >= IW || y >= IH) return 0; return G.lvl[((y / CS) | 0) * GW + ((x / CS) | 0)] | 0; }
+  Town.walkAt = walkAt; Town.heroOK = heroOK; Town.levelAt = levelAt;
+  Town.solidAt = function (tx, ty) { return !walkAt(tx * T + T / 2, ty * T + T / 2); };
+  function elevAt() { return 0; } // the picture already holds the height: a hero on a deck is simply drawn where the deck is painted
+  Town.elevAt = elevAt;
+
+  /* ---------- people (placeholder sprites until the sprite atlases: a human in chunky 8-bit proportions) ---------- */
+  function drawPerson(ctx, sx, sy, t, n) {
+    var b = Math.sin(t * 2 + (n.seed || 0)) * 0.8;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(sx, sy + 6, 8, 3, 0, 0, PI2); ctx.fill();
+    ctx.fillStyle = '#2a2018'; ctx.fillRect(sx - 5, sy + 1, 4, 5); ctx.fillRect(sx + 1, sy + 1, 4, 5);
+    ctx.fillStyle = n.cloak || '#5a4a3a'; ctx.fillRect(sx - 6, sy - 14 + b, 12, 16);
+    ctx.fillStyle = '#d8aa84'; ctx.fillRect(sx - 4, sy - 22 + b, 8, 8);
+    ctx.fillStyle = n.hair || '#3a2a1a'; ctx.fillRect(sx - 5, sy - 24 + b, 10, 4); ctx.fillStyle = '#1a1210'; ctx.fillRect(sx - 2, sy - 19 + b, 1, 1); ctx.fillRect(sx + 1, sy - 19 + b, 1, 1);
+  }
+  function drawTag(ctx, sx, sy, dr) { // a door's name and [F] when the hero is at it
+    var p = st() && st().player; if (!p || Math.hypot(p.x - dr.x, p.y - dr.y) > 64) return;
+    ctx.save(); ctx.font = 'bold 10px Georgia, serif'; ctx.textAlign = 'center'; var s = dr.name + '  [F]', w = ctx.measureText ? ctx.measureText(s).width + 12 : 100;
+    ctx.fillStyle = 'rgba(14,10,8,0.82)'; ctx.fillRect(sx - w / 2, sy - 11, w, 17); ctx.fillStyle = '#ffe0a0'; ctx.fillText(s, sx, sy + 1); ctx.restore();
+  }
+  function drawGate(ctx, cam) { // the south gate: a raised drawbridge across the lane until the guard lowers it
+    var a = Town.bridgeAnim, x0 = GATE_X0 - cam.x, w = GATE_X1 - GATE_X0, y = GATE_Y - cam.y, i;
+    ctx.fillStyle = '#1a0e08'; ctx.fillRect(x0 - 8, y - 46, 8, 70); ctx.fillRect(x0 + w, y - 46, 8, 70); // the two gate posts
+    ctx.fillStyle = 'rgba(255,170,70,0.9)'; ctx.fillRect(x0 - 10, y - 52, 12, 8); ctx.fillRect(x0 + w - 2, y - 52, 12, 8);
+    var h = 28 + (IH - GATE_Y - 28) * a, top = y + (1 - a) * 0; // raised: a tall door standing on the lane; lowered: planks laid flat down the lane
+    if (a < 1) { ctx.fillStyle = '#4a2e1a'; ctx.fillRect(x0, y - 40 * (1 - a), w, 30 + 10 * a); ctx.fillStyle = '#6a4626'; for (i = 0; i < 8; i++) ctx.fillRect(x0 + 2 + i * w / 8, y - 38 * (1 - a), w / 8 - 4, 26 + 10 * a); }
+    if (a > 0) { ctx.fillStyle = '#4a2e1a'; ctx.fillRect(x0, top, w, h * a); ctx.fillStyle = '#6a4626'; for (i = 0; i < 6; i++) ctx.fillRect(x0 + 2, top + 2 + i * (h * a / 6), w - 4, h * a / 6 - 3); }
   }
 
-  function drawPerson(ctx, sx, sy, t, c, pr) {
-    var bob = Math.sin(t * 2 + pr.seed) * 0.8, lit = pr.guard ? '#8a8aa0' : pr.cloak;
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(sx, sy + 8, 8, 3.5, 0, 0, PI2); ctx.fill();
-    ctx.fillStyle = lit; ctx.beginPath(); ctx.moveTo(sx - 7, sy + 8); ctx.lineTo(sx - 5, sy - 6 + bob); ctx.lineTo(sx + 5, sy - 6 + bob); ctx.lineTo(sx + 7, sy + 8); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#d8b08a'; ctx.beginPath(); ctx.arc(sx, sy - 10 + bob, 4.5, 0, PI2); ctx.fill();
-    ctx.fillStyle = pr.guard ? '#9a9ab0' : pr.hair; ctx.beginPath(); ctx.arc(sx, sy - 12 + bob, 4.8, Math.PI, 0); ctx.fill();
-    if (pr.guard) { ctx.fillStyle = '#c8c8d8'; ctx.fillRect(sx + 8, sy - 22, 1.5, 28); ctx.fillStyle = '#d8b24a'; ctx.beginPath(); ctx.moveTo(sx + 5, sy - 22); ctx.lineTo(sx + 9, sy - 28); ctx.lineTo(sx + 13, sy - 22); ctx.fill(); }
-    var p = st() && st().player;
-    if (p && Math.hypot(p.x - pr.x, p.y - pr.y) < 70) {
-      ctx.font = 'bold 9px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9b0'; ctx.fillText(pr.name + '  [F] talk', sx, sy - 26); ctx.textAlign = 'left';
+  /* ---------- the living picture: breathing lamp light and fireflies (all drawn over the backdrop) ---------- */
+  var FLIES = []; for (var fi0 = 0; fi0 < 72; fi0++) FLIES.push({ x: 20 + ((fi0 * 1607) % 1630), y: 30 + ((fi0 * 631) % 890), ph: fi0 * 1.7, sp: 0.2 + (fi0 % 5) * 0.06, big: fi0 % 7 === 0 }); // plenty of fireflies, over the trees as well as the plaza
+  function drawLife(ctx, cam, t) {
+    var i, g, L, sx, sy, fl;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (i = 0; i < LAMPS.length; i++) {
+      L = LAMPS[i]; sx = L[0] - cam.x; sy = L[1] - cam.y; if (sx < -L[2] || sx > cam.w + L[2] || sy < -L[2] || sy > cam.h + L[2]) continue;
+      fl = L[4] * (0.82 + 0.18 * Math.sin(t * 7.3 + i * 2.1) * Math.sin(t * 2.9 + i));
+      g = ctx.createRadialGradient(sx, sy, 0, sx, sy, L[2]); g.addColorStop(0, 'rgba(' + L[3] + ',' + (fl * 0.5) + ')'); g.addColorStop(1, 'rgba(' + L[3] + ',0)'); ctx.fillStyle = g; ctx.fillRect(sx - L[2], sy - L[2], L[2] * 2, L[2] * 2);
+    }
+    for (i = 0; i < FLIES.length; i++) {
+      var f = FLIES[i], fx = f.x + Math.sin(t * f.sp + f.ph) * 26 - cam.x, fy = f.y + Math.cos(t * f.sp * 1.3 + f.ph) * 18 - cam.y;
+      if (fx < -4 || fx > cam.w + 4 || fy < -4 || fy > cam.h + 4) continue;
+      var fa = Math.max(0, Math.sin(t * 2.2 + f.ph)); ctx.fillStyle = 'rgba(255,230,140,' + (0.2 + 0.6 * fa) + ')'; ctx.fillRect(Math.round(fx), Math.round(fy), 2, 2);
+      if (f.big || fa > 0.8) { var fg = ctx.createRadialGradient(fx + 1, fy + 1, 0, fx + 1, fy + 1, 7); fg.addColorStop(0, 'rgba(220,255,120,' + 0.35 * fa + ')'); fg.addColorStop(1, 'rgba(220,255,120,0)'); ctx.fillStyle = fg; ctx.fillRect(fx - 6, fy - 6, 14, 14); } // a soft halo when it lights up
+    }
+    ctx.restore();
+  }
+  /* ---------- scenes: a painted picture the hero walks on (the town, and every shop interior that has a picture) ----------
+   * A scene is drawn at s world px per picture px (the town 1, the shop interiors 0.5 so the hero is the right size for the furniture).
+   * walk mask: 4 world px cells (walkable + floor 0..3). Foreground mask: one cell per PICTURE pixel, marking railings and the like the hero walks BEHIND. */
+  var TS = null, occTimer = 0;
+  function makeScene(o) {
+    var s = o.s || 1, sc = { id: o.id, iw: o.iw, ih: o.ih, s: s, W: o.iw * s, H: o.ih * s, cs: CS, occluders: [], img: null, layoutUrl: o.layout || null, draftKey: o.draft || null };
+    sc.gw = Math.ceil(sc.W / CS); sc.gh = Math.ceil(sc.H / CS); sc.fw = o.iw; sc.fh = o.ih;
+    sc.grid = o.grid || polyGrid(sc, o.floors || []);
+    sc.base = { walk: Uint8Array.from(sc.grid.walk), lvl: Uint8Array.from(sc.grid.lvl) }; sc.front = new Uint8Array(sc.fw * sc.fh);
+    if (o.image && root.Image && root.document) { sc.img = new root.Image(); sc.img.onload = function () { rebuildOccluders(sc); }; sc.img.src = o.image; }
+    return sc;
+  }
+  function polyGrid(sc, floors) { // the starting walkable floor of a picture room: polygons in picture px
+    var walk = new Uint8Array(sc.gw * sc.gh), x, y;
+    for (y = 0; y < sc.gh; y++) for (x = 0; x < sc.gw; x++) { var px = (x * CS + CS / 2) / sc.s, py = (y * CS + CS / 2) / sc.s; for (var k = 0; k < floors.length; k++) if (inPoly(px, py, floors[k])) { walk[y * sc.gw + x] = 1; break; } }
+    return { cs: CS, gw: sc.gw, gh: sc.gh, walk: walk, lvl: new Uint8Array(sc.gw * sc.gh), flight: new Uint8Array(sc.gw * sc.gh) };
+  }
+  function sceneWalk(sc, x, y) { if (!sc || !isFinite(x) || !isFinite(y) || x < 0 || y < 0 || x >= sc.W || y >= sc.H) return false; return sc.grid.walk[((y / CS) | 0) * sc.gw + ((x / CS) | 0)] === 1; }
+  function sceneHeroOK(sc, x, y, r) { var k = (r || 8) * 0.75, i; if (!sceneWalk(sc, x, y)) return false; for (i = 0; i < 8; i++) if (!sceneWalk(sc, x + RING[i][0] * k, y + RING[i][1] * k)) return false; return true; }
+  Town.makeScene = makeScene; Town.sceneWalk = sceneWalk; Town.sceneHeroOK = sceneHeroOK;
+
+  function drawBackdrop(ctx, cam, sc, bg) {
+    var x = Math.round(cam.x), y = Math.round(cam.y), im = sc.img;
+    ctx.fillStyle = bg || '#0a1812'; ctx.fillRect(0, 0, cam.w + 2, cam.h + 2);
+    if (im && im.complete && im.naturalWidth) { var sm = ctx.imageSmoothingEnabled; if (Town.editor.on) ctx.imageSmoothingEnabled = false; ctx.drawImage(im, -x, -y, sc.W, sc.H); ctx.imageSmoothingEnabled = sm; } // crisp pixels while painting
+  }
+  Town.drawBackdrop = drawBackdrop;
+  function drawDebug(ctx, cam, sc) { // Town.debug = true tints everything the hero can stand on (blue ground, green lower, amber upper, pink summit) and the rails red
+    sc = sc || TS; var G = sc.grid, gw = sc.gw, gh = sc.gh, s = sc.s, cols = ['rgba(60,140,255,0.35)', 'rgba(60,220,120,0.4)', 'rgba(255,190,60,0.4)', 'rgba(255,90,200,0.45)'], x, y, i;
+    for (y = Math.max(0, Math.floor(cam.y / CS)); y < Math.min(gh, Math.ceil((cam.y + cam.h) / CS)); y++) for (x = Math.max(0, Math.floor(cam.x / CS)); x < Math.min(gw, Math.ceil((cam.x + cam.w) / CS)); x++) { i = y * gw + x; if (!G.walk[i]) continue; ctx.fillStyle = cols[G.lvl[i]]; ctx.fillRect(x * CS - cam.x, y * CS - cam.y, CS, CS); }
+    ctx.fillStyle = 'rgba(255,60,60,0.45)'; var F = sc.front, fw = sc.fw, fx0 = Math.max(0, Math.floor(cam.x / s)), fx1 = Math.min(fw, Math.ceil((cam.x + cam.w) / s)), fy0 = Math.max(0, Math.floor(cam.y / s)), fy1 = Math.min(sc.fh, Math.ceil((cam.y + cam.h) / s));
+    for (y = fy0; y < fy1; y++) for (x = fx0; x < fx1; x++) if (F[y * fw + x]) { var x0 = x; while (x + 1 < fx1 && F[y * fw + x + 1]) x++; ctx.fillRect(x0 * s - cam.x, y * s - cam.y, (x - x0 + 1) * s, s); }
+    if (sc === TS) BUILDINGS.forEach(function (b) { ctx.fillStyle = '#fff'; ctx.fillRect(b.door[0] - 3 - cam.x, b.door[1] - 3 - cam.y, 6, 6); });
+    if (Town.editor.on && Town.editor.tool === 'things') { drawThings(ctx, cam, sc); return; }
+    if (Town.editor.on && Town.editor.cursor) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(Town.editor.cursor.x - cam.x, Town.editor.cursor.y - cam.y, Math.max(0.5, Town.editor.size * s), 0, PI2); ctx.stroke(); }
+  }
+  Town.drawDebug = drawDebug;
+  var THING_COL = { fire: '#ff8a3a', water: '#6ad0ff', wheel: '#e0b070', pad: '#7ee07a', smoke: '#d0d0d8', eyes: '#ffe04a', point: '#ffffff' };
+  function pxPerWorld(cam) { var cv = root.document && root.document.getElementById('game'); return cv ? cv.getBoundingClientRect().width / cam.w : 2; }
+  function drawThings(ctx, cam, sc) { // the Move-things handles: a ring per thing, its name beside it
+    if (sc !== TS || !CC.TownLife) return; var k = 1 / pxPerWorld(cam), H = CC.TownLife.handles(), hov = ED.thingHover;
+    ctx.save(); ctx.font = 'bold ' + (11 * k) + 'px Georgia, serif'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3 * k;
+    H.forEach(function (h) { var x = h.x - cam.x, y = h.y - cam.y, r = (h.label === (ED.dragThing && ED.dragThing.label) || h.label === hov ? 12 : 9) * k; ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.beginPath(); ctx.arc(x, y, r + k, 0, PI2); ctx.fill(); ctx.strokeStyle = THING_COL[h.kind] || '#fff'; ctx.beginPath(); ctx.arc(x, y, r, 0, PI2); ctx.stroke(); ctx.fillStyle = ctx.strokeStyle; ctx.fillRect(x - 1.5 * k, y - 1.5 * k, 3 * k, 3 * k);
+      if (true) { var tw = ctx.measureText(h.label).width; ctx.fillStyle = 'rgba(10,8,14,0.8)'; ctx.fillRect(x + r + 3 * k, y - 7 * k, tw + 6 * k, 14 * k); ctx.fillStyle = '#fff'; ctx.fillText(h.label, x + r + 6 * k, y); } });
+    ctx.restore();
+  }
+  function thingAt(w) { if (!CC.TownLife || Town.room) return null; var cam = Town.lastCam, lim = 16 / pxPerWorld(cam), best = null, bd = lim; CC.TownLife.handles().forEach(function (h) { var d = Math.hypot(h.x - w.x, h.y - w.y); if (d < bd) { bd = d; best = h; } }); return best; }
+
+  /* ---------- the paintable layout: walk / obstacle edits and the foreground (draw-over-hero) mask ----------
+   * Press F2 in town or inside a shop with a picture (or run CC.Town.edit()) for the painter. Edits are stored as a small file applied over the starting layout:
+   * the town in assets/town/town_layout.json, a shop in assets/town/interiors/<shop>_layout.json.
+   * File format: { v: 1, fs: 1, walk: [[row, x0, x1, walkable 0/1, floor 0..3], ...] (4 world px cells), front: [[row, x0, x1], ...] (picture px) } */
+  function applyLayout(j, sc) {
+    sc = sc || TS; var G = sc && sc.grid, F = sc && sc.front, gw = sc && sc.gw, x; if (!j || !G || !F) return false;
+    (j.walk || []).forEach(function (r) { for (x = r[1]; x <= r[2]; x++) if (r[0] >= 0 && r[0] < sc.gh && x >= 0 && x < gw) { G.walk[r[0] * gw + x] = r[3] ? 1 : 0; G.lvl[r[0] * gw + x] = r[4] & 3; } });
+    var k = (j.fs || 2) / FS, a, b; // files saved with a coarser foreground grid are scaled up to the current one
+    (j.front || []).forEach(function (r) { for (b = 0; b < k; b++) for (x = r[1] * k; x <= r[2] * k + k - 1; x++) { a = r[0] * k + b; if (a >= 0 && a < sc.fh && x >= 0 && x < sc.fw) F[a * sc.fw + x] = 1; } });
+    return true;
+  }
+  function exportLayout(sc) {
+    sc = sc || TS; var G = sc.grid, B = sc.base, F = sc.front, gw = sc.gw, fw = sc.fw, out = { v: 1, fs: FS, walk: [], front: [] }, y, x, i, x0;
+    function changed(k) { return G.walk[k] !== B.walk[k] || (G.walk[k] && G.lvl[k] !== B.lvl[k]); }
+    for (y = 0; y < sc.gh; y++) for (x = 0; x < gw;) {
+      i = y * gw + x; if (!changed(i)) { x++; continue; }
+      x0 = x; while (x + 1 < gw && changed(y * gw + x + 1) && G.walk[y * gw + x + 1] === G.walk[i] && G.lvl[y * gw + x + 1] === G.lvl[i]) x++;
+      out.walk.push([y, x0, x, G.walk[i], G.lvl[i]]); x++;
+    }
+    for (y = 0; y < sc.fh; y++) for (x = 0; x < fw;) { if (!F[y * fw + x]) { x++; continue; } x0 = x; while (x + 1 < fw && F[y * fw + x + 1]) x++; out.front.push([y, x0, x]); x++; }
+    return out;
+  }
+  function rebuildOccluders(sc) { // every connected painted foreground piece becomes a cut-out of the picture, drawn over the hero while the hero is behind it
+    sc = sc || TS; if (!sc) return; var F = sc.front, FWs = sc.fw, FHs = sc.fh, s = sc.s, IMGs = sc.img, occ = [], lab, n = 0, x, y, i, c, cx, cy, dx, dy, nx, ny, j, stack, x0, y0, x1, y1, bw, bh, cv, q, m, mq, xx;
+    sc.occluders = occ; if (sc === TS) Town.occluders = occ;
+    if (!F || !root.document || !IMGs || !IMGs.complete || !IMGs.naturalWidth) return;
+    lab = new Int32Array(FWs * FHs);
+    for (y = 0; y < FHs; y++) for (x = 0; x < FWs; x++) {
+      i = y * FWs + x; if (!F[i] || lab[i]) continue; n++; stack = [i]; lab[i] = n; x0 = x1 = x; y0 = y1 = y;
+      while (stack.length) {
+        c = stack.pop(); cx = c % FWs; cy = (c / FWs) | 0; if (cx < x0) x0 = cx; if (cx > x1) x1 = cx; if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
+        for (dy = -2; dy <= 2; dy++) for (dx = -2; dx <= 2; dx++) { nx = cx + dx; ny = cy + dy; if (nx < 0 || ny < 0 || nx >= FWs || ny >= FHs) continue; j = ny * FWs + nx; if (F[j] && !lab[j]) { lab[j] = n; stack.push(j); } }
+      }
+      bw = x1 - x0 + 1; bh = y1 - y0 + 1; cv = root.document.createElement('canvas'); cv.width = bw; cv.height = bh; q = cv.getContext('2d'); q.drawImage(IMGs, x0, y0, bw, bh, 0, 0, bw, bh);
+      m = root.document.createElement('canvas'); m.width = bw; m.height = bh; mq = m.getContext('2d'); mq.fillStyle = '#fff';
+      for (cy = y0; cy <= y1; cy++) for (cx = x0; cx <= x1;) { if (lab[cy * FWs + cx] !== n) { cx++; continue; } xx = cx; while (cx + 1 <= x1 && lab[cy * FWs + cx + 1] === n) cx++; mq.fillRect(xx - x0, cy - y0, cx - xx + 1, 1); cx++; }
+      q.globalCompositeOperation = 'destination-in'; q.drawImage(m, 0, 0);
+      occ.push({ x: x0 * s, y: y0 * s, w: bw * s, h: bh * s, base: (y1 + 1) * s, canvas: cv });
     }
   }
-  function drawFire(ctx, sx, sy, t) {
-    ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(sx, sy + 6, 30, 12, 0, 0, PI2); ctx.fill();
-    for (var i = 0; i < 9; i++) { var a = i / 9 * PI2; ctx.fillStyle = i % 2 ? '#4a4640' : '#5a564e'; ctx.beginPath(); ctx.ellipse(sx + Math.cos(a) * 26, sy + 2 + Math.sin(a) * 10, 6, 4.5, 0, 0, PI2); ctx.fill(); }
-    ctx.fillStyle = '#3a2214'; ctx.save(); ctx.translate(sx, sy); for (i = 0; i < 4; i++) { ctx.rotate(0.8); ctx.fillRect(-18, -2, 36, 5); } ctx.restore();
-    for (i = 0; i < 6; i++) { // flames
-      var f = Math.sin(t * 11 + i * 1.9), hgt = 22 + (i % 3) * 8 + f * 5, ox = (i - 2.5) * 5 + Math.sin(t * 7 + i) * 2;
-      ctx.fillStyle = i % 3 === 0 ? '#ff4a1a' : i % 3 === 1 ? '#ff8a2a' : '#ffd36b';
-      ctx.beginPath(); ctx.moveTo(sx + ox - 6, sy); ctx.quadraticCurveTo(sx + ox - 4, sy - hgt * 0.6, sx + ox + f * 2, sy - hgt); ctx.quadraticCurveTo(sx + ox + 4, sy - hgt * 0.6, sx + ox + 6, sy); ctx.fill();
-    }
-    for (i = 0; i < 7; i++) { // sparks
-      var a2 = (t * 0.7 + i / 7) % 1; ctx.fillStyle = 'rgba(255,' + Math.floor(150 + 80 * (1 - a2)) + ',60,' + (1 - a2) + ')';
-      ctx.fillRect(sx + Math.sin(i * 5 + t * 2) * 14 * a2 - 1, sy - 20 - a2 * 70, 2, 2);
-    }
+  function occluderItems(ctx, cam, sc, items) { // the scene's rails, ready to be depth-sorted with the people
+    (sc.occluders || []).forEach(function (oc) {
+      if (oc.x > cam.x + cam.w || oc.x + oc.w < cam.x || oc.y > cam.y + cam.h || oc.y + oc.h < cam.y) return;
+      items.push({ y: oc.base, fn: function () { ctx.drawImage(oc.canvas, Math.round(oc.x - cam.x), Math.round(oc.y - cam.y), oc.w, oc.h); } });
+    });
   }
-  function drawTower(ctx, sx, sy, t, c, pr) { // base centre at (sx,sy); archer on the platform
-    var top = sy - 96;
-    ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(sx, sy, 36, 10, 0, 0, PI2); ctx.fill();
-    ctx.strokeStyle = '#3a2616'; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(sx - 26, sy - 2); ctx.lineTo(sx - 22, top + 6); ctx.moveTo(sx + 26, sy - 2); ctx.lineTo(sx + 22, top + 6); ctx.stroke();
-    ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sx - 24, sy - 8); ctx.lineTo(sx + 24, top + 20); ctx.moveTo(sx + 24, sy - 8); ctx.lineTo(sx - 24, top + 20); ctx.stroke();
-    ctx.fillStyle = '#5a3a22'; ctx.fillRect(sx - 30, top, 60, 9); ctx.fillStyle = '#7a5232'; ctx.fillRect(sx - 30, top, 60, 3);
-    ctx.fillStyle = '#4a2e1a'; ctx.fillRect(sx - 30, top - 14, 4, 14); ctx.fillRect(sx + 26, top - 14, 4, 14); ctx.fillRect(sx - 30, top - 14, 60, 3);
-    ctx.fillStyle = '#4a4a5a'; ctx.beginPath(); ctx.moveTo(sx - 5, top - 2); ctx.lineTo(sx - 4, top - 18); ctx.lineTo(sx + 4, top - 18); ctx.lineTo(sx + 5, top - 2); ctx.fill(); // archer
-    ctx.fillStyle = '#d8b08a'; ctx.beginPath(); ctx.arc(sx, top - 22, 4, 0, PI2); ctx.fill();
-    var a = pr.aim || 0; ctx.strokeStyle = '#9a7a4a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx + Math.cos(a) * 6, top - 12 + Math.sin(a) * 4, 8, a - 1.2, a + 1.2); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,190,100,0.95)'; ctx.beginPath(); ctx.arc(sx + 24, top - 18, 3, 0, PI2); ctx.fill(); // lantern
+  Town.occluderItems = occluderItems;
+  function loadLayout(sc) { // the saved file first, then any unsaved local draft from the painter
+    sc = sc || TS;
+    function after() { try { var d = sc.draftKey && root.localStorage && root.localStorage.getItem(sc.draftKey); if (d) applyLayout(JSON.parse(d), sc); } catch (e) { /* no draft */ } rebuildOccluders(sc); }
+    if (root.fetch && root.document && sc.layoutUrl) root.fetch(sc.layoutUrl + '?t=' + Date.now()).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { applyLayout(j, sc); after(); }, after);
   }
-  /* A shop is a house built into a giant sequoia: the trunk rises behind the roof into the mist, limbs spring out of its sides and
-     droop foliage over the eaves, the door is a pointed arch cut into the bark, and a rope ladder, rope bridge, root steps and
-     lanterns finish it. The static art is painted once into a cached 2x sprite (gradients and all); only the glows run live. */
-  function barkGrad(c, x0, x1) {
-    var g = c.createLinearGradient(x0, 0, x1, 0);
-    g.addColorStop(0, '#1e0f08'); g.addColorStop(0.18, '#4a2514'); g.addColorStop(0.45, '#7a4226'); g.addColorStop(0.62, '#8a4c2a'); g.addColorStop(0.85, '#3e1f10'); g.addColorStop(1, '#180b06');
-    return g;
-  }
-  function archPath(c, x, base, hw, h) { // pointed arch standing on (x, base)
-    c.beginPath(); c.moveTo(x - hw, base); c.lineTo(x - hw, base - h + hw); c.quadraticCurveTo(x - hw, base - h, x, base - h - 4); c.quadraticCurveTo(x + hw, base - h, x + hw, base - h + hw); c.lineTo(x + hw, base); c.closePath();
-  }
-  function foliage(c, x, y, r, rng) { // a drooping needle clump
-    var i;
-    for (i = 0; i < 7; i++) { var a = rng() * PI2, d = rng() * r * 0.8; c.fillStyle = i % 3 === 0 ? '#16301f' : i % 3 === 1 ? '#0f2217' : '#1f4128'; c.beginPath(); c.ellipse(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.55, r * (0.45 + rng() * 0.3), r * 0.32, 0, 0, PI2); c.fill(); }
-    c.strokeStyle = 'rgba(30,70,40,0.8)'; c.lineWidth = 1;
-    for (i = 0; i < 6; i++) { var tx = x - r * 0.8 + i * r * 0.32 + rng() * 3, ty = y + r * 0.2; c.beginPath(); c.moveTo(tx, ty); c.lineTo(tx + (rng() - 0.5) * 3, ty + 7 + rng() * 9); c.stroke(); }
-    c.fillStyle = 'rgba(90,150,80,0.35)'; for (i = 0; i < 5; i++) c.fillRect(x + (rng() - 0.5) * r * 1.2, y - r * 0.3 + rng() * r * 0.3, 2, 1.5);
-  }
-  function limb(c, x, y, dir, len, th, rng) { // a limb off the trunk: rises, then droops; returns the tip
-    var ex = x + dir * len, ey = y - 6 - rng() * 12 + len * 0.1, mx = x + dir * len * 0.5, my = y - 14 - rng() * 8;
-    c.fillStyle = '#3a1e10';
-    c.beginPath(); c.moveTo(x, y - th); c.quadraticCurveTo(mx, my - th * 0.5, ex, ey - 1); c.lineTo(ex, ey + 2); c.quadraticCurveTo(mx, my + th * 0.6, x, y + th); c.closePath(); c.fill();
-    c.strokeStyle = 'rgba(190,110,60,0.35)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x, y - th * 0.6); c.quadraticCurveTo(mx, my - th * 0.3, ex, ey - 1); c.stroke();
-    foliage(c, mx, my + 2, 17 + rng() * 6, rng); foliage(c, ex, ey, 20 + rng() * 8, rng);
-    return { x: ex, y: ey };
-  }
-  function sprDims(pr) { var Wd = pr.w * T, Hh = pr.h * T, SW = Wd + 320, SH = Hh + 306; return { Wd: Wd, Hh: Hh, SW: SW, SH: SH, ox: SW / 2, oy: SH - 16 }; }
-  function paintShop(c, d, pr, mask) { // (d.ox, d.oy) = bottom-centre of the footprint, the same anchor drawShop is given
-    var ox = d.ox, oy = d.oy, Wd = d.Wd, Hh = d.Hh, y0 = oy - Hh, i, k, tip, rng = seeded(pr.title.length * 977 + pr.title.charCodeAt(0) * 31 + pr.title.charCodeAt(3));
-    pr._lamps = [];
-    // the trunk behind the building, fluted and furrowed, rising into the mist
-    c.fillStyle = barkGrad(c, ox - 60, ox + 60);
-    c.beginPath(); c.moveTo(ox - 60, y0 + 6); c.lineTo(ox - 46, 4); c.lineTo(ox + 46, 4); c.lineTo(ox + 60, y0 + 6); c.closePath(); c.fill();
-    c.lineWidth = 1.6;
-    for (i = 0; i < 10; i++) {
-      var fx = -54 + i * 12 + rng() * 4;
-      c.strokeStyle = 'rgba(0,0,0,0.38)'; c.beginPath(); c.moveTo(ox + fx * 0.78, 4); c.lineTo(ox + fx + rng() * 3, y0 + 4); c.stroke();
-      c.strokeStyle = 'rgba(210,130,80,0.16)'; c.beginPath(); c.moveTo(ox + fx * 0.78 + 3, 4); c.lineTo(ox + fx + 3, y0 + 4); c.stroke();
-    }
-    c.strokeStyle = 'rgba(0,0,0,0.3)'; c.lineWidth = 1.2;
-    for (i = 0; i < 6; i++) { var sy2 = 24 + rng() * (y0 - 30), sx2 = ox - 40 + rng() * 80; c.beginPath(); c.arc(sx2, sy2, 7 + rng() * 6, 0.2, 2.6); c.stroke(); } // bark scars
-    // limbs springing out of the sides; the lowest pair reach over the eaves
-    for (k = 0; k < 4; k++) {
-      var by = y0 - 40 - k * 56, hw = 46 + 14 * (by - 4) / (y0 + 2), dir = (k + (rng() < 0.5 ? 0 : 1)) % 2 ? 1 : -1, len = 118 - k * 16 + rng() * 14;
-      tip = limb(c, ox + dir * hw * 0.8, by, dir, len, 6 - k, rng);
-      if (k === 0) { limb(c, ox - dir * hw * 0.8, by - 6, -dir, len - 20, 5, rng); pr._lamps.push({ x: tip.x - ox, y: tip.y + 26 - oy }); }
-    }
-    if (mask) { // the crown dissolves into the mist
-      c.save(); c.globalCompositeOperation = 'destination-in';
-      var mg = c.createLinearGradient(0, 0, 0, d.SH * 0.42); mg.addColorStop(0, 'rgba(0,0,0,0)'); mg.addColorStop(1, 'rgba(0,0,0,1)');
-      c.fillStyle = mg; c.fillRect(0, 0, d.SW, d.SH); c.restore();
-    }
-    // woven bark-shingle roof, mossy, with the trunk passing up through it
-    var rl = ox - Wd / 2 - 8, rr2 = ox + Wd / 2 + 8;
-    c.save();
-    c.beginPath(); c.moveTo(rl, y0 + 2); c.lineTo(rl + 30, y0 - 30); c.lineTo(rr2 - 30, y0 - 30); c.lineTo(rr2, y0 + 2); c.closePath(); c.clip();
-    c.fillStyle = '#2e1c12'; c.fillRect(rl, y0 - 32, rr2 - rl, 36);
-    for (i = 0; i < 4; i++) { c.fillStyle = i % 2 ? '#3e281a' : '#4a2e1c'; for (var sx3 = rl - 5 + (i % 2) * 5; sx3 < rr2; sx3 += 10) { c.beginPath(); c.arc(sx3, y0 - 26 + i * 7, 6, 0, Math.PI); c.fill(); } }
-    c.fillStyle = 'rgba(70,120,55,0.55)'; for (i = 0; i < 6; i++) { c.beginPath(); c.ellipse(rl + 20 + rng() * (rr2 - rl - 40), y0 - 22 + rng() * 22, 9 + rng() * 8, 3.5, 0, 0, PI2); c.fill(); }
-    c.fillStyle = 'rgba(0,0,0,0.4)'; c.fillRect(rl, y0 - 1, rr2 - rl, 4);
-    c.restore();
-    c.fillStyle = '#24140c'; c.beginPath(); c.ellipse(ox, y0 - 30, 62, 8, 0, 0, PI2); c.fill(); // where the trunk comes through
-    c.fillStyle = 'rgba(70,120,55,0.6)'; c.beginPath(); c.ellipse(ox - 20, y0 - 33, 22, 3.5, 0, 0, PI2); c.fill();
-    foliage(c, ox - Wd / 2 + 6, y0 - 22, 24, rng); foliage(c, ox + Wd / 2 - 6, y0 - 22, 24, rng); // low boughs droop over the eaves
-    // sign
-    c.fillStyle = '#6a4626'; c.fillRect(ox - 34, y0 - 12, 68, 14); c.strokeStyle = '#2a1a0c'; c.lineWidth = 1; c.strokeRect(ox - 34.5, y0 - 12.5, 69, 15);
-    c.fillStyle = '#f0dcb0'; c.font = 'bold 8px Georgia, serif'; c.textAlign = 'center'; c.fillText(pr.title, ox, y0 - 2); c.textAlign = 'left';
-    // door cut into the bark, root steps, lantern portholes
-    c.fillStyle = '#8a5a30'; archPath(c, ox, oy, 15, 36); c.fill();
-    c.fillStyle = '#1c1008'; archPath(c, ox, oy, 11.5, 33); c.fill();
-    c.fillStyle = '#3a2010'; // roots flaring either side of the door
-    c.beginPath(); c.moveTo(ox - 15, oy - 6); c.quadraticCurveTo(ox - 24, oy, ox - 46, oy + 9); c.quadraticCurveTo(ox - 26, oy + 12, ox - 12, oy + 2); c.fill();
-    c.beginPath(); c.moveTo(ox + 15, oy - 6); c.quadraticCurveTo(ox + 24, oy, ox + 46, oy + 9); c.quadraticCurveTo(ox + 26, oy + 12, ox + 12, oy + 2); c.fill();
-    for (i = 0; i < 3; i++) { c.fillStyle = i % 2 ? '#4a3a2c' : '#5a4a3a'; c.fillRect(ox - 14 - i * 3, oy + i * 4, 28 + i * 6, 4); } // steps
-    for (i = -1; i <= 1; i += 2) { c.fillStyle = '#6a4626'; c.beginPath(); c.arc(ox + i * 19, oy - 22, 7, 0, PI2); c.fill(); c.fillStyle = '#1a0e06'; c.beginPath(); c.arc(ox + i * 19, oy - 22, 5.2, 0, PI2); c.fill(); }
-    // rope ladder down the left side, rope bridge from the roof out to the limb on the right
-    var lx = ox - Wd / 2 + 12;
-    c.strokeStyle = '#8a7248'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(lx, y0 - 4); c.lineTo(lx, y0 + Hh * 0.62); c.moveTo(lx + 9, y0 - 4); c.lineTo(lx + 9, y0 + Hh * 0.62); c.stroke();
-    c.lineWidth = 2; for (i = 0; i < 11; i++) { c.beginPath(); c.moveTo(lx, y0 + i * 8); c.lineTo(lx + 9, y0 + i * 8); c.stroke(); }
-    var ax = ox + Wd / 2 - 18, ay = y0 - 26, bx = ox + Wd / 2 + 56, bY = y0 - 56;
-    c.strokeStyle = '#8a7248'; c.lineWidth = 1.3;
-    c.beginPath(); c.moveTo(ax, ay - 9); c.quadraticCurveTo((ax + bx) / 2, (ay + bY) / 2 + 6, bx, bY - 9); c.stroke();
-    c.fillStyle = '#6a4626'; for (i = 0; i <= 10; i++) { var u = i / 10, px = ax + (bx - ax) * u, py = ay + (bY - ay) * u + 9 * Math.sin(Math.PI * u); c.fillRect(px - 3, py, 6, 2.5); }
-    c.beginPath(); c.moveTo(ax, ay); c.quadraticCurveTo((ax + bx) / 2, (ay + bY) / 2 + 14, bx, bY); c.stroke();
-    // hanging lanterns (their flames are drawn live)
-    c.strokeStyle = '#2a1a0c'; c.lineWidth = 1;
-    pr._lamps.forEach(function (L) { c.beginPath(); c.moveTo(ox + L.x, oy + L.y - 14); c.lineTo(ox + L.x, oy + L.y - 4); c.stroke(); c.fillStyle = '#2a1a0c'; c.fillRect(ox + L.x - 3.5, oy + L.y - 5, 7, 9); });
-  }
-  function shopSprite(pr) {
-    if (pr._spr !== undefined) return pr._spr;
-    var d = sprDims(pr), cv = root.document && root.document.createElement ? root.document.createElement('canvas') : null, c;
-    if (!cv) return (pr._spr = null);
-    cv.width = d.SW * 2; cv.height = d.SH * 2; c = cv.getContext('2d');
-    if (!c) return (pr._spr = null);
-    c.scale(2, 2); paintShop(c, d, pr, true);
-    return (pr._spr = { cv: cv, d: d });
-  }
-  function drawShop(ctx, sx, sy, t, c, pr) { // sx,sy = bottom-centre of the footprint
-    var s = shopSprite(pr), d = s ? s.d : sprDims(pr), f = 0.8 + 0.2 * Math.sin(t * 5 + pr.x), i;
-    if (s) ctx.drawImage(s.cv, sx - d.ox, sy - d.oy, d.SW, d.SH);
-    else { ctx.save(); ctx.translate(sx - d.ox, sy - d.oy); paintShop(ctx, d, pr, false); ctx.restore(); }
-    ctx.fillStyle = 'rgba(255,190,100,' + (0.85 * f) + ')'; // lit portholes, lit doorway
-    for (i = -1; i <= 1; i += 2) { ctx.beginPath(); ctx.arc(sx + i * 19, sy - 22, 4.6, 0, PI2); ctx.fill(); }
-    ctx.fillStyle = 'rgba(255,170,80,' + (0.3 * f) + ')'; archPath(ctx, sx, sy, 10, 30); ctx.fill();
-    for (i = 0; pr._lamps && i < pr._lamps.length; i++) {
-      var L = pr._lamps[i];
-      ctx.fillStyle = 'rgba(255,190,100,0.16)'; ctx.beginPath(); ctx.arc(sx + L.x, sy + L.y - 1, 9, 0, PI2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,214,130,' + (0.9 * f) + ')'; ctx.fillRect(sx + L.x - 2, sy + L.y - 3, 4, 6);
+  Town.frontW = FW; Town.applyLayout = applyLayout; Town.exportLayout = exportLayout; Town.rebuildOccluders = rebuildOccluders; Town.loadLayout = loadLayout;
+
+  var ED = Town.editor = { on: false, tool: 'walk', lvl: 0, size: 14, undo: [], stroke: null, cursor: null, last: null, el: null, msg: '', painting: null };
+  function edScene() { return Town.room ? Town.room.scene || null : TS; } // the painter paints whatever you are standing in
+  Town.editScene = edScene;
+  function edSave(sc) { sc = sc || edScene(); try { if (sc && sc.draftKey) root.localStorage.setItem(sc.draftKey, JSON.stringify(exportLayout(sc))); } catch (e) { /* storage blocked */ } }
+  function edWorld(e) { var cam = Town.lastCam, cv = root.document.getElementById('game'), r = cv.getBoundingClientRect(); return { x: cam.x + (e.clientX - r.left) / r.width * cam.w, y: cam.y + (e.clientY - r.top) / r.height * cam.h }; }
+  function edPaint(wx, wy, tool) {
+    var S = ED.stroke, sc = S.sc, G = sc.grid, F = sc.front, gw = sc.gw, gh = sc.gh, fw = sc.fw, s = sc.s, R = ED.size * s, x, y, i, v; // the brush is measured in picture pixels
+    if (tool === 'walk' || tool === 'block') {
+      for (y = Math.max(0, Math.floor((wy - R) / CS)); y <= Math.min(gh - 1, Math.floor((wy + R) / CS)); y++) for (x = Math.max(0, Math.floor((wx - R) / CS)); x <= Math.min(gw - 1, Math.floor((wx + R) / CS)); x++) {
+        if (Math.hypot(x * CS + CS / 2 - wx, y * CS + CS / 2 - wy) > R && !(x === Math.floor(wx / CS) && y === Math.floor(wy / CS))) continue; /* the cell under the cursor always counts, so a 1 px brush paints */ i = y * gw + x; v = tool === 'walk' ? 1 : 0;
+        if (!S.walk.has(i)) S.walk.set(i, [G.walk[i], G.lvl[i]]); G.walk[i] = v; if (v) G.lvl[i] = ED.lvl; G.flight[i] = 0;
+      }
+    } else {
+      var ix = wx / s, iy = wy / s, r = ED.size;
+      for (y = Math.max(0, Math.floor(iy - r)); y <= Math.min(sc.fh - 1, Math.floor(iy + r)); y++) for (x = Math.max(0, Math.floor(ix - r)); x <= Math.min(fw - 1, Math.floor(ix + r)); x++) {
+        if (Math.hypot(x + 0.5 - ix, y + 0.5 - iy) > r && !(x === Math.floor(ix) && y === Math.floor(iy))) continue; i = y * fw + x; v = tool === 'front' ? 1 : 0;
+        if (!S.front.has(i)) S.front.set(i, F[i]); F[i] = v;
+      }
     }
   }
-  function drawBridge(ctx, sx, sy, t) { // (sx,sy) = top-centre of the moat (hinge); slab swings from standing at the gate to lying over the moat
-    var a = Town.bridgeAnim, len = 32 + 32 * a, y0 = sy - 32 * (1 - a);
-    ctx.fillStyle = '#4a2e1a'; ctx.fillRect(sx - 32, y0, 64, len);
-    ctx.fillStyle = '#6a4626'; for (var i = 0; i < 6; i++) ctx.fillRect(sx - 31, y0 + 2 + i * (len / 6), 62, len / 6 - 3);
-    ctx.fillStyle = '#2a1a0c'; ctx.fillRect(sx - 32, y0, 4, len); ctx.fillRect(sx + 28, y0, 4, len);
-    ctx.strokeStyle = '#6a6a74'; ctx.lineWidth = 2; // chains
-    if (a < 1) { ctx.beginPath(); ctx.moveTo(sx - 28, y0 + 2); ctx.lineTo(sx - 28, sy - 40); ctx.moveTo(sx + 28, y0 + 2); ctx.lineTo(sx + 28, sy - 40); ctx.stroke(); }
+  function edStroke(a, b, tool) { var d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.ceil(d / 1.5)), k; for (k = 1; k <= n; k++) edPaint(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n, tool); }
+  function edUndo() {
+    var sc = edScene(), u, k; if (!sc) return;
+    for (k = ED.undo.length - 1; k >= 0; k--) if (ED.undo[k].sc === sc) break; if (k < 0) return; u = ED.undo.splice(k, 1)[0]; // only this scene's strokes
+    u.walk.forEach(function (v, i) { sc.grid.walk[i] = v[0]; sc.grid.lvl[i] = v[1]; }); u.front.forEach(function (v, i) { sc.front[i] = v; });
+    rebuildOccluders(sc); edSave(sc); edUi();
   }
-  function drawRoadSign(ctx, sx, sy) { // post at the start of the forest path
-    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(sx, sy, 8, 3, 0, 0, PI2); ctx.fill();
-    ctx.fillStyle = '#3a2214'; ctx.fillRect(sx - 2, sy - 34, 4, 34);
-    ctx.fillStyle = '#6a4626'; ctx.beginPath(); ctx.moveTo(sx - 24, sy - 30); ctx.lineTo(sx + 18, sy - 30); ctx.lineTo(sx + 26, sy - 24); ctx.lineTo(sx + 18, sy - 18); ctx.lineTo(sx - 24, sy - 18); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#2a1a0c'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = '#f0dcb0'; ctx.font = 'bold 6px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('GIANT FOREST', sx - 2, sy - 21.5); ctx.textAlign = 'left';
+  function edNudge(dir) { var s0 = ED.size, step = s0 + (dir > 0 ? 0 : -1) < 8 ? 1 : s0 + (dir > 0 ? 0 : -1) < 20 ? 2 : 4; ED.size = Math.max(1, Math.min(60, s0 + dir * step)); edUi(); } // fine steps for tiny ropes, bigger ones for floors
+  function edZoom(f) { if (CC.setZoom && CC.getZoomTarget) CC.setZoom(CC.getZoomTarget() * f); }
+  function edFile(sc) { return sc.id === 'town' ? 'assets/town/town_layout.json' : 'assets/town/interiors/' + sc.id + '_layout.json'; }
+  function edUi() {
+    var el = ED.el, b, k, on, sc = edScene(); if (!el) return; b = el.querySelectorAll('button[data-tool],button[data-lvl]');
+    for (k = 0; k < b.length; k++) { on = b[k].dataset.tool ? b[k].dataset.tool === ED.tool : (+b[k].dataset.lvl === ED.lvl && ED.tool === 'walk'); b[k].style.background = on ? '#8a5a1e' : '#2c2236'; b[k].style.outline = on ? '2px solid #ffd27a' : 'none'; }
+    var sz = el.querySelector('[data-size]'); if (sz) { sz.value = ED.size; el.querySelector('[data-sizetxt]').textContent = ED.size + ' px'; }
+    var where = el.querySelector('[data-where]'); if (where) where.textContent = sc ? (sc.id === 'town' ? 'Painting: the town' : 'Painting: ' + (Town.room && Town.room.name || sc.id) + ' (inside)') : 'This room has no picture yet - nothing to paint';
+    el.querySelector('[data-msg]').textContent = ED.msg || ('tool: ' + ED.tool + ' - brush ' + ED.size + ' px' + (ED.tool === 'walk' ? ' - floor ' + ED.lvl : '') + (ED.tool === 'things' ? ' - drag the rings to move the fire, waterfalls, wheel, lily pads, chimney smoke and eyes' : ' - wheel = brush size, Ctrl+wheel or = / - zooms (up to 40x) - right-click paints the opposite'));
   }
-  function drawTorch(ctx, sx, sy, t) {
-    ctx.fillStyle = '#2a1c12'; ctx.fillRect(sx - 1.5, sy - 26, 3, 28);
-    var f = Math.sin(t * 12 + sx);
-    ctx.fillStyle = '#ff8a2a'; ctx.beginPath(); ctx.moveTo(sx - 4, sy - 26); ctx.quadraticCurveTo(sx - 3, sy - 34 - f * 2, sx, sy - 40 + f); ctx.quadraticCurveTo(sx + 3, sy - 34, sx + 4, sy - 26); ctx.fill();
+  function edSend() {
+    var sc = edScene(); if (!sc) return; var j = exportLayout(sc); if (sc.id !== 'town') j.room = sc.id;
+    ED.msg = 'saving...'; edUi();
+    if (sc === TS && CC.TownLife) root.fetch('/api/town-life', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(CC.TownLife.exportCfg()) }).then(function (r) { if (r.ok) CC.TownLife.clearDraft(); }, function () { /* reported below */ });
+    root.fetch('/api/town-layout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(j) }).then(function (r) { if (!r.ok) throw new Error(r.status); try { root.localStorage.removeItem(sc.draftKey); } catch (e) { /* ok */ } ED.msg = 'saved to ' + edFile(sc); edUi(); }, function () { ED.msg = 'could not save (is the dev server running on this PC?) - use Download'; edUi(); });
   }
+  function edBuildUi() {
+    var d = root.document, el = d.createElement('div'), m;
+    function btn(label, attrs, fn) { var b = d.createElement('button'); b.textContent = label; b.style.cssText = 'font:600 12px Georgia,serif;color:#f5e9d4;background:#2c2236;border:1px solid #6b5a82;border-radius:5px;padding:5px 9px;margin:2px;cursor:pointer'; Object.keys(attrs || {}).forEach(function (k) { b.dataset[k] = attrs[k]; }); b.onclick = function () { ED.msg = ''; fn(); edUi(); }; el.appendChild(b); return b; }
+    el.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:99999;background:rgba(14,10,20,.92);border:1px solid #6b5a82;border-radius:8px;padding:5px 8px;max-width:96vw;text-align:center;font-family:Georgia,serif;color:#f5e9d4';
+    m = d.createElement('div'); m.dataset.where = '1'; m.style.cssText = 'font-size:12px;font-weight:700;color:#ffd27a;margin-bottom:2px'; el.appendChild(m);
+    btn('1 Walkable', { tool: 'walk' }, function () { ED.tool = 'walk'; }); btn('2 Obstacle', { tool: 'block' }, function () { ED.tool = 'block'; });
+    btn('3 Rail (hero behind)', { tool: 'front' }, function () { ED.tool = 'front'; }); btn('4 Erase rail', { tool: 'unfront' }, function () { ED.tool = 'unfront'; }); btn('5 Move hero', { tool: 'move' }, function () { ED.tool = 'move'; }); btn('6 Move things', { tool: 'things' }, function () { ED.tool = 'things'; });
+    [0, 1, 2, 3].forEach(function (l) { btn('Floor ' + l, { lvl: l }, function () { ED.lvl = l; ED.tool = 'walk'; }); });
+    btn('Brush -  [', {}, function () { edNudge(-1); });
+    var sl = d.createElement('span'); sl.style.cssText = 'display:inline-flex;align-items:center;gap:6px;margin:2px 6px;font-size:12px;vertical-align:middle';
+    sl.innerHTML = '<input data-size type="range" min="1" max="60" step="1" style="width:150px;accent-color:#d9a24a;cursor:pointer"><b data-sizetxt style="min-width:38px;text-align:left"></b>';
+    el.appendChild(sl); sl.querySelector('[data-size]').oninput = function () { ED.size = +this.value; ED.msg = ''; edUi(); };
+    btn('Brush +  ]', {}, function () { edNudge(1); }); btn('Zoom - (-)', {}, function () { edZoom(1 / 1.4); }); btn('Zoom + (=)', {}, function () { edZoom(1.4); }); btn('Undo (Z)', {}, edUndo);
+    btn('Save to project', {}, edSend);
+    btn('Download', {}, function () { var sc = edScene(); if (!sc) return; var j = exportLayout(sc); if (sc.id !== 'town') j.room = sc.id; var a = d.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(j)], { type: 'application/json' })); a.download = edFile(sc).split('/').pop(); a.click(); });
+    btn('Reset all edits', {}, function () { var sc = edScene(); if (!sc || !root.confirm('Throw away every painted change ' + (sc.id === 'town' ? 'in the town' : 'in this room') + ' and go back to the starting layout?')) return; sc.grid.walk.set(sc.base.walk); sc.grid.lvl.set(sc.base.lvl); sc.front.fill(0); ED.undo = ED.undo.filter(function (u) { return u.sc !== sc; }); rebuildOccluders(sc); edSave(sc); });
+    btn('Close (F2)', {}, function () { Town.edit(false); });
+    m = d.createElement('div'); m.dataset.msg = '1'; m.style.cssText = 'font-size:11px;color:#c9b8e0;margin-top:2px'; el.appendChild(m); d.body.appendChild(el); ED.el = el; edUi();
+  }
+  function edOnDown(e) {
+    var cv = root.document.getElementById('game'), w, tool, sc; if (!ED.on || e.target !== cv) return; e.preventDefault(); e.stopPropagation();
+    w = edWorld(e); tool = ED.tool; if (e.button === 2) tool = { walk: 'block', block: 'walk', front: 'unfront', unfront: 'front' }[tool] || tool;
+    if (tool === 'move') { var p = st() && st().player; if (p) { p.x = w.x; p.y = w.y; } return; }
+    if (tool === 'things') { ED.dragThing = thingAt(w); if (ED.dragThing) { ED.dragOff = { x: ED.dragThing.x - w.x, y: ED.dragThing.y - w.y }; ED.msg = 'moving ' + ED.dragThing.label; } else ED.msg = Town.room ? 'Move things works in the town (leave the shop)' : 'grab a ring: fire, waterfall bends, the wheel, lily pads, chimneys, eyes'; edUi(); return; }
+    sc = edScene(); if (!sc) return;
+    ED.painting = tool; ED.stroke = { sc: sc, walk: new Map(), front: new Map() }; ED.last = w; edPaint(w.x, w.y, tool);
+  }
+  function edOnMove(e) { var cv = root.document.getElementById('game'), w; if (!ED.on || e.target !== cv) return; w = edWorld(e); ED.cursor = w;
+    if (ED.tool === 'things') { if (ED.dragThing) { e.preventDefault(); e.stopPropagation(); ED.dragThing.set(w.x + ED.dragOff.x, w.y + ED.dragOff.y); ED.dragThing.x = w.x + ED.dragOff.x; ED.dragThing.y = w.y + ED.dragOff.y; } else { var hv = thingAt(w); ED.thingHover = hv && hv.label; } return; } if (ED.painting) { e.preventDefault(); e.stopPropagation(); edStroke(ED.last, w, ED.painting); ED.last = w; } }
+  function edOnUp(e) {
+    if (ED.on && ED.dragThing) { e.stopPropagation(); ED.msg = 'moved ' + ED.dragThing.label + ' to ' + Math.round(ED.dragThing.x) + ', ' + Math.round(ED.dragThing.y) + ' (Save to project keeps it)'; ED.dragThing = null; if (CC.TownLife) CC.TownLife.saveDraft(); edUi(); return; }
+    if (!ED.on || !ED.painting) return; e.stopPropagation(); var sc = ED.stroke.sc; ED.painting = null; ED.undo.push(ED.stroke); if (ED.undo.length > 120) ED.undo.shift(); ED.stroke = null;
+    clearTimeout(occTimer); occTimer = setTimeout(function () { rebuildOccluders(sc); }, 120); edSave(sc);
+  }
+  function edOnKey(e) {
+    var k;
+    if (e.code === 'F2') { e.preventDefault(); e.stopPropagation(); Town.edit(!ED.on); return; }
+    if (!ED.on) return; k = { Digit1: 'walk', Digit2: 'block', Digit3: 'front', Digit4: 'unfront', Digit5: 'move', Digit6: 'things' }[e.code];
+    if (k) { ED.tool = k; edUi(); e.stopPropagation(); e.preventDefault(); } else if (e.code === 'KeyZ' && !e.ctrlKey) { edUndo(); e.stopPropagation(); } else if (e.code === 'Equal' || e.code === 'NumpadAdd') { edZoom(1.4); e.stopPropagation(); } else if (e.code === 'Minus' || e.code === 'NumpadSubtract') { edZoom(1 / 1.4); e.stopPropagation(); } else if (e.code === 'BracketLeft') edNudge(-1); else if (e.code === 'BracketRight') edNudge(1);
+  }
+  Town.edit = function (on) { // open / close the painter (in town or inside a shop that has a picture, in a browser)
+    if (!root.document) return false; if (on === undefined) on = !ED.on; Town.load();
+    if (on && !(st() && st().area === 'town')) return false;
+    if (on && !edScene()) { say('This room has no picture yet, so there is nothing to paint here.'); return false; }
+    ED.on = !!on; Town.debug = ED.on; if (ED.on && !ED.el) edBuildUi(); if (ED.el) ED.el.style.display = ED.on ? 'block' : 'none';
+    if (!ED.on) { ED.painting = null; ED.stroke = null; if (edScene()) rebuildOccluders(edScene()); if (CC.setZoom && CC.getZoomTarget && CC.zoomRange) CC.setZoom(Math.min(CC.getZoomTarget(), CC.zoomRange[1])); } edUi(); return ED.on;
+  };
+  Town.edUi = edUi;
+  function edOnWheel(e) { // the mouse wheel over the town sizes the brush while the painter is open (instead of zooming); hold Ctrl to zoom as usual
+    var cv = root.document.getElementById('game'); if (!ED.on || e.target !== cv || e.ctrlKey) return; e.preventDefault(); e.stopPropagation(); edNudge(e.deltaY < 0 ? 1 : -1);
+  }
+  if (root.addEventListener) root.addEventListener('wheel', edOnWheel, { capture: true, passive: false });
+  if (root.addEventListener) { root.addEventListener('pointerdown', edOnDown, true); root.addEventListener('pointermove', edOnMove, true); root.addEventListener('pointerup', edOnUp, true); root.addEventListener('pointercancel', edOnUp, true); root.addEventListener('keydown', edOnKey, true); }
 
   /* ---------- build ---------- */
   function build() {
-    var rng = seeded(20260311), N = W * H, kind = new Uint8Array(N), tiles = new Uint8Array(N), res = new Uint8Array(N), x, y, i;
-    function at(a, b) { return b * W + a; }
-    function set(a, b, k, solid) { kind[at(a, b)] = k; tiles[at(a, b)] = solid ? 1 : 0; }
-    function reserve(x0, y0, x1, y1) { for (var yy = y0; yy <= y1; yy++) for (var xx = x0; xx <= x1; xx++) if (xx >= 0 && yy >= 0 && xx < W && yy < H) res[at(xx, yy)] = 1; }
-    var props = [], lights = [], npcs = [];
-
-    // palisade, moat and the closed gate
-    for (x = FX0; x <= FX1; x++) { set(x, FY0, 7, true); set(x, FY1, 7, true); }
-    for (y = FY0; y <= FY1; y++) { set(FX0, y, 7, true); set(FX1, y, 7, true); }
-    set(GATE_X, FY1, 9, true); set(GATE_X + 1, FY1, 9, true);
-    for (y = MOAT_Y; y <= MOAT_Y + 1; y++) for (x = 0; x < W; x++) set(x, y, 5, true);
-    // dirt: plaza around the fire, the road to the gate, and spurs to the shop doors
-    function dirt(cx, cy, r) { for (var yy = Math.floor(cy - r); yy <= cy + r; yy++) for (var xx = Math.floor(cx - r); xx <= cx + r; xx++) if ((xx - cx) * (xx - cx) + (yy - cy) * (yy - cy) <= r * r && !tiles[at(xx, yy)]) kind[at(xx, yy)] = 2; }
-    dirt(24, 18, 7.5);
-    for (y = 18; y < FY1; y++) { kind[at(23, y)] = 2; kind[at(24, y)] = 2; }
-    // outer ring and the far bank: dense sequoias (unreachable, so no spacing rule)
-    var rr = rng;
-    for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
-      var edge = x < 1 || y < 1 || x >= W - 1 || y >= H - 1;
-      var outside = x < FX0 || x > FX1 || y < FY0 || (y > MOAT_Y + 1);
-      if (edge) { set(x, y, 3, true); continue; }
-      if (outside && !tiles[at(x, y)] && !(y > MOAT_Y + 1 && x >= 19 && x <= 28 && y < H - 1)) { // keep the bridgehead clearing open
-        if (rr() < 0.42) set(x, y, 3, true);
-      }
-    }
-    // beyond the bridge the road is the first stretch of the forest's main path: a six-wide dirt track with a giant sequoia line down each side
-    for (y = MOAT_Y + 2; y < H - 1; y++) for (x = 19; x <= 28; x++) {
-      if (x >= 21 && x <= 26) set(x, y, 2, false);
-      else if (((x === 20 || x === 27) && y % 2 === 0) || ((x === 19 || x === 28) && y % 2 === 1)) set(x, y, 3, true);
-      else set(x, y, 0, false);
-    }
-    props.push({ x: 21 * T + 16, y: 36 * T + 16, draw: drawTorch }, { x: 26 * T + 16, y: 36 * T + 16, draw: drawTorch }, { x: 25 * T + 10, y: 38 * T + 24, draw: drawRoadSign });
-    lights.push({ x: 21 * T + 16, y: 36 * T - 6, r: 110, color: '255,160,70', inten: 0.7, flicker: 0.1 }, { x: 26 * T + 16, y: 36 * T - 6, r: 110, color: '255,160,70', inten: 0.7, flicker: 0.1 });
-
-    // fire pit (solid ring) at the centre
-    for (y = 17; y <= 18; y++) for (x = 23; x <= 24; x++) set(x, y, 9, true);
-    props.push({ x: 24 * T, y: 18 * T + 10, draw: drawFire });
-    lights.push({ x: 24 * T, y: 18 * T - 6, r: 360, color: '255,140,50', inten: 1, flicker: 0.12 });
-    reserve(15, 10, 33, 26); reserve(22, 24, 25, 31);
-
-    // shops: solid log buildings with a door spur, a roof strip and a keeper out front
-    var shops = [
-      { x0: 8, y0: 8, w: 6, h: 4, id: 'smith', title: 'IRONROOT SMITHY', keeper: { name: 'Brenna the Smith', cloak: '#5a3a2a', hair: '#2a1a10' } },
-      { x0: 34, y0: 8, w: 6, h: 4, id: 'herb', title: 'MOSS & MORTAR', keeper: { name: 'Old Wick', cloak: '#2a5a3a', hair: '#d8d8d0' } },
-      { x0: 8, y0: 22, w: 6, h: 4, id: 'trader', title: 'LANTERN TRADER', keeper: { name: 'Sable the Trader', cloak: '#5a2a5a', hair: '#1a1a22' } }
-    ];
-    shops.forEach(function (s) {
-      var xx, yy;
-      for (yy = s.y0; yy < s.y0 + s.h; yy++) for (xx = s.x0; xx < s.x0 + s.w; xx++) set(xx, yy, 4, true);
-      reserve(s.x0 - 2, s.y0 - 3, s.x0 + s.w + 1, s.y0 + s.h + 3);
-      var dx = s.x0 + 3; // spur from the door toward the plaza
-      for (yy = s.y0 + s.h; yy <= s.y0 + s.h + 2; yy++) { kind[at(dx, yy)] = 2; kind[at(dx - 1, yy)] = 2; }
-      var tx = dx, ty = s.y0 + s.h + 2;
-      while (tx !== 24) { tx += tx < 24 ? 1 : -1; kind[at(tx, ty)] = 2; if (tx === 23 || tx === 25) break; }
-      props.push({ x: (s.x0 + s.w / 2) * T, y: (s.y0 + s.h) * T + 2, w: s.w, h: s.h, title: s.title, front: true, frontBox: { w: 150, h: 400 }, draw: drawShop });
-      lights.push({ x: (s.x0 + s.w / 2) * T, y: (s.y0 + s.h) * T + 18, r: 120, color: '255,180,90', inten: 0.75, flicker: 0.05 });
-      var k = { x: (s.x0 + s.w / 2) * T + 38, y: (s.y0 + s.h) * T + 22, name: s.keeper.name, cloak: s.keeper.cloak, hair: s.keeper.hair, shop: s.id, seed: s.x0 + s.y0, draw: drawPerson };
-      npcs.push(k); props.push(k);
+    var N = TW * TH, kind = new Uint8Array(N), tiles = new Uint8Array(N), npcs = [], doors = [];
+    TS = makeScene({ id: 'town', iw: IW, ih: IH, s: 1, image: Town.geom.IMAGE, layout: Town.geom.LAYOUT, draft: 'emberdeep-town-layout', grid: buildGrid() });
+    Town.scene = TS; Town.grid = TS.grid; Town.base = TS.base; Town.front = TS.front; Town.occluders = TS.occluders;
+    loadLayout(TS);
+    BUILDINGS.forEach(function (b) {
+      var dr = { id: b.id, name: b.name, tx: Math.floor(b.door[0] / T), ty: Math.floor(b.door[1] / T), level: b.level, x: b.door[0], y: b.door[1] }; doors.push(dr);
+      // the keeper works inside the shop (town_interiors.js), behind the counter
     });
-
-    // fire folk
-    var folk = [
-      { name: 'Hobb the Storyteller', dx: -72, dy: 4, cloak: '#4a3a6a', hair: '#cfcfc8', id: 'story' },
-      { name: 'Sister Alder', dx: 74, dy: 2, cloak: '#d8d0c0', hair: '#6a4a2a', id: 'healer' },
-      { name: 'Dag', dx: -52, dy: 62, cloak: '#5a4a2a', hair: '#2a1a10', id: 'dag' },
-      { name: 'Pip', dx: 56, dy: 58, cloak: '#3a5a6a', hair: '#8a5a2a', id: 'pip' },
-      { name: 'Captain Roe', dx: 4, dy: -74, cloak: '#6a2a2a', hair: '#1a1a1a', id: 'captain' }
-    ];
-    folk.forEach(function (f, j) {
-      var n = { x: 24 * T + f.dx, y: 18 * T + f.dy, name: f.name, cloak: f.cloak, hair: f.hair, folk: f.id, seed: j * 1.3, draw: drawPerson };
-      npcs.push(n); props.push(n);
-    });
-
-    // the guard, his torches, and the drawbridge
-    var guard = { x: 24 * T, y: 30 * T + 6, name: 'Gate Guard', cloak: '#6a6a7a', hair: '#8a8a9a', guard: true, seed: 0.4, draw: drawPerson };
-    npcs.push(guard); props.push(guard);
-    props.push({ x: 22 * T + 8, y: 31 * T + 8, draw: drawTorch }, { x: 26 * T - 8, y: 31 * T + 8, draw: drawTorch });
-    lights.push({ x: 22 * T + 8, y: 31 * T - 8, r: 130, color: '255,150,60', inten: 0.9, flicker: 0.1 }, { x: 26 * T - 8, y: 31 * T - 8, r: 130, color: '255,150,60', inten: 0.9, flicker: 0.1 });
-    props.push({ x: 24 * T, y: MOAT_Y * T, sortY: 40, draw: drawBridge });
-    lights.push({ x: 24 * T, y: (MOAT_Y + 2) * T, r: 90, color: '255,170,80', inten: 0.6, flicker: 0.05 });
-
-    // corner towers with archers
-    var towers = [];
-    [[FX0, FY0], [FX1 - 1, FY0], [FX0, FY1 - 1], [FX1 - 1, FY1 - 1]].forEach(function (c, j) {
-      var tw = { x: (c[0] + 1) * T, y: (c[1] + 2) * T, cd: 0.6 + j * 0.5, aim: 0, seed: j };
-      for (var yy = c[1]; yy <= c[1] + 1; yy++) for (var xx = c[0]; xx <= c[0] + 1; xx++) set(xx, yy, 9, true);
-      tw.draw = drawTower; towers.push(tw); props.push(tw);
-      lights.push({ x: tw.x, y: tw.y - 10, r: 230, color: '255,190,100', inten: 0.85, flicker: 0.05 });
-      reserve(c[0] - 1, c[1] - 1, c[0] + 3, c[1] + 4);
-    });
-    // lamps along the road and plaza edge
-    [[22, 26], [26, 26], [19, 14], [29, 14], [19, 22], [29, 22]].forEach(function (p) { props.push({ x: p[0] * T + 16, y: p[1] * T + 16, draw: drawTorch }); lights.push({ x: p[0] * T + 16, y: p[1] * T - 6, r: 110, color: '255,160,70', inten: 0.7, flicker: 0.1 }); });
-
-    // sequoias inside the walls (giants, spaced apart; reserved ground stays clear)
-    var placed = 0, tries = 0;
-    while (placed < 20 && tries++ < 600) {
-      var tx2 = FX0 + 2 + Math.floor(rng() * (FX1 - FX0 - 3)), ty2 = FY0 + 2 + Math.floor(rng() * (FY1 - FY0 - 3)), ok = !res[at(tx2, ty2)] && !tiles[at(tx2, ty2)] && kind[at(tx2, ty2)] !== 2, dx2, dy2;
-      for (dy2 = -2; dy2 <= 2 && ok; dy2++) for (dx2 = -2; dx2 <= 2; dx2++) if (tiles[at(tx2 + dx2, ty2 + dy2)]) { ok = false; break; }
-      if (ok) { set(tx2, ty2, 3, true); placed++; }
-    }
+    // Sister Alder tends the fire (the Egg Quest giver) and the gate guard keeps the south lane: both are canon and stay
+    var alder = { x: 780, y: 712, name: 'Sister Alder', cloak: '#d8d0c0', hair: '#6a4a2a', folk: 'healer', lvl: 0, seed: 1.1 };
+    var nessa = { x: 860, y: 424, name: 'Nessa', cloak: '#3a5a34', hair: '#5a3a1a', folk: 'nessa', lvl: 1, seed: 2.2 };
+    var guard = { x: 868, y: 892, name: 'Gate Guard', cloak: '#6a6a7a', hair: '#8a8a9a', guard: true, lvl: 0, seed: 0.4 };
+    npcs.push(alder, nessa, guard);
     var map = CC.Realm.create({
-      name: 'Hollowpine Hold', w: W, h: H, kind: kind, tiles: tiles, spawn: { x: 24 * T, y: 24 * T, tx: 24, ty: 24 }, props: props, lights: lights,
-      ambient: '14,20,36,0.4', playerLight: 120, viewR: 220, fog: 0, reveal: false, ground: ground, // no fog or distance fade inside the town: it reads as a clear, lamp-lit dusk; fog is for the wilds outside
-      detail: detail, drawSolid: drawSolid, afterLight: afterLight
+      name: 'Elderheart Village', w: TW, h: TH, kind: kind, tiles: tiles, spawn: { x: SPAWN.x, y: SPAWN.y, tx: Math.floor(SPAWN.x / T), ty: Math.floor(SPAWN.y / T) }, props: [], lights: [],
+      ambient: '0,0,0,0', playerLight: 0, viewR: 400, fog: 0, reveal: false, ground: function () { return '#0a1812'; }, detail: null, drawSolid: function () {}
     });
-    map.npcs = npcs; map.guard = guard; map.towers = towers;
-    Town.towers = towers;
+    map.npcs = npcs; map.guard = guard; map.doors = doors; map.waypoint = { x: 997, y: 812 }; map.painted = true;
+    for (var q = 0; q < N; q++) map.explored[q] = 1; // the whole village is on the map
+    // the collision comes from the walk mask, not from tiles
+    map.isSolid = function (x, y) { return !walkAt(x, y); };
+    map.isSolidTile = function (tx, ty) { return !walkAt((Math.floor(tx) + 0.5) * T, (Math.floor(ty) + 0.5) * T); };
+    map.isVisible = function () { return true; }; map.revealAt = function () { return 1; };
+    map.moveWithCollision = function (e, dx, dy) {
+      var r = e.r || e.radius || 8, sx0 = e.x, sy0 = e.y, steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 2)), sx = dx / steps, sy = dy / steps, s;
+      for (s = 0; s < steps; s++) { if (heroOK(e.x + sx, e.y + sy, r)) { e.x += sx; e.y += sy; } else if (sx && heroOK(e.x + sx, e.y, r)) e.x += sx; else if (sy && heroOK(e.x, e.y + sy, r)) e.y += sy; }
+      return { x: e.x, y: e.y, hitX: Math.abs(e.x - sx0 - dx) > 0.01, hitY: Math.abs(e.y - sy0 - dy) > 0.01 };
+    };
+    map.draw = function (ctx, cam) { var t = Date.now() / 1000; drawBackdrop(ctx, cam, TS); }; // people, the hero and the light are layered in Town.draw
+    map.drawFront = function () {}; map.drawLighting = function () {};
+    Town.map = map; Town.doors = doors; Town.npcs = npcs; Town.buildings = BUILDINGS; Town.flights = FLIGHTS.map(function (f) { return { id: f[0], kind: f[1], lo: f[2][0], hi: f[2][f[2].length - 1], hw: f[3], pts: f[4].slice() }; }); Town.bridges = Town.flights.filter(function (f) { return f.kind === 'bridge'; });
+    // floor / anchor / transition data (the contract other systems can read)
+    var layout = { floors: Town.floors.slice(), anchors: [], transitions: [], landmarks: Town.landmarks.slice() };
+    function anchor(id, level, x, y) { var a = { id: id, floorId: Town.floorId(level), x: x, y: y, tx: Math.floor(x / T), ty: Math.floor(y / T) }; layout.anchors.push(a); return a; }
+    anchor('town:entrance', 0, SPAWN.x, SPAWN.y);
+    Town.flights.forEach(function (f) { var p = f.pts, lo = anchor((f.kind === 'bridge' ? 'bridge:' : 'flight:') + f.id + ':a', f.lo, p[0], p[1]), hi = anchor((f.kind === 'bridge' ? 'bridge:' : 'flight:') + f.id + ':b', f.hi, p[p.length - 2], p[p.length - 1]); layout.transitions.push({ id: (f.kind === 'bridge' ? 'bridge:' : 'flight:') + f.id, type: f.kind, source: lo, destination: hi, returnRoute: [hi.id, lo.id] }); });
+    doors.forEach(function (dr) { anchor('door:' + dr.id, dr.level, dr.x, dr.y); });
+    anchor('cellar:entrance', 0, 1090, 840); // reserved: the hidden root cellar's hatch lies in the roots right of the notice board (its interior and discovery are a later slice)
+    Town.layout = layout;
     return map;
   }
 
-  /* ---------- creeps outside the wall, arrows from the towers ---------- */
-  function outsidePoint(rng) {
-    for (var t = 0; t < 40; t++) {
-      var x = (1 + rng() * (W - 2)) * T, y = (1 + rng() * (H - 2)) * T;
-      var inside = x > (FX0 - 0.6) * T && x < (FX1 + 1.6) * T && y > (FY0 - 0.6) * T && y < (MOAT_Y + 2.2) * T;
-      if (!inside && (x < (FX0 - 0.6) * T || x > (FX1 + 1.6) * T || y < (FY0 - 0.6) * T) && Math.hypot(x - 24 * T, y - 38 * T) > 160) return { x: x, y: y };
-    }
-    return { x: 3 * T, y: 3 * T };
-  }
-  function spawnCreeps() {
-    Town.creeps = []; Town.arrows = [];
-    for (var i = 0; i < 9; i++) {
-      var p = outsidePoint(Math.random);
-      Town.creeps.push({ x: p.x, y: p.y, type: ['wolf', 'shade', 'brute'][i % 3], tx: p.x, ty: p.y, dead: false, respawn: 0, t: Math.random() * 3 });
-    }
-  }
-  function updateOutside(dt) {
-    var i, c, tw, k;
-    for (i = 0; i < Town.creeps.length; i++) {
-      c = Town.creeps[i];
-      if (c.dead) { if ((c.respawn -= dt) <= 0) { var p = outsidePoint(Math.random); c.x = p.x; c.y = p.y; c.tx = p.x; c.ty = p.y; c.dead = false; } continue; }
-      c.t -= dt;
-      if (c.t <= 0) { // drift toward the palisade: this is "getting too close"
-        var gx = Math.max(FX0 * T - 20, Math.min((FX1 + 1) * T + 20, c.x)), gy = Math.max(FY0 * T - 20, Math.min((MOAT_Y + 1) * T, c.y));
-        c.tx = c.x + (gx - c.x) * (0.4 + Math.random() * 0.5) + (Math.random() - 0.5) * 60; c.ty = c.y + (gy - c.y) * (0.4 + Math.random() * 0.5) + (Math.random() - 0.5) * 60; c.t = 2 + Math.random() * 3;
-      }
-      var dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy) || 1, sp = (c.type === 'shade' ? 26 : c.type === 'brute' ? 22 : 38) * dt;
-      if (d > 2) { c.x += dx / d * sp; c.y += dy / d * sp; }
-    }
-    for (k = 0; k < Town.towers.length; k++) {
-      tw = Town.towers[k];
-      tw.cd -= dt;
-      var best = null, bd = 1e9;
-      for (i = 0; i < Town.creeps.length; i++) { c = Town.creeps[i]; if (c.dead) continue; var dd = Math.hypot(c.x - tw.x, c.y - tw.y); if (dd < 330 && (Math.random() < 0.3 || dd < bd)) { if (!best || Math.random() < 0.5) { best = c; bd = dd; } } }
-      if (best) tw.aim = Math.atan2(best.y - (tw.y - 100), best.x - tw.x);
-      if (tw.cd <= 0 && best) {
-        tw.cd = 1.1 + Math.random() * 1.6;
-        Town.arrows.push({ x0: tw.x, y0: tw.y - 100, x1: best.x, y1: best.y, t: 0, dur: Math.max(0.2, Math.hypot(best.x - tw.x, best.y - tw.y) / 420), target: best });
-      }
-    }
-    for (i = Town.arrows.length - 1; i >= 0; i--) {
-      var a = Town.arrows[i]; a.t += dt;
-      if (a.t >= a.dur) {
-        if (!a.target.dead) { a.target.dead = true; a.target.respawn = 3 + Math.random() * 4; if (CC.fx && CC.fx.burst) CC.fx.burst(a.target.x, a.target.y, a.target.type === 'shade' ? '#a8d8e8' : '#7a0f14', 8, 70); }
-        Town.arrows.splice(i, 1);
-      }
-    }
-  }
-  function drawCreeps(ctx, cam) {
-    var t = Date.now() / 1000;
-    for (var i = 0; i < Town.creeps.length; i++) {
-      var c = Town.creeps[i];
-      if (c.dead || c.x < cam.x - 40 || c.x > cam.x + cam.w + 40 || c.y < cam.y - 40 || c.y > cam.y + cam.h + 40) continue;
-      var sx = c.x - cam.x, sy = c.y - cam.y;
-      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(sx, sy + 7, 9, 3.5, 0, 0, PI2); ctx.fill();
-      if (c.type === 'shade') { ctx.fillStyle = 'rgba(170,200,230,0.55)'; ctx.beginPath(); ctx.arc(sx, sy - 3 + Math.sin(t * 3 + i) * 2, 8, Math.PI, 0); ctx.lineTo(sx + 8, sy + 6); ctx.lineTo(sx - 8, sy + 6); ctx.fill(); }
-      else if (c.type === 'brute') { ctx.fillStyle = '#17120f'; ctx.beginPath(); ctx.ellipse(sx, sy, 14, 10, 0, 0, PI2); ctx.fill(); ctx.beginPath(); ctx.arc(sx + 11, sy - 4, 6, 0, PI2); ctx.fill(); }
-      else { ctx.fillStyle = '#1c1c22'; ctx.beginPath(); ctx.ellipse(sx, sy, 10, 6, 0, 0, PI2); ctx.fill(); ctx.beginPath(); ctx.arc(sx + 9, sy - 3, 4, 0, PI2); ctx.fill(); }
-    }
-  }
-  function afterLight(ctx, cam) { // eyes and arrows glow through the darkness
-    var t = Date.now() / 1000, i;
-    for (i = 0; i < Town.creeps.length; i++) {
-      var c = Town.creeps[i];
-      if (c.dead) continue;
-      var sx = c.x - cam.x, sy = c.y - cam.y;
-      if (sx < -20 || sx > cam.w + 20 || sy < -20 || sy > cam.h + 20) continue;
-      ctx.fillStyle = c.type === 'shade' ? 'rgba(150,230,255,0.9)' : 'rgba(255,50,40,' + (0.6 + 0.3 * Math.sin(t * 4 + i)) + ')';
-      ctx.fillRect(sx + (c.type === 'shade' ? -3 : 6), sy - 6, 2, 2); ctx.fillRect(sx + (c.type === 'shade' ? 2 : 10), sy - 6, 2, 2);
-    }
-    ctx.strokeStyle = 'rgba(255,235,170,0.95)'; ctx.lineWidth = 1.5;
-    for (i = 0; i < Town.arrows.length; i++) {
-      var a = Town.arrows[i], f = a.t / a.dur, ax = a.x0 + (a.x1 - a.x0) * f - cam.x, ay = a.y0 + (a.y1 - a.y0) * f - cam.y + Math.sin(f * Math.PI) * -14;
-      var bx = a.x0 + (a.x1 - a.x0) * Math.max(0, f - 0.12) - cam.x, by = a.y0 + (a.y1 - a.y0) * Math.max(0, f - 0.12) - cam.y - Math.sin(Math.max(0, f - 0.12) * Math.PI) * 14;
-      ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(ax, ay); ctx.stroke();
-    }
-  }
-
-  /* ---------- dialogue and shops ---------- */
+  /* ---------- dialogue and services (the existing economy; interiors are a later slice) ---------- */
   function say(text) { Town.note = { text: text, t: 2.6 }; }
   function junkSale() {
     var s = st(), inv = s.inventory || [], keep = [], gold = 0, n = 0;
@@ -442,7 +439,7 @@
     var s = st(), p = s.player, d = { name: n.name, npc: n, text: '', actions: [] };
     if (n.guard) {
       if (!s.bridgeDown) {
-        d.text = 'Halt. Beyond this bridge is the Giant Forest, and nothing in it is friendly. The archers will not follow you out there. Still going?';
+        d.text = 'Halt. Beyond this bridge is the Giant Forest, and nothing in it is friendly. Still going?';
         d.actions.push({ label: 'Lower the drawbridge', run: function () { s.bridgeDown = true; Town.bridgeAnim = Math.max(Town.bridgeAnim, 0.001); if (CC.Audio) CC.Audio.event('drawbridge'); say('The drawbridge groans down...'); Town.dialog = null; } });
       } else d.text = 'The bridge is down. Follow the lamps south, keep your light close, and find the hollow tree. Good luck, traveler.';
     } else if (n.shop === 'smith') {
@@ -452,98 +449,148 @@
       d.text = 'Potions, fresh this morning. Thirty gold. You have ' + (s.potions | 0) + '.';
       d.actions.push({ label: 'Buy potion (30 G)', enabled: function () { return (s.gold | 0) >= 30; }, run: function () { s.gold -= 30; s.potions = (s.potions | 0) + 1; d.text = 'One potion, wrapped. You now have ' + s.potions + '.'; } });
     } else if (n.shop === 'trader') {
-      d.text = 'Odd pieces from the forest folk. Ninety gold buys you a mystery item, scaled to the deepest floor you have reached.';
+      d.text = 'Odd pieces from far and wide. Ninety gold buys you a mystery item, scaled to the deepest floor you have reached.';
       d.actions.push({ label: 'Buy mystery item (90 G)', enabled: function () { return (s.gold | 0) >= 90 && (s.inventory || []).length < 40; }, run: function () {
         var L = CC.Loot; if (!L || !L.rollItem) { d.text = 'Sold out.'; return; }
         var it = L.rollItem(Math.max(1, s.bestFloor | 0), 0, 1, s.classId); s.gold -= 90;
         if (L.autoEquip && L.autoEquip(p, it)) d.text = it.name + ' - better than what you wore, so you put it on.';
         else { (s.inventory = s.inventory || []).push(it); d.text = 'You got ' + it.name + ' (in your pack).'; }
       } });
+    } else if (n.shop === 'inn') {
+      d.text = 'Welcome back, adventurer. A bed and a hot meal are on the house for those who come home from the forest.';
+      d.actions.push({ label: 'Rest', run: function () { p.hp = p.maxHp; p.mana = p.maxMana; d.text = 'You sleep, and wake whole.'; } });
     } else if (n.folk === 'healer') {
-      if(CC.EggQuest&&CC.EggQuest.dialog)CC.EggQuest.dialog(d);
-      else d.text='The fire keeps the cold away, and I keep the rest away.';
+      if (CC.EggQuest && CC.EggQuest.dialog) CC.EggQuest.dialog(d); else d.text = 'The fire keeps the cold away, and I keep the rest away.';
       d.actions.push({ label: 'Rest by the fire', run: function () { p.hp = p.maxHp; p.mana = p.maxMana; d.text = 'Warmth floods back. You feel whole.'; } });
-    } else if (n.folk === 'story') d.text = 'They say the sequoias here are older than the mountain. The forest below is their shadow, and the shadow is hungry.';
-    else if (n.folk === 'dag') d.text = 'Do not go out at night. Ha! It is always night. Take a torch, and a spare friend.';
-    else if (n.folk === 'pip') d.text = 'I counted nineteen arrows tonight. The archers never miss. Do you think they get tired?';
-    else if (n.folk === 'captain') d.text = 'My archers hold the wall. Beyond it you are on your own. The guard will lower the bridge when you are ready.';
+    } else if (n.shop === 'pub') d.text = 'Pull up a stool. They say the great tree has never lost a leaf in all the years.';
+    else if (n.shop === 'kitchen') {
+      d.text = 'Sit, sit! Today it is root stew and fresh bread. Twelve gold, and it puts the colour back in your cheeks.';
+      d.actions.push({ label: 'Hot stew (12 G)', enabled: function () { return (s.gold | 0) >= 12; }, run: function () { s.gold -= 12; p.hp = p.maxHp; d.text = 'Warm, thick and peppery. You feel whole again.'; } });
+    } else if (n.shop === 'arcane') d.text = 'Mind the candles, they bite. Runes, crystals and old books: my stock is still crossing the mountains, but the circle on the floor is real.';
+    else if (n.shop === 'arcade') d.text = 'Welcome to the prize arcade! Tokens only, no coin bets, and the odds are on the board. The machines are still being oiled.';
+    else if (n.folk === 'nessa') d.text = 'Climb to the very top of the Elderheart if you can. You can see the whole land from the crown.';
     else d.text = '...';
     return d;
   }
 
+  /* ---------- interiors: F at a door walks you in, the doorway at the bottom of the room walks you out ---------- */
+  Town.room = null;
+  Town.enterRoom = function (id) {
+    var R = CC.TownInteriors && CC.TownInteriors.room(id), s = st(), p = s && s.player; if (!R || !p) return false;
+    Town.outside = { id: id, x: p.x, y: p.y }; Town.room = R; Town.dialog = null; Town.note = null;
+    p.x = R.entry.x; p.y = R.entry.y; CC.Dungeon = R.map; if (ED.on) edUi(); if (CC.Audio && CC.Audio.event) CC.Audio.event('door');
+    return true;
+  };
+  Town.leaveRoom = function () {
+    var s = st(), p = s && s.player, o = Town.outside, dr = o && Town.doors.filter(function (q) { return q.id === o.id; })[0];
+    Town.room = null; Town.dialog = null; CC.Dungeon = Town.map;
+    if (p) { if (o && heroOK(o.x, o.y, p.r)) { p.x = o.x; p.y = o.y; } else if (dr) { p.x = dr.x; p.y = dr.y; } Town.level = levelAt(p.x, p.y); p.townLevel = Town.level; }
+    Town.outside = null; if (ED.on) edUi();
+  };
+  function doorNear(p) { var i, dr; for (i = 0; i < Town.doors.length; i++) { dr = Town.doors[i]; if (Math.hypot(p.x - dr.x, p.y - dr.y) < 52) return dr; } return null; }
+  Town.camClamp = function (tx, ty, w, h) { // inside a small room, centre it when it fits and keep its edges on screen when it does not
+    var R = Town.room; if (!R) return null;
+    function ax(v, view, size) { return view >= size ? (size - view) / 2 : Math.max(0, Math.min(size - view, v)); }
+    return { x: ax(tx, w, R.W), y: ax(ty, h, R.H) };
+  };
+  function curNpcs() { return Town.room ? Town.room.npcs : Town.map.npcs; }
+  Town.nearAction = function (p) { // the shell shows the ACTION prompt when this is true
+    if (!p || !Town.map) return false; if (Town.dialog) return true;
+    var reach = Town.room ? 76 : 48, L = curNpcs(), i; for (i = 0; i < L.length; i++) if (Math.hypot(p.x - L[i].x, p.y - L[i].y) <= reach) return true;
+    return !Town.room && !!doorNear(p);
+  };
+
   /* ---------- shell contract ---------- */
-  function applyBridge() {
-    var s = st(), m = Town.map, open = !!(s && s.bridgeDown) && Town.bridgeAnim >= 1;
-    if (!m || !open) return;
-    for (var x = GATE_X; x <= GATE_X + 1; x++) {
-      m.kind[FY1 * W + x] = 2; m.tiles[FY1 * W + x] = 0;
-      for (var y = MOAT_Y; y <= MOAT_Y + 1; y++) { m.kind[y * W + x] = 6; m.tiles[y * W + x] = 0; }
-    }
-  }
-  Town.load = function () { if (!Town.built) { Town.map = build(); Town.built = true; spawnCreeps(); } return Town.map; };
+  Town.load = function () { if (!Town.built) { Town.map = build(); Town.built = true; } return Town.map; };
+  Town.isSafePosition = function (x, y, level, radius) {
+    Town.load(); radius = Math.max(0, Number(radius) || 0);
+    if (!isFinite(x) || !isFinite(y) || level === null || level === undefined || !Town.floorId(level)) return false;
+    return heroOK(x, y, radius / 0.75 * 0.75) && levelAt(x, y) === (level | 0);
+  };
+  Town.serialize = function () { var p = st() && st().player, o = Town.room && Town.outside; return { version: 2, floorId: Town.floorId(Town.level), level: Town.level | 0, x: o ? o.x : p && p.x, y: o ? o.y : p && p.y }; }; // inside a shop, the save keeps the spot outside its door
+  Town.restore = function (saved) { // a saved position is kept only if it is a valid spot on a real floor; otherwise the hero stands on the plaza (old Hollowpine saves land safely)
+    Town.load(); var p = st() && st().player, ok = saved && saved.version === 2, f = ok && Town.floors.filter(function (q) { return q.id === saved.floorId; })[0], level = f && f.level !== null ? f.level : 0;
+    var x = ok ? Number(saved.x) : NaN, y = ok ? Number(saved.y) : NaN, relocated = !ok || !Town.isSafePosition(x, y, level, p && p.r);
+    if (relocated) { level = 0; x = SPAWN.x; y = SPAWN.y; }
+    if (p) { p.x = x; p.y = y; p.townLevel = level; }
+    Town.level = level; return { ok: true, relocated: relocated, floorId: Town.floorId(level), x: x, y: y };
+  };
   Town.enter = function () {
     Town.load();
-    var s = st(), p = s.player;
-    CC.Dungeon = Town.map; s.area = 'town'; s.map = null;
-    Town.dialog = null; Town.hintT = 8; Town.bridgeAnim = s.bridgeDown ? 1 : 0; applyBridge();
-    if (p) { var arrive = s.fromForest; p.x = 24 * T; p.y = (arrive ? 30.6 : 24) * T; }
-    s.fromForest = false;
-    if (!s.keepWorld) { // a co-op host keeps the dungeon alive for the partner while they are in town
-      if (CC.Enemies) { CC.Enemies.list.length = 0; CC.Enemies.projectiles.length = 0; }
-      if (CC.Loot && CC.Loot.clear) CC.Loot.clear();
+    var s = st(), p = s.player, wasTown = s.area === 'town', fromForest = !!s.fromForest;
+    CC.Dungeon = Town.map; s.area = 'town'; s.map = null; Town.room = null; Town.outside = null;
+    Town.dialog = null; Town.hintT = 8; Town.bridgeAnim = s.bridgeDown ? 1 : 0;
+    Town.level = 0;
+    if (p) {
+      if (fromForest) { p.x = 872; p.y = 870; }
+      else if (!(wasTown && heroOK(p.x, p.y, p.r))) { p.x = SPAWN.x; p.y = SPAWN.y; } // an old Hollowpine position (or a spot in the air) lands on the plaza
+      Town.level = levelAt(p.x, p.y); p.townLevel = Town.level;
     }
-    spawnCreeps();
+    s.fromForest = false;
+    if (!s.keepWorld) { if (CC.Enemies) { CC.Enemies.list.length = 0; CC.Enemies.projectiles.length = 0; } if (CC.Loot && CC.Loot.clear) CC.Loot.clear(); }
   };
-  Town.leave = function () { Town.dialog = null; };
+  Town.leave = function () { Town.dialog = null; Town.room = null; Town.outside = null; };
   Town.update = function (dt) {
     var s = st(), p = s.player;
+    if (Town.room) { // inside a shop
+      if (CC.Dungeon !== Town.room.map) CC.Dungeon = Town.room.map;
+      if (CC.Classes && p && !p.stub) CC.Classes.update(dt, { noCombat: true });
+      if (Town.note && (Town.note.t -= dt) <= 0) Town.note = null;
+      if (p && Town.dialog && Math.hypot(p.x - Town.dialog.npc.x, p.y - Town.dialog.npc.y) > 110) Town.dialog = null;
+      if (p && p.y > Town.room.exit.line) Town.leaveRoom();
+      return;
+    }
     if (CC.Dungeon !== Town.map) CC.Dungeon = Town.map;
-    if (CC.Classes && p && !p.stub) CC.Classes.update(dt, { noCombat: true });
-    updateOutside(dt);
+    if (CC.Classes && p && !p.stub) CC.Classes.update(dt, { noCombat: true }); // no combat in town
+    if (p && isFinite(p.x)) { Town.level = levelAt(p.x, p.y); p.townLevel = Town.level; }
     if (Town.hintT > 0) Town.hintT -= dt;
     if (Town.note && (Town.note.t -= dt) <= 0) Town.note = null;
-    if (s.bridgeDown && Town.bridgeAnim > 0 && Town.bridgeAnim < 1) { Town.bridgeAnim = Math.min(1, Town.bridgeAnim + dt / 1.6); if (Town.bridgeAnim >= 1) applyBridge(); }
+    if (s.bridgeDown && Town.bridgeAnim > 0 && Town.bridgeAnim < 1) Town.bridgeAnim = Math.min(1, Town.bridgeAnim + dt / 1.6);
     if (p && Town.dialog && Math.hypot(p.x - Town.dialog.npc.x, p.y - Town.dialog.npc.y) > 96) Town.dialog = null;
-    if (p && s.bridgeDown && Town.bridgeAnim >= 1 && p.y > EXIT_Y * T) { s.fromForest = false; CC.startRun(1, 'forest'); }
+    if (p && s.bridgeDown && Town.bridgeAnim >= 1 && p.y > EXIT_Y) { s.fromForest = false; CC.startRun(1, 'forest'); }
   };
   Town.draw = function (ctx, cam) {
-    var m = Town.load();
-    if (CC.Dungeon !== m) CC.Dungeon = m;
-    m.draw(ctx, cam);
-    drawCreeps(ctx, cam);
-    if(CC.EggQuest&&CC.EggQuest.drawTownNest)CC.EggQuest.drawTownNest(ctx,cam);
-    if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam);
-    if(CC.EggQuest&&CC.EggQuest.drawCompanion)CC.EggQuest.drawCompanion(ctx,cam);
-    if(CC.EggQuest&&CC.EggQuest.stage()==='unstarted'){
-      var elder=m.npcs&&m.npcs.find(function(n){return n.folk==='healer';});
-      if(elder){
-        var qx=elder.x-cam.x,qy=elder.y-cam.y-37-Math.sin(Date.now()/370)*3;
-        ctx.save();ctx.shadowColor='#efca73';ctx.shadowBlur=7;
-        ctx.fillStyle='#b68d4e';ctx.beginPath();ctx.arc(qx,qy,10,0,Math.PI*2);ctx.fill();
-        ctx.shadowBlur=0;ctx.fillStyle='#16130f';ctx.font='bold 16px Georgia';
-        ctx.textAlign='center';ctx.fillText('!',qx,qy+5);ctx.restore();
-      }
+    var m = Town.load(), p = st().player, t = Date.now() / 1000, items = [], i, o;
+    if (Town.room && CC.TownInteriors) { // inside a shop: the room, its furniture and its people, sorted with the hero
+      Town.lastCam = { x: cam.x, y: cam.y, w: cam.w, h: cam.h }; if (CC.Dungeon !== Town.room.map) CC.Dungeon = Town.room.map;
+      CC.TownInteriors.draw(ctx, cam, Town.room, { y: p ? p.y : 0, fn: function () { if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam); if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } }, drawPerson);
+      return;
     }
-    if (m.drawFront) m.drawFront(ctx, cam); // trees and buildings the hero is standing behind redraw over them
-    m.drawLighting(ctx, cam);
+    if (CC.Dungeon !== m) CC.Dungeon = m;
+    Town.lastCam = { x: cam.x, y: cam.y, w: cam.w, h: cam.h };
+    m.draw(ctx, cam);
+    if (CC.TownLife) CC.TownLife.draw(ctx, cam); // the campfire, waterfalls, chimney smoke, frogs and eyes in the trees (town_life.js)
+    drawGate(ctx, cam);
+    if (CC.EggQuest && CC.EggQuest.drawTownNest) CC.EggQuest.drawTownNest(ctx, cam);
+    m.npcs.forEach(function (q) { items.push({ y: q.y, fn: function () { drawPerson(ctx, q.x - cam.x, q.y - cam.y, t, q); } }); });
+    items.push({ y: p ? p.y : 0, fn: function () { if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam); if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } });
+    occluderItems(ctx, cam, TS, items); // a painted railing is in front of everyone whose feet are above its base line
+    items.sort(function (a, b) { return a.y - b.y; });
+    for (i = 0; i < items.length; i++) items[i].fn();
+    if (CC.EggQuest && CC.EggQuest.stage() === 'unstarted') {
+      var elder = m.npcs.filter(function (q) { return q.folk === 'healer'; })[0];
+      if (elder) { var qx = elder.x - cam.x, qy = elder.y - cam.y - 37 - Math.sin(Date.now() / 370) * 3; ctx.save(); ctx.shadowColor = '#efca73'; ctx.shadowBlur = 7; ctx.fillStyle = '#b68d4e'; ctx.beginPath(); ctx.arc(qx, qy, 10, 0, PI2); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = '#16130f'; ctx.font = 'bold 16px Georgia'; ctx.textAlign = 'center'; ctx.fillText('!', qx, qy + 5); ctx.restore(); }
+    }
+    for (i = 0; i < m.doors.length; i++) drawTag(ctx, m.doors[i].x - cam.x, m.doors[i].y - cam.y - 34, m.doors[i]);
+    drawLife(ctx, cam, t);
+    if (Town.debug) drawDebug(ctx, cam);
   };
   Town.interact = function () {
     var s = st(), p = s.player, m = Town.map;
     if (!p || !m) return;
     if (Town.dialog) { Town.dialog = null; return; }
-    var best = null, bd = 60, i;
-    for (i = 0; i < m.npcs.length; i++) { var n = m.npcs[i], d = Math.hypot(p.x - n.x, p.y - n.y); if (d < bd) { bd = d; best = n; } }
-    if (best) Town.dialog = dialogFor(best);
-    else say('Nobody close enough. Speak to the guard at the south gate to leave.');
+    if (Town.room) { var kn = null, kd = 76; Town.room.npcs.forEach(function (q) { var dd = Math.hypot(p.x - q.x, p.y - q.y); if (dd < kd) { kd = dd; kn = q; } }); if (kn) Town.dialog = dialogFor(kn); else say('Walk out through the doorway to leave.'); return; }
+    var best = null, bd = 60, i, d;
+    for (i = 0; i < m.npcs.length; i++) { var n = m.npcs[i]; d = Math.hypot(p.x - n.x, p.y - n.y); if (d < bd) { bd = d; best = n; } }
+    if (!best) { var dr = doorNear(p); if (dr && Town.enterRoom(dr.id)) return; }
+    if (best) Town.dialog = dialogFor(best); else if (!Town.note) say('Nobody close enough. The guard at the south lane will lower the bridge to the forest.');
   };
   Town.drawPanel = function (ctx, Wd, Hd, addHit) {
-    var d = Town.dialog, i;
+    var d = Town.dialog;
     ctx.save();
-    if (Town.hintT > 0 && !d) {
+    if (Town.hintT > 0 && !d && !Town.room) {
       ctx.globalAlpha = Math.min(1, Town.hintT / 2); ctx.fillStyle = 'rgba(14,10,8,0.7)'; ctx.fillRect(Wd / 2 - 150, Hd * 0.17, 300, 26);
-      ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 12px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(CC.EggQuest&&CC.EggQuest.stage()==='unstarted'?
-       'Speak to Sister Alder at the fire [F]' : 'Speak to the guard at the south gate [F]',
-       Wd/2,Hd*.17+17); ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 12px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(CC.EggQuest && CC.EggQuest.stage() === 'unstarted' ? 'Speak to Sister Alder at the fire [F]' : 'Speak to the guard on the south lane [F]', Wd / 2, Hd * 0.17 + 17); ctx.globalAlpha = 1;
     }
     if (Town.note) { ctx.fillStyle = 'rgba(14,10,8,0.8)'; ctx.fillRect(Wd / 2 - 150, Hd * 0.25, 300, 24); ctx.fillStyle = '#f0e6d0'; ctx.font = '11px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(Town.note.text, Wd / 2, Hd * 0.25 + 16); }
     if (d && CC.DialogBox) CC.DialogBox.draw(ctx, Wd, Hd, addHit, d);

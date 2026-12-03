@@ -5,7 +5,7 @@
  * Set REDIS_URL only if you ever run several instances.
  */
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
@@ -23,6 +23,19 @@ const BLOCKED = /^\/(\.|node_modules\/|api\/|tests\/|data\/|server\.js|stats\.js
 
 const server = createServer(async (req, res) => {
   try {
+    if (req.method === 'POST' && (req.url || '').split('?')[0] === '/api/town-layout') { // the town painter's "Save to project" (this PC only)
+      if (!/^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress || '')) { res.statusCode = 403; return res.end('Local only'); }
+      let body = ''; for await (const c of req) { body += c; if (body.length > 12e6) { res.statusCode = 413; return res.end('Too big'); } }
+      const j = JSON.parse(body); if (j.v !== 1 || !Array.isArray(j.walk) || !Array.isArray(j.front)) { res.statusCode = 400; return res.end('Bad layout'); }
+      if (j.room !== undefined && !/^[a-z]{2,20}$/.test(j.room)) { res.statusCode = 400; return res.end('Bad room'); } // a shop interior's layout goes next to its picture
+      await writeFile(j.room ? join(ROOT, 'assets', 'town', 'interiors', j.room + '_layout.json') : join(ROOT, 'assets', 'town', 'town_layout.json'), JSON.stringify(j)); res.setHeader('Content-Type', 'application/json'); return res.end('{"ok":true}');
+    }
+    if (req.method === 'POST' && (req.url || '').split('?')[0] === '/api/town-life') { // the painter's Move-things positions (this PC only)
+      if (!/^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress || '')) { res.statusCode = 403; return res.end('Local only'); }
+      let body = ''; for await (const c of req) { body += c; if (body.length > 1e5) { res.statusCode = 413; return res.end('Too big'); } }
+      const j = JSON.parse(body); if (j.v !== 1 || !Array.isArray(j.fire) || !Array.isArray(j.falls)) { res.statusCode = 400; return res.end('Bad'); }
+      await writeFile(join(ROOT, 'assets', 'town', 'town_life.json'), JSON.stringify(j, null, 1)); res.setHeader('Content-Type', 'application/json'); return res.end('{"ok":true}');
+    }
     if (handleFeedback(req, res)) return; // the beta tester notepad: POST /api/feedback (saved, and emailed when configured)
     if (handleStats(req, res, () => wss.clients.size)) return; // /stats, /api/stats (private, needs the key) and the /api/hit beacon
     let path = decodeURIComponent((req.url || '/').split('?')[0]);
