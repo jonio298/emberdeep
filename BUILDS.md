@@ -5,6 +5,7 @@ Every build gets a number `YYYYMMDD.N` (N counts builds made that day). The newe
 
 | Build | Version | Notes |
 |---|---|---|
+| 20261203.12 | 0.3.0 | On the town map the hero and the townsfolk are drawn 40% bigger (grown from their feet); the elder's ! sits higher to match. |
 | 20261203.11 | 0.3.0 | The wizard holds his staff in front of him facing left too (his left frames are his right ones mirrored, like the necromancer's). |
 | 20261203.10 | 0.3.0 | The wizard's and necromancer's staff glows are brighter and a little bigger, with a wider faint halo. |
 | 20261203.9 | 0.3.0 | The necromancer holds his staff in front of him facing left (his left frames are his right ones mirrored). Cleaner hero sprites: lone edge pixels and specks are cleaned off, stray bits only join a figure when they really touch it, and figures that touch on the sheet (the knight's sword reaching the next frame) are split by growing each from its own body, so blades stay whole and no slivers of the neighbouring frame come along. |

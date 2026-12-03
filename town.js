@@ -152,6 +152,8 @@
     ctx.fillStyle = '#d8aa84'; ctx.fillRect(sx - 4, sy - 22 + b, 8, 8);
     ctx.fillStyle = n.hair || '#3a2a1a'; ctx.fillRect(sx - 5, sy - 24 + b, 10, 4); ctx.fillStyle = '#1a1210'; ctx.fillRect(sx - 2, sy - 19 + b, 1, 1); ctx.fillRect(sx + 1, sy - 19 + b, 1, 1);
   }
+  var FOLK_SCALE = 1.4; // the hero and the townsfolk are drawn this much bigger on the town map, grown from their feet
+  function grown(ctx, fx, fy, fn) { ctx.save(); ctx.translate(fx, fy); ctx.scale(FOLK_SCALE, FOLK_SCALE); ctx.translate(-fx, -fy); fn(); ctx.restore(); }
   function drawTag(ctx, sx, sy, dr) { // a door's name and [F] when the hero is at it
     var p = st() && st().player; if (!p || Math.hypot(p.x - dr.x, p.y - dr.y) > 64) return;
     ctx.save(); ctx.font = 'bold 10px Georgia, serif'; ctx.textAlign = 'center'; var s = dr.name + '  [F]', w = ctx.measureText ? ctx.measureText(s).width + 12 : 100;
@@ -574,14 +576,14 @@
     if (CC.TownLife) CC.TownLife.draw(ctx, cam); // the campfire, waterfalls, chimney smoke, frogs and eyes in the trees (town_life.js)
     drawGate(ctx, cam);
     if (CC.EggQuest && CC.EggQuest.drawTownNest) CC.EggQuest.drawTownNest(ctx, cam);
-    m.npcs.forEach(function (q) { items.push({ y: q.y, fn: function () { drawPerson(ctx, q.x - cam.x, q.y - cam.y, t, q); } }); });
-    items.push({ y: p ? p.y : 0, fn: function () { if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam); if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } });
+    m.npcs.forEach(function (q) { items.push({ y: q.y, fn: function () { grown(ctx, q.x - cam.x, q.y - cam.y + 6, function () { drawPerson(ctx, q.x - cam.x, q.y - cam.y, t, q); }); } }); });
+    items.push({ y: p ? p.y : 0, fn: function () { grown(ctx, p ? p.x - cam.x : 0, p ? p.y - cam.y + 10 : 0, function () { if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam); }); if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } });
     occluderItems(ctx, cam, TS, items); // a painted railing is in front of everyone whose feet are above its base line
     items.sort(function (a, b) { return a.y - b.y; });
     for (i = 0; i < items.length; i++) items[i].fn();
     if (CC.EggQuest && CC.EggQuest.stage() === 'unstarted') {
       var elder = m.npcs.filter(function (q) { return q.folk === 'healer'; })[0];
-      if (elder) { var qx = elder.x - cam.x, qy = elder.y - cam.y - 37 - Math.sin(Date.now() / 370) * 3; ctx.save(); ctx.shadowColor = '#efca73'; ctx.shadowBlur = 7; ctx.fillStyle = '#b68d4e'; ctx.beginPath(); ctx.arc(qx, qy, 10, 0, PI2); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = '#16130f'; ctx.font = 'bold 16px Georgia'; ctx.textAlign = 'center'; ctx.fillText('!', qx, qy + 5); ctx.restore(); }
+      if (elder) { var qx = elder.x - cam.x, qy = elder.y - cam.y - 49 - Math.sin(Date.now() / 370) * 3; ctx.save(); ctx.shadowColor = '#efca73'; ctx.shadowBlur = 7; ctx.fillStyle = '#b68d4e'; ctx.beginPath(); ctx.arc(qx, qy, 10, 0, PI2); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = '#16130f'; ctx.font = 'bold 16px Georgia'; ctx.textAlign = 'center'; ctx.fillText('!', qx, qy + 5); ctx.restore(); }
     }
     for (i = 0; i < m.doors.length; i++) drawTag(ctx, m.doors[i].x - cam.x, m.doors[i].y - cam.y - 34, m.doors[i]);
     drawLife(ctx, cam, t);
