@@ -271,14 +271,14 @@ FREE = {
                        'pour_down': L(0, 4, 5), 'raise_down': L(5, 6, 5), 'laugh_down': L(1, 3, 6), 'sleep_down': {'f': ['6.4'], 'drop': C}, 'cheer_down': ['6.6']},
     'npc_chef': {'idle_down': L(0, 2, 0), 'idle_up': L(6, 9, 0), 'walk_right': L(3, 5, 0), 'walk_left': L(10, 13, 0), 'talk_down': L(1, 5, 1), 'cross_down': L(6, 8, 1),
                  'chop_down': {'f': L(0, 3, 2), 'drop': C}, 'stir_down': {'f': ['2.4+2.5', '2.6+2.7', '2.8'], 'drop': C}, 'bowl_down': ['2.9', '2.10'],
-                 'carry_right': L(0, 5, 3), 'carry_left': 'mirror:carry_right', 'drink_down': L(7, 9, 3), 'wipe_down': ['4.8'], 'cheer_down': ['4.9+4.10'], 'sleep_down': {'f': ['4.12'], 'drop': C}},
+                 'carry_left': L(0, 5, 3), 'carry_right': 'mirror:carry_left', 'drink_down': L(7, 9, 3), 'wipe_down': ['4.8'], 'cheer_down': ['4.9+4.10'], 'sleep_down': {'f': ['4.12'], 'drop': C}},
     'npc_host': {'idle_down': ['0.0', '0.6'], 'walk_down': L(0, 5, 0), 'talk_down': L(7, 9, 0), 'walk_left': L(0, 5, 1), 'cross_down': L(6, 10, 1), 'walk_right': L(0, 5, 2),
                  'welcome_down': L(6, 7, 2), 'walk_up': L(0, 5, 3), 'idle_up': ['3.0'], 'bow_down': L(6, 8, 3), 'cheer_down': L(9, 10, 3),
                  'desk_down': {'f': L(0, 3, 4), 'drop': C}, 'desktalk_down': {'f': L(4, 5, 4), 'drop': C}, 'sleep_down': {'f': L(6, 8, 4), 'drop': C}},
     'npc_dealer': {'idle_down': L(0, 3, 0), 'walk_down': L(4, 7, 0), 'idle_up': ['0.8'], 'walk_left': L(0, 8, 1), 'walk_right': 'mirror:walk_left', 'walk_up': L(0, 8, 2),
                    'table_down': {'f': L(0, 1, 3), 'drop': C}, 'deal_down': {'f': L(2, 3, 3) + L(8, 9, 3), 'drop': C}, 'chips_down': {'f': L(4, 6, 3), 'drop': C},
                    'drink_down': {'f': ['5.0'], 'drop': C}, 'wipe_down': {'f': ['5.2'], 'drop': C}, 'talk_down': {'f': ['5.5', '5.6'], 'drop': C}, 'sleep_down': {'f': ['5.8'], 'drop': C}},
-    'npc_banker': {'idle_down': L(0, 3, 0), 'idle_left': L(4, 7, 0), 'idle_right': L(8, 9, 0), 'idle_up': ['0.12'], 'walk_down': L(0, 3, 1), 'walk_left': L(4, 7, 1), 'walk_right': L(8, 11, 1),
+    'npc_banker': {'idle_down': L(0, 3, 0), 'idle_right': L(4, 7, 0), 'idle_left': L(8, 9, 0), 'idle_up': ['0.12'], 'walk_down': L(0, 3, 1), 'walk_right': L(4, 7, 1), 'walk_left': L(8, 11, 1),
                    'walk_up': L(12, 15, 1), 'talk_down': ['2.0', '2.1', '2.3'], 'coins_down': {'f': L(0, 3, 3), 'drop': C}, 'bow_down': L(4, 6, 3), 'laugh_down': ['3.8'], 'cross_down': ['3.9', '3.10']},
     'npc_gambler': {'idle_down': L(0, 4, 0), 'idle_up': L(5, 6, 0), 'walk_right': L(0, 8, 1), 'walk_left': L(0, 8, 2), 'talk_down': L(0, 5, 3), 'table_down': {'f': L(6, 12, 3), 'drop': C},
                     'toss_down': L(0, 2, 4), 'cross_down': L(6, 7, 4), 'laugh_down': ['4.9'], 'cheer_down': ['4.10'], 'lounge_down': L(0, 3, 5)},
@@ -314,17 +314,21 @@ def build_free(cls):
     idle_h = float(np.median([(boxes[f['main']][3] - boxes[f['main']][1] + 1) * 2 for f in idle]))
     k = HERO_H * STORE / idle_h
     frames, out = [], {}
+    def body_h(f): return (boxes[f['main']][3] - boxes[f['main']][1] + 1) * 2
     for name, ent in spec.items():
         if isinstance(ent, str): continue
         refs, drop = (ent['f'], ent.get('drop', 0)) if isinstance(ent, dict) else (ent, 0)
-        lst = []
+        lst = []; ka = k
+        if name.startswith(('walk_', 'idle_', 'carry_')):  # some sheets draw the walking figure smaller than the standing one (the smith): walk at the standing size
+            hh = float(np.median([body_h(fig(r)) for r in refs]))
+            if abs(hh / idle_h - 1) > 0.08: ka = k * idle_h / hh; print('  %s %s: drawn %.0f%% of standing height, scaled to match' % (cls, name, 100 * hh / idle_h))
         for ref in refs:
             f = fig(ref); b = f['box']; X0, Y0, X1, Y1 = f['X0'], f['Y0'], f['X1'], f['Y1']
             sel = np.isin(lab[b[1]:b[3] + 1, b[0]:b[2] + 1], f['ids']).repeat(2, 0).repeat(2, 1)
             px = a[Y0:Y1, X0:X1].copy(); px[..., 3] = np.where(despeckle(sel & on[Y0:Y1, X0:X1]), 255, 0)
             mbx = boxes[f['main']]; sub = lab[mbx[1]:mbx[3] + 1, mbx[0]:mbx[2] + 1] == f['main']; cols = np.nonzero(sub.any(0))[0]
-            fx = ((mbx[0] + (cols.min() + cols.max() + 1) / 2) * 2 - X0) * k; fy = ((mbx[3] + 1) * 2 - Y0 + drop * idle_h) * k
-            frames.append(shrink(px, k)); lst.append([len(frames) - 1, round(fx, 1), round(fy, 1)])
+            fx = ((mbx[0] + (cols.min() + cols.max() + 1) / 2) * 2 - X0) * ka; fy = ((mbx[3] + 1) * 2 - Y0 + drop * idle_h) * ka
+            frames.append(shrink(px, ka)); lst.append([len(frames) - 1, round(fx, 1), round(fy, 1)])
         out[name] = lst
     for name, ent in spec.items():
         if isinstance(ent, str) and ent.startswith('mirror:'):

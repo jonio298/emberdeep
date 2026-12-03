@@ -33,6 +33,7 @@
   var drawCam = { x: 0, y: 0 }, drawZoom = 0, curZoom = 0; // drawZoom: the full world scale of the last frame, cutscene zoom included; // the zoom actually used on the last frame (Town Defense widens and narrows the view)
   // Player zoom: pinch with two fingers (or the mouse wheel) at any time. The target is set by the gesture and the
   // view eases toward it every frame, so the zoom is smooth. 1 = the normal view; below 1 zooms out.
+  var viewMul = 1; // the town's summit view eases in and out
   var ZOOM_MIN = 0.28, ZOOM_MAX = 2.2, userTarget = 0.92, userCur = 0.92, userAt = 0; // the game loads at 92% zoom
   try { var savedZoom = parseFloat(localStorage.getItem('emberdeep-zoom')); if (savedZoom >= ZOOM_MIN && savedZoom <= ZOOM_MAX) userTarget = userCur = savedZoom; } catch (_) { /* storage may be blocked */ }
   function zoomMax() { return CC.Town && CC.Town.editor && CC.Town.editor.on ? 40 : ZOOM_MAX; } // the town painter zooms in far enough to paint single pixels
@@ -1105,7 +1106,7 @@
   /* ---------- update ---------- */
   function snapCamera() {
     var p = CC.state.player;
-    if (p) { cam.x = p.x - cam.w / 2; cam.y = p.y - cam.h / 2; }
+    if (p) { cam.x = p.x - cam.w / 2; cam.y = p.y - cam.h / 2; var c0 = CC.state.mode === 'town' && CC.Town && CC.Town.camClamp && CC.Town.camClamp(cam.x, cam.y, cam.w, cam.h); if (c0) { cam.x = c0.x; cam.y = c0.y; } } // never past the picture's edges, even on the first frame
   }
 
   function updateStub(dt) {
@@ -1296,7 +1297,7 @@
     if(!endless&&p&&s.mode!=='dead')call('EggQuest','onMovement',p.x-beforeX,p.y-beforeY);
     // camera follows with light smoothing
     if (p && (s.mode === 'town' || s.mode === 'dungeon')) {
-      var cf = CC.camFocus, fx0 = cf ? p.x + (cf.x - p.x) * cf.k : p.x, fy0 = cf ? p.y + (cf.y - p.y) * cf.k : p.y;
+      var cf = CC.camFocus || (s.mode === 'town' && CC.Town && CC.Town.viewFocus && CC.Town.viewFocus()), fx0 = cf ? p.x + (cf.x - p.x) * cf.k : p.x, fy0 = cf ? p.y + (cf.y - p.y) * cf.k : p.y;
       var tx = fx0 - cam.w / 2, ty = fy0 - cam.h / 2, k = 1 - Math.pow(cf ? 0.02 : 0.0005, dt);
       var tcc = s.mode === 'town' && CC.Town && CC.Town.camClamp && CC.Town.camClamp(tx, ty, cam.w, cam.h); if (tcc) { tx = tcc.x; ty = tcc.y; } // a shop interior keeps its room framed
       cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
@@ -1432,7 +1433,11 @@
     var nowMs = Date.now(), zdt = Math.min(0.1, (nowMs - userAt) / 1000 || 0); userAt = nowMs;
     userCur += (userTarget - userCur) * Math.min(1, zdt * 14); // ease toward the pinch
     if (Math.abs(userTarget - userCur) < 0.0005) userCur = userTarget;
-    var defMul = defMul0 * userCur;
+    // town and shops: never zoomed out past the picture (no background beyond its edges); the summit view zooms in on the vista
+    var uEff = userCur, picS = s.mode === 'town' && CC.Town && CC.Town.picSize && !(CC.Town.editor && CC.Town.editor.on) && CC.Town.picSize();
+    if (picS && picS.w && picS.h) uEff = Math.max(uEff, W / (zoom * picS.w), H / (zoom * picS.h));
+    var viewT = s.mode === 'town' && CC.Town && CC.Town.viewZoom ? CC.Town.viewZoom() : 1; viewMul += (viewT - viewMul) * Math.min(1, zdt * 2.2); if (Math.abs(viewT - viewMul) < 0.002) viewMul = viewT;
+    var defMul = defMul0 * uEff * viewMul;
     var bx = rx, by = ry;
     if (Math.abs(defMul - 1) > 0.0004) { var nw = W / (zoom * defMul), nh = H / (zoom * defMul); bx = rx + rw / 2 - nw / 2; by = ry + rh / 2 - nh / 2; cam.w = nw; cam.h = nh; }
     var cinematicZoom = v ? v.scale : 1, activeZoom = zoom * defMul * cinematicZoom; curZoom = zoom * defMul; drawZoom = activeZoom;

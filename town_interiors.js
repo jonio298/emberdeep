@@ -374,7 +374,7 @@
     var pic = PICS[id], T0 = CC.Town, sc = T0.makeScene({ id: id, iw: PIC_W, ih: PIC_H, s: PS, image: 'assets/town/interiors/' + id + '.webp', layout: 'assets/town/interiors/' + id + '_layout.json', draft: 'emberdeep-room-layout-' + id, floors: pic.floor });
     var room = { id: id, name: B ? B.name : id, W: sc.W, H: sc.H, scene: sc, props: [], anims: [], blocks: [], patrons: [], npcs: [], picture: true };
     var k = B && B.keeper; if (k) room.npcs.push(actor({ x: pic.keeper[0] * PS, y: pic.keeper[1] * PS, name: k.name, cloak: k.cloak, hair: k.hair, shop: k.shop, home: id, lvl: 0, seed: id.length, classId: k.classId }, ROUTINES[id]));
-    (EXTRAS[id] || []).forEach(function (e) { var r = e.route; room.npcs.push(actor({ x: r[0][0] * PS, y: r[0][1] * PS, name: e.name, line: e.line, home: id + ':' + e.classId, lvl: 0, seed: e.seed, classId: e.classId, spd: e.spd }, r)); });
+    (EXTRAS[id] || []).forEach(function (e) { var r = e.route; room.npcs.push(actor({ x: r[0][0] * PS, y: r[0][1] * PS, anchor: e.anchor, name: e.name, line: e.line, home: id + ':' + e.classId, lvl: 0, seed: e.seed, classId: e.classId, spd: e.spd }, r)); });
     room.walk = function (x, y) { return T0.sceneWalk(sc, x, y); };
     room.entry = { x: pic.entry[0] * PS, y: pic.entry[1] * PS };
     Object.defineProperty(room, 'heroScale', { get: function () { return sc.heroScale || pic.heroScale || 1; }, set: function (v) { sc.heroScale = v; }, enumerable: true }); // the F2 slider's saved size wins
@@ -443,8 +443,8 @@
   };
   var EXTRAS = { // who else works or plays here
     casino: [
-      { classId: 'npc_dealer', name: 'Corvin the Dealer', seed: 7.1, line: 'Cards are dealt fair at this table. Mostly.', route: [[322, 560, 'deal', 5], [322, 560, 'chips', 4], [322, 560, 'table', 3], [322, 560, 'drink', 3], [322, 560, 'deal', 4], [322, 560, 'talk', 3]] },
-      { classId: 'npc_gambler', name: 'Sable', seed: 8.3, line: 'Shh. The dice are warm tonight.', route: [[1390, 558, 'table', 9]] },
+      { classId: 'npc_dealer', name: 'Corvin the Dealer', seed: 7.1, anchor: -14, line: 'Cards are dealt fair at this table. Mostly.', route: [[322, 560, 'deal', 5], [322, 560, 'chips', 4], [322, 560, 'table', 3], [322, 560, 'drink', 3], [322, 560, 'deal', 4], [322, 560, 'talk', 3]] },
+      { classId: 'npc_gambler', name: 'Sable', seed: 8.3, anchor: -14, line: 'Shh. The dice are warm tonight.', route: [[1390, 558, 'table', 9]] },
       { classId: 'npc_banker', name: 'Marlo', seed: 9.2, spd: 30, line: 'Lost a fortune, won it back. Twice. Today.', route: [[420, 700, 'talk', 4], [1100, 700, null, 0], [1100, 480, null, 0], [1300, 470, 'laugh', 4, 'up'], [1100, 480, null, 0], [1050, 440, null, 0], [700, 440, null, 5, 'up'], [1100, 480, null, 0], [1100, 700, null, 0]] }
     ]
   };
@@ -607,7 +607,7 @@
       var TT = CC.Town; TT.drawBackdrop(ctx, cam, room.scene, '#070403');
       stepPeople(room, t);
       var hs = room.heroScale || 1; // people are drawn at the hero's size in this room, grown from their feet
-      room.npcs.forEach(function (n) { items.push({ y: n.y, fn: function () { var fx = n.x - cam.x, fy = n.y - cam.y + 10; if (hs !== 1) { ctx.save(); ctx.translate(fx, fy); ctx.scale(hs, hs); ctx.translate(-fx, -fy); } drawPerson(ctx, n.x - cam.x, n.y - cam.y, t, n); if (hs !== 1) ctx.restore(); } }); });
+      room.npcs.forEach(function (n) { items.push({ y: n.y, fn: function () { var fx = n.x - cam.x, fy = n.y - cam.y + (n.anchor !== undefined ? n.anchor : 10); /* someone seated at a table grows from the table's edge, so the room's size keeps them on it */ if (hs !== 1) { ctx.save(); ctx.translate(fx, fy); ctx.scale(hs, hs); ctx.translate(-fx, -fy); } drawPerson(ctx, n.x - cam.x, n.y - cam.y, t, n); if (hs !== 1) ctx.restore(); } }); });
       if (hero) items.push(hero); TT.occluderItems(ctx, cam, room.scene, items);
       var P = PICS[room.id] || {};
       if (P.mouse) { var mo = stepMouse(room, CC.state && CC.state.player, t); items.push({ y: mo.y, fn: function () { drawMouse(ctx, cam, mo, t); } }); }

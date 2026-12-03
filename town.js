@@ -527,13 +527,24 @@
     Town.outside = null; if (ED.on) edUi();
   };
   function doorNear(p) { var i, dr; for (i = 0; i < Town.doors.length; i++) { dr = Town.doors[i]; if (Math.hypot(p.x - dr.x, p.y - dr.y) < 52) return dr; } return null; }
-  Town.camClamp = function () { return null; }; // inside a shop the camera stays centred on the hero, the same as outdoors
+  Town.camClamp = function (tx, ty, w, h) { // the camera never shows past the picture's edges (the town's or a shop's); zoomed out past its size, the picture is centred
+    var R = Town.room, sc = R ? R.scene : TS, W0 = R ? R.W : sc && sc.W, H0 = R ? R.H : sc && sc.H; if (!W0 || !H0) return null;
+    function ax(v, view, size) { return view >= size ? (size - view) / 2 : Math.max(0, Math.min(size - view, v)); }
+    return { x: ax(tx, w, W0), y: ax(ty, h, H0) };
+  };
   function curNpcs() { return Town.room ? Town.room.npcs : Town.map.npcs; }
   Town.nearAction = function (p) { // the shell shows the ACTION prompt when this is true
     if (!p || !Town.map) return false; if (Town.dialog) return true;
     var reach = Town.room ? 76 : 48, L = curNpcs(), i; for (i = 0; i < L.length; i++) if (Math.hypot(p.x - L[i].x, p.y - L[i].y) <= reach) return true;
-    return !Town.room && !!doorNear(p);
+    return !Town.room && (!!doorNear(p) || atSummit(p));
   };
+  /* the lookout at the very top: F looks out through the gap in the canopy at the plains, the old tower and the mountains (main.js eases the camera there) */
+  var VISTA = { x: 988, y: 108, zoom: 1.6 }; // centred so the hero, the mountains and the tower all fit
+  function atSummit(p) { return !Town.room && !!p && p.x > 770 && p.x < 1035 && p.y > 100 && p.y < 168 && walkAt(p.x, p.y); } // the lookout platform at the crown
+  Town.lookout = function () { var p = st().player; if (!atSummit(p)) return false; Town.view = { x: VISTA.x, y: VISTA.y, zoom: VISTA.zoom, px: p.x, py: p.y }; say('The plains, the old tower, and the mountains beyond...'); return true; };
+  Town.viewFocus = function () { var v = Town.view; return v ? { x: v.x, y: v.y, k: 1 } : null; };
+  Town.viewZoom = function () { return Town.view ? Town.view.zoom : 1; };
+  Town.picSize = function () { var R = Town.room; return R ? { w: R.W, h: R.H } : TS ? { w: TS.W, h: TS.H } : null; }; // the zoom cap keeps the picture filling the screen
 
   /* ---------- shell contract ---------- */
   Town.load = function () { if (!Town.built) { Town.map = build(); Town.built = true; } return Town.map; };
@@ -564,7 +575,7 @@
     s.fromForest = false;
     if (!s.keepWorld) { if (CC.Enemies) { CC.Enemies.list.length = 0; CC.Enemies.projectiles.length = 0; } if (CC.Loot && CC.Loot.clear) CC.Loot.clear(); }
   };
-  Town.leave = function () { Town.dialog = null; Town.room = null; Town.outside = null; };
+  Town.leave = function () { Town.view = null; Town.dialog = null; Town.room = null; Town.outside = null; };
   Town.update = function (dt) {
     var s = st(), p = s.player;
     if (Town.room) { // inside a shop
@@ -579,6 +590,7 @@
     if (CC.Dungeon !== Town.map) CC.Dungeon = Town.map;
     if (CC.Classes && p && !p.stub) CC.Classes.update(dt, { noCombat: true }); // no combat in town
     if (p && isFinite(p.x)) { Town.level = levelAt(p.x, p.y); p.townLevel = Town.level; }
+    if (Town.view && (!p || Town.room || Math.hypot(p.x - Town.view.px, p.y - Town.view.py) > 18 || !atSummit(p))) Town.view = null; // walk away and the view eases back
     if (Town.hintT > 0) Town.hintT -= dt;
     if (Town.note && (Town.note.t -= dt) <= 0) Town.note = null;
     if (s.bridgeDown && Town.bridgeAnim > 0 && Town.bridgeAnim < 1) Town.bridgeAnim = Math.min(1, Town.bridgeAnim + dt / 1.6);
@@ -679,6 +691,11 @@
     if (!(q.classId && HA() && HA().draw(ctx, q, sx, sy - 4))) drawPerson(ctx, sx, sy, t, q);
   }
   function marker(ctx, qx, qy) { ctx.save(); ctx.shadowColor = '#efca73'; ctx.shadowBlur = 7; ctx.fillStyle = '#b68d4e'; ctx.beginPath(); ctx.arc(qx, qy, 10, 0, PI2); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = '#16130f'; ctx.font = 'bold 16px Georgia'; ctx.textAlign = 'center'; ctx.fillText('!', qx, qy + 5); ctx.restore(); } // a gold "!" over someone worth talking to
+  function heroMarker(ctx, cam, lift) { // a green arrow bobbing over the hero in town, so you can always find yourself in the crowd
+    var p = st().player; if (!p) return; var x = p.x - cam.x, y = p.y - cam.y - lift - Math.abs(Math.sin(Date.now() / 260)) * 4;
+    ctx.save(); ctx.shadowColor = '#3cff6a'; ctx.shadowBlur = 8; ctx.fillStyle = '#4dff78'; ctx.strokeStyle = '#0b3a16'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x - 6, y - 8); ctx.lineTo(x + 6, y - 8); ctx.lineTo(x, y); ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0; ctx.stroke(); ctx.restore();
+  }
   function drawPersonArt(ctx, sx, sy, t, n) { if (!(n.classId && HA() && HA().draw(ctx, n, sx, sy - 4))) drawPerson(ctx, sx, sy, t, n); } // inside a shop: the painted sheet when there is one
   Town.draw = function (ctx, cam) {
     var m = Town.load(), p = st().player, t = Date.now() / 1000, items = [], i, o;
@@ -690,6 +707,7 @@
         if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam);
         if (hs !== 1) ctx.restore();
         if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } }, drawPersonArt);
+      heroMarker(ctx, cam, 34 * (Town.room.heroScale || 1) - 4);
       return;
     }
     if (CC.Dungeon !== m) CC.Dungeon = m;
@@ -715,16 +733,19 @@
     if (!st().bridgeDown) m.npcs.forEach(function (g) { if (g.guard) marker(ctx, g.x - cam.x, g.y - cam.y - 58 - Math.sin(Date.now() / 370 + g.seed) * 3); }); // the guards wait to lower the bridge
     for (i = 0; i < m.doors.length; i++) drawTag(ctx, m.doors[i].x - cam.x, m.doors[i].y - cam.y - 34, m.doors[i]);
     drawLife(ctx, cam, t);
+    heroMarker(ctx, cam, 34 * FOLK_SCALE + 4);
     if (Town.debug) drawDebug(ctx, cam);
   };
   Town.interact = function () {
     var s = st(), p = s.player, m = Town.map;
     if (!p || !m) return;
     if (Town.dialog) { Town.dialog = null; return; }
+    if (Town.view) { Town.view = null; return; } // F again: back to the hero
     if (Town.room) { var kn = null, kd = 76; Town.room.npcs.forEach(function (q) { var dd = Math.hypot(p.x - q.x, p.y - q.y); if (dd < kd) { kd = dd; kn = q; } }); if (kn) Town.dialog = dialogFor(kn); else say('Walk out through the doorway to leave.'); return; }
     var best = null, bd = 60, i, d;
     for (i = 0; i < m.npcs.length; i++) { var n = m.npcs[i]; if (n.inside) continue; d = Math.hypot(p.x - n.x, p.y - n.y); if (d < bd) { bd = d; best = n; } }
     var dr = doorNear(p); if (dr && (!best || Math.hypot(p.x - dr.x, p.y - dr.y) < bd) && Town.enterRoom(dr.id)) return; // at a door, the door wins over a passer-by
+    if (!best && Town.lookout()) return;
     if (best) Town.dialog = dialogFor(best); else if (!Town.note) say('Nobody close enough. The guard at the south lane will lower the bridge to the forest.');
   };
   Town.drawPanel = function (ctx, Wd, Hd, addHit) {
@@ -734,6 +755,7 @@
       ctx.globalAlpha = Math.min(1, Town.hintT / 2); ctx.fillStyle = 'rgba(14,10,8,0.7)'; ctx.fillRect(Wd / 2 - 150, Hd * 0.17, 300, 26);
       ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 12px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(CC.EggQuest && CC.EggQuest.stage() === 'unstarted' ? 'Speak to Sister Alder at the fire [F]' : 'Speak to the guard on the south lane [F]', Wd / 2, Hd * 0.17 + 17); ctx.globalAlpha = 1;
     }
+    if (!d && !Town.view && atSummit(st().player)) { ctx.fillStyle = 'rgba(14,10,8,0.78)'; ctx.fillRect(Wd / 2 - 95, Hd * 0.62, 190, 26); ctx.strokeStyle = '#d9a24a'; ctx.strokeRect(Wd / 2 - 95, Hd * 0.62, 190, 26); ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('Look at the view  [F]', Wd / 2, Hd * 0.62 + 18); }
     if (Town.note) { ctx.fillStyle = 'rgba(14,10,8,0.8)'; ctx.fillRect(Wd / 2 - 150, Hd * 0.25, 300, 24); ctx.fillStyle = '#f0e6d0'; ctx.font = '11px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(Town.note.text, Wd / 2, Hd * 0.25 + 16); }
     if (d && CC.DialogBox) CC.DialogBox.draw(ctx, Wd, Hd, addHit, d);
     ctx.restore();
