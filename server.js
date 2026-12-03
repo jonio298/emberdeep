@@ -36,6 +36,25 @@ const server = createServer(async (req, res) => {
       const j = JSON.parse(body); if (j.v !== 1 || !Array.isArray(j.fire) || !Array.isArray(j.falls)) { res.statusCode = 400; return res.end('Bad'); }
       await writeFile(join(ROOT, 'assets', 'town', 'town_life.json'), JSON.stringify(j, null, 1)); res.setHeader('Content-Type', 'application/json'); return res.end('{"ok":true}');
     }
+    if (req.method === 'POST' && (req.url || '').split('?')[0] === '/api/hero-mask') { // sprite_editor.html: save a hero's painted mask and rebuild the sprites (this PC only)
+      if (!/^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress || '')) { res.statusCode = 403; return res.end('Local only'); }
+      let body = ''; for await (const c of req) { body += c; if (body.length > 40e6) { res.statusCode = 413; return res.end('Too big'); } }
+      const j = JSON.parse(body), m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(j.png || '');
+      res.setHeader('Content-Type', 'application/json');
+      if (!['swordsman', 'wizard', 'necromancer', 'thief'].includes(j.cls) || !m) { res.statusCode = 400; return res.end('{"ok":false,"error":"bad class or picture"}'); }
+      const sm = j.sheet ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(j.sheet) : null;
+      if (j.sheet && !sm) { res.statusCode = 400; return res.end('{"ok":false,"error":"bad sheet picture"}'); }
+      if (sm) { // colour was painted onto the picture itself: keep the untouched original once, then save the painted one
+        const sheetPath = join(ROOT, 'art_source', 'heroes', j.cls + '_sheet.png'), keep = join(ROOT, 'art_source', 'heroes', j.cls + '_sheet_original.png');
+        if (!(await stat(keep).catch(() => null))) await writeFile(keep, await readFile(sheetPath));
+        await writeFile(sheetPath, Buffer.from(sm[1], 'base64'));
+      }
+      await writeFile(join(ROOT, 'art_source', 'heroes', j.cls + '_mask.png'), Buffer.from(m[1], 'base64'));
+      const { execFile } = await import('node:child_process');
+      const run = (py) => new Promise((ok) => execFile(py, [join(ROOT, 'art_source', 'heroes', 'build_heroes.py')], { cwd: ROOT, timeout: 300000, maxBuffer: 8e6 }, (err, out, errOut) => ok({ err, log: String(out || '') + String(errOut || '') })));
+      let r = await run('python'); if (r.err && r.err.code === 'ENOENT') r = await run('py');
+      return res.end(JSON.stringify({ ok: !r.err, error: r.err ? String(r.err.message).slice(0, 300) : undefined, log: r.log }));
+    }
     if (handleFeedback(req, res)) return; // the beta tester notepad: POST /api/feedback (saved, and emailed when configured)
     if (handleStats(req, res, () => wss.clients.size)) return; // /stats, /api/stats (private, needs the key) and the /api/hit beacon
     let path = decodeURIComponent((req.url || '/').split('?')[0]);

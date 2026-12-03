@@ -21,7 +21,7 @@
   var PS = 0.5, PIC_W = 1672, PIC_H = 941;
   var PICS = {
     goods: { floor: [[130, 430, 1540, 430, 1565, 700, 1450, 745, 925, 770, 925, 941, 675, 941, 675, 770, 150, 745, 105, 690]], entry: [800, 800], keeper: [770, 372] },
-    apothecary: { floor: [[140, 600, 380, 615, 380, 645, 855, 645, 870, 470, 1050, 470, 1060, 560, 1300, 620, 1300, 730, 880, 735, 880, 941, 740, 941, 740, 735, 150, 730]], entry: [810, 770], keeper: [905, 488] },
+    apothecary: { floor: [[140, 600, 380, 615, 380, 645, 855, 645, 870, 470, 1050, 470, 1060, 560, 1300, 620, 1300, 730, 880, 735, 880, 941, 740, 941, 740, 735, 150, 730]], entry: [810, 770], keeper: [905, 488], heroScale: 2.2 }, // heroScale: how much bigger the hero is drawn in this room
     pub: { floor: [[270, 345, 1290, 345, 1290, 430, 1580, 430, 1585, 760, 930, 780, 930, 941, 750, 941, 750, 780, 80, 760, 70, 590, 270, 590]], entry: [840, 800], keeper: [770, 292] },
     blacksmith: { floor: [[230, 450, 1460, 450, 1500, 700, 1010, 765, 1010, 941, 690, 941, 690, 765, 240, 700]], entry: [845, 790], keeper: [700, 560] },
     magic: { floor: [[160, 500, 1250, 500, 1500, 560, 1525, 800, 1300, 860, 950, 870, 950, 941, 730, 941, 730, 870, 150, 830]], entry: [840, 850], keeper: [830, 445] }
@@ -371,7 +371,7 @@
     var room = { id: id, name: B ? B.name : id, W: sc.W, H: sc.H, scene: sc, props: [], anims: [], blocks: [], patrons: [], npcs: [], picture: true };
     var k = B && B.keeper; if (k) room.npcs.push({ x: pic.keeper[0] * PS, y: pic.keeper[1] * PS, name: k.name, cloak: k.cloak, hair: k.hair, shop: k.shop, home: id, lvl: 0, seed: id.length });
     room.walk = function (x, y) { return T0.sceneWalk(sc, x, y); };
-    room.entry = { x: pic.entry[0] * PS, y: pic.entry[1] * PS };
+    room.entry = { x: pic.entry[0] * PS, y: pic.entry[1] * PS }; room.heroScale = pic.heroScale || 1;
     room.exit = { x: room.entry.x, y: sc.H - 4, line: sc.H - 10 };
     room.map = makeMap(room);
     T0.loadLayout(sc);

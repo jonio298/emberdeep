@@ -560,7 +560,12 @@
     var m = Town.load(), p = st().player, t = Date.now() / 1000, items = [], i, o;
     if (Town.room && CC.TownInteriors) { // inside a shop: the room, its furniture and its people, sorted with the hero
       Town.lastCam = { x: cam.x, y: cam.y, w: cam.w, h: cam.h }; if (CC.Dungeon !== Town.room.map) CC.Dungeon = Town.room.map;
-      CC.TownInteriors.draw(ctx, cam, Town.room, { y: p ? p.y : 0, fn: function () { if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam); if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } }, drawPerson);
+      CC.TownInteriors.draw(ctx, cam, Town.room, { y: p ? p.y : 0, fn: function () {
+        var hs = Town.room.heroScale || 1, fx = p ? p.x - cam.x : 0, fy = p ? p.y - cam.y + 10 : 0; // some rooms draw the hero bigger, grown from the feet
+        if (hs !== 1) { ctx.save(); ctx.translate(fx, fy); ctx.scale(hs, hs); ctx.translate(-fx, -fy); }
+        if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam);
+        if (hs !== 1) ctx.restore();
+        if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } }, drawPerson);
       return;
     }
     if (CC.Dungeon !== m) CC.Dungeon = m;

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberdeep sprite painter</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #15110f; color: #eadcc4; font: 14px/1.3 Georgia, serif; overflow: hidden; }
+  #bar { position: fixed; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; background: #241c17ee; border-bottom: 1px solid #5a4632; z-index: 2; }
+  #bar button, #bar select { background: #3a2d22; color: #eadcc4; border: 1px solid #7a5e40; border-radius: 4px; padding: 4px 9px; font: inherit; cursor: pointer; }
+  #bar button.on { background: #b5803c; color: #1a120b; border-color: #e7b56b; }
+  #bar label { display: flex; align-items: center; gap: 4px; }
+  #msg { margin-left: auto; opacity: .9; max-width: 46ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #view { position: fixed; left: 0; top: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  #help { position: fixed; left: 8px; bottom: 8px; background: #241c17dd; border: 1px solid #5a4632; border-radius: 6px; padding: 6px 10px; font-size: 12px; max-width: 560px; }
+  #log { position: fixed; right: 8px; bottom: 8px; width: 420px; max-height: 40%; overflow: auto; background: #0e0b09ee; border: 1px solid #5a4632; border-radius: 6px; padding: 6px 8px; font: 11px/1.35 Consolas, monospace; white-space: pre-wrap; display: none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="bar">
+  <select id="cls">
+    <option value="swordsman">Knight</option><option value="wizard">Wizard</option><option value="necromancer">Necromancer</option><option value="thief">Thief</option>
+  </select>
+  <button id="tKeep" title="1: paint pixels in (they become part of the sprite)">1 Keep</button>
+  <button id="tErase" title="2: paint pixels out (background, specks, bits of the next frame)">2 Erase</button>
+  <button id="tAuto" title="3: wipe your painting here, back to the automatic cut">3 Auto</button>
+  <button id="tColor" title="4 or P: paint colour onto the picture itself (draw in a cut-off sword tip, fix an edge)">4 Paint colour</button>
+  <input id="color" type="color" value="#c0c8d0" title="The paint colour. Alt+click (or 5 / I) picks a colour from the picture">
+  <button id="tPick" title="5 or I: click the picture to take its colour">5 Pick</button>
+  <button id="tRub" title="6 or R: rub pixels out of the picture (make them see-through)">6 Rub out</button>
+  <label title="[ and ] change it">Brush <input id="size" type="range" min="1" max="40" value="6"> <span id="sizeV">6</span></label>
+  <button id="tDim" class="on" title="D: show the pixels that are cut away, faintly">D Show cut-away</button>
+  <button id="tOrig" title="O: show the whole original picture as it is, without the cut">O Original</button>
+  <button id="tUndo" title="Ctrl+Z">Undo</button>
+  <button id="tFit" title="F: fit the sheet on screen">F Fit</button>
+  <button id="tSave" title="Ctrl+S: save your painting and rebuild the game's sprites">Save &amp; rebuild</button>
+  <span id="msg"></span>
+</div>
+<div id="help" title="H hides or shows this"><b>Paint which pixels belong to the sprites.</b> Bright = in the sprite, faint = cut away. Red tint = you painted it in, blue tint = you painted it out.
+Wheel: zoom (to single pixels) &middot; right-drag, middle-drag or Space+drag: move &middot; 1 Keep, 2 Erase, 3 Auto &middot; 4 Paint colour, 5 Pick colour (or Alt+click), 6 Rub out &middot; O original picture &middot; [ ] brush &middot; Ctrl+Z undo &middot; Ctrl+S save &middot; H hides this help.
+Colour you paint always counts as part of the sprite. Saving writes <code>art_source/heroes/&lt;class&gt;_mask.png</code> (and the painted picture; the first time, the untouched one is kept as <code>&lt;class&gt;_sheet_original.png</code>) and rebuilds the game's sprites (this PC only); reload the game to see them.</div>
+<pre id="log"></pre>
+<script>
+(function () {
+  'use strict';
+  var ALPHA = {}, WHITE_IS_ART = { swordsman: 1 }; // the same automatic cut as art_source/heroes/build_heroes.py (base_mask)
+  var view = document.getElementById('view'), ctx = view.getContext('2d'), $ = function (id) { return document.getElementById(id); };
+  var S = { cls: 'swordsman', img: null, W: 0, H: 0, src: null, base: null, paint: null, comp: null, compCtx: null, compData: null,
+    tool: 'keep', size: 6, dim: true, zoom: 1, ox: 0, oy: 0, undo: [], stroke: null, dirty: false, sheetDirty: false, orig: false, th: 110, pan: null, space: false, cursor: null };
+
+  function msg(t) { $('msg').textContent = t; }
+  function setTool(t) { S.tool = t; ['Keep', 'Erase', 'Auto', 'Color', 'Pick', 'Rub'].forEach(function (n) { $('t' + n).classList.toggle('on', n.toLowerCase() === t); }); }
+
+  function load(cls) {
+    if (S.dirty && !confirm('You have unsaved painting on this sheet. Switch anyway?')) { $('cls').value = S.cls; return; }
+    S.cls = cls; S.undo = []; S.dirty = false; S.sheetDirty = false; msg('Loading ' + cls + '...');
+    var img = new Image(); img.onload = function () {
+      S.img = img; S.W = img.naturalWidth; S.H = img.naturalHeight;
+      var c = document.createElement('canvas'); c.width = S.W; c.height = S.H; var q = c.getContext('2d'); q.drawImage(img, 0, 0);
+      S.src = q.getImageData(0, 0, S.W, S.H).data;
+      var n = S.W * S.H, i; S.th = ALPHA[cls] || 110; S.base = new Uint8Array(n); S.paint = new Uint8Array(n); // paint: 0 auto, 1 keep, 2 erase
+      for (i = 0; i < n; i++) setBase(i);
+      S.comp = document.createElement('canvas'); S.comp.width = S.W; S.comp.height = S.H; S.compCtx = S.comp.getContext('2d'); S.compData = S.compCtx.createImageData(S.W, S.H);
+      var m = new Image(); m.onload = function () { // your saved painting, if there is one
+        var mc = document.createElement('canvas'); mc.width = S.W; mc.height = S.H; var mq = mc.getContext('2d'); mq.drawImage(m, 0, 0); var md = mq.getImageData(0, 0, S.W, S.H).data;
+        for (var j = 0; j < n; j++) if (md[j * 4 + 3] > 0) S.paint[j] = md[j * 4] > 128 && md[j * 4 + 2] < 128 ? 1 : md[j * 4 + 2] > 128 && md[j * 4] < 128 ? 2 : 0;
+        done('with your saved painting');
+      };
+      m.onerror = function () { done('no painting saved yet'); };
+      m.src = 'art_source/heroes/' + cls + '_mask.png?t=' + Date.now();
+    };
+    img.onerror = function () { msg('Could not load art_source/heroes/' + cls + '_sheet.png'); };
+    img.src = 'art_source/heroes/' + cls + '_sheet.png?t=' + Date.now();
+    function done(note) { recompose(0, 0, S.W, S.H); fit(); msg($('cls').selectedOptions[0].textContent + ' sheet ' + S.W + 'x' + S.H + ', ' + note); }
+  }
+
+  function setBase(i) { var d = S.src, k = i * 4; S.base[i] = d[k + 3] > S.th && (WHITE_IS_ART[S.cls] || !(d[k] > 225 && d[k + 1] > 225 && d[k + 2] > 225)) ? 1 : 0; }
+  function recompose(x0, y0, x1, y1) { // the shown picture: bright where the pixel is in the sprite, faint where it is cut away
+    x0 = Math.max(0, x0 | 0); y0 = Math.max(0, y0 | 0); x1 = Math.min(S.W, Math.ceil(x1)); y1 = Math.min(S.H, Math.ceil(y1));
+    var d = S.src, o = S.compData.data, x, y, i, k, on, pt;
+    for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) {
+      i = y * S.W + x; k = i * 4; pt = S.paint[i]; on = pt === 1 || (pt === 0 && S.base[i]);
+      var r = d[k], g = d[k + 1], b = d[k + 2];
+      if (S.orig) { o[k] = r; o[k + 1] = g; o[k + 2] = b; o[k + 3] = d[k + 3]; continue; } // the picture exactly as it is
+      if (on) { if (pt === 1 && !S.base[i]) { r = r * 0.6 + 255 * 0.4; g *= 0.6; b *= 0.6; } o[k] = r; o[k + 1] = g; o[k + 2] = b; o[k + 3] = 255; }
+      else if (pt === 2) { o[k] = r * 0.4; o[k + 1] = g * 0.4 + 40; o[k + 2] = b * 0.4 + 150; o[k + 3] = S.dim ? 150 : 0; }
+      else { o[k] = r; o[k + 1] = g; o[k + 2] = b; o[k + 3] = S.dim ? Math.min(70, d[k + 3] * 0.3) : 0; }
+    }
+    S.compCtx.putImageData(S.compData, 0, 0, x0, y0, x1 - x0, y1 - y0);
+  }
+
+  function resize() { view.width = innerWidth * devicePixelRatio; view.height = innerHeight * devicePixelRatio; draw(); }
+  function fit() { if (!S.W) return; var top = $('bar').offsetHeight + 6, z = Math.min(innerWidth / S.W, (innerHeight - top - 6) / S.H) * 0.97; S.zoom = z; S.ox = (innerWidth - S.W * z) / 2; S.oy = top + (innerHeight - top - S.H * z) / 2; draw(); }
+  function toSheet(cx, cy) { return { x: (cx - S.ox) / S.zoom, y: (cy - S.oy) / S.zoom }; }
+
+  function draw() {
+    var dpr = devicePixelRatio, w = innerWidth, h = innerHeight;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#15110f'; ctx.fillRect(0, 0, w, h);
+    if (!S.comp) return;
+    // a checkerboard under the sheet, so see-through pixels show
+    var cs = Math.max(4, S.zoom * 8); ctx.save(); ctx.beginPath(); ctx.rect(S.ox, S.oy, S.W * S.zoom, S.H * S.zoom); ctx.clip();
+    ctx.fillStyle = '#4a5a4a'; ctx.fillRect(S.ox, S.oy, S.W * S.zoom, S.H * S.zoom); ctx.fillStyle = '#425242';
+    var gx0 = Math.max(S.ox, 0), gy0 = Math.max(S.oy, 0), gx1 = Math.min(S.ox + S.W * S.zoom, w), gy1 = Math.min(S.oy + S.H * S.zoom, h);
+    for (var y = gy0 - ((gy0 - S.oy) % cs); y < gy1; y += cs) for (var x = gx0 - ((gx0 - S.ox) % cs); x < gx1; x += cs) if ((Math.floor((x - S.ox) / cs) + Math.floor((y - S.oy) / cs)) % 2) ctx.fillRect(x, y, cs, cs);
+    ctx.imageSmoothingEnabled = false; ctx.drawImage(S.comp, S.ox, S.oy, S.W * S.zoom, S.H * S.zoom);
+    if (S.zoom >= 10) { // the pixel grid, once the pixels are big enough to aim at
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1; ctx.beginPath();
+      var sx0 = Math.max(0, Math.floor(-S.ox / S.zoom)), sx1 = Math.min(S.W, Math.ceil((w - S.ox) / S.zoom)), sy0 = Math.max(0, Math.floor(-S.oy / S.zoom)), sy1 = Math.min(S.H, Math.ceil((h - S.oy) / S.zoom));
+      for (var gx = sx0; gx <= sx1; gx++) { ctx.moveTo(Math.round(S.ox + gx * S.zoom) + .5, S.oy + sy0 * S.zoom); ctx.lineTo(Math.round(S.ox + gx * S.zoom) + .5, S.oy + sy1 * S.zoom); }
+      for (var gy = sy0; gy <= sy1; gy++) { ctx.moveTo(S.ox + sx0 * S.zoom, Math.round(S.oy + gy * S.zoom) + .5); ctx.lineTo(S.ox + sx1 * S.zoom, Math.round(S.oy + gy * S.zoom) + .5); }
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (S.cursor && !S.pan) { // the brush outline
+      var p = toSheet(S.cursor.x, S.cursor.y), r = S.size / 2;
+      ctx.strokeStyle = S.tool === 'keep' ? '#ff6a5a' : S.tool === 'erase' ? '#6aa8ff' : '#f0e0b0'; ctx.lineWidth = 1.5;
+      if (S.size <= 2) { var px = Math.floor(p.x - (S.size - 1) / 2), py = Math.floor(p.y - (S.size - 1) / 2); ctx.strokeRect(S.ox + px * S.zoom, S.oy + py * S.zoom, S.size * S.zoom, S.size * S.zoom); }
+      else { ctx.beginPath(); ctx.arc(S.cursor.x, S.cursor.y, r * S.zoom, 0, Math.PI * 2); ctx.stroke(); }
+    }
+    $('tUndo').disabled = !S.undo.length;
+  }
+
+  function dab(sx, sy) { // paint one brush spot (a square for 1-2 px brushes, so single pixels are exact)
+    if (S.tool === 'pick') return;
+    var col = S.tool === 'color', rub = S.tool === 'rub', hex = $('color').value, cr = parseInt(hex.substr(1, 2), 16), cg = parseInt(hex.substr(3, 2), 16), cb = parseInt(hex.substr(5, 2), 16), d = S.src, k;
+    var v = S.tool === 'keep' || col ? 1 : S.tool === 'erase' ? 2 : 0, r = S.size / 2, x0, y0, x1, y1, x, y, i, ch = S.stroke.changed;
+    if (S.size <= 2) { x0 = Math.floor(sx - (S.size - 1) / 2); y0 = Math.floor(sy - (S.size - 1) / 2); x1 = x0 + S.size; y1 = y0 + S.size; }
+    else { x0 = Math.floor(sx - r); y0 = Math.floor(sy - r); x1 = Math.ceil(sx + r); y1 = Math.ceil(sy + r); }
+    for (y = Math.max(0, y0); y < Math.min(S.H, y1); y++) for (x = Math.max(0, x0); x < Math.min(S.W, x1); x++) {
+      if (S.size > 2 && Math.hypot(x + .5 - sx, y + .5 - sy) > r) continue;
+      i = y * S.W + x; k = i * 4;
+      if (col ? S.paint[i] === 1 && d[k] === cr && d[k + 1] === cg && d[k + 2] === cb && d[k + 3] === 255 : rub ? S.paint[i] === 0 && d[k + 3] === 0 : S.paint[i] === v) continue;
+      if (!ch.has(i)) ch.set(i, [S.paint[i], d[k], d[k + 1], d[k + 2], d[k + 3]]);
+      if (col) { d[k] = cr; d[k + 1] = cg; d[k + 2] = cb; d[k + 3] = 255; S.paint[i] = 1; setBase(i); S.sheetDirty = true; }
+      else if (rub) { d[k + 3] = 0; S.paint[i] = 0; setBase(i); S.sheetDirty = true; }
+      else S.paint[i] = v;
+    }
+    recompose(x0, y0, x1, y1); S.dirty = true;
+  }
+  function strokeTo(cx, cy) { var p = toSheet(cx, cy), l = S.stroke.last, n, k; if (!l) { dab(p.x, p.y); } else { n = Math.max(1, Math.ceil(Math.hypot(p.x - l.x, p.y - l.y) / Math.max(0.5, S.size / 3))); for (k = 1; k <= n; k++) dab(l.x + (p.x - l.x) * k / n, l.y + (p.y - l.y) * k / n); } S.stroke.last = p; }
+
+  view.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  view.addEventListener('pointerdown', function (e) {
+    view.setPointerCapture(e.pointerId);
+    if (e.button === 1 || e.button === 2 || S.space) { S.pan = { x: e.clientX, y: e.clientY, ox: S.ox, oy: S.oy }; view.style.cursor = 'grabbing'; return; }
+    if (e.button !== 0 || !S.comp) return;
+    if (S.tool === 'pick' || e.altKey) { // take the colour under the cursor
+      var pp = toSheet(e.clientX, e.clientY), px = Math.floor(pp.x), py = Math.floor(pp.y);
+      if (px >= 0 && py >= 0 && px < S.W && py < S.H) { var q = (py * S.W + px) * 4, hx = function (n) { return ('0' + n.toString(16)).slice(-2); };
+        $('color').value = '#' + hx(S.src[q]) + hx(S.src[q + 1]) + hx(S.src[q + 2]); setTool('color'); msg('Picked ' + $('color').value + ': painting with it'); }
+      return;
+    }
+    S.stroke = { changed: new Map(), last: null }; strokeTo(e.clientX, e.clientY); draw();
+  });
+  view.addEventListener('pointermove', function (e) {
+    S.cursor = { x: e.clientX, y: e.clientY };
+    if (S.pan) { S.ox = S.pan.ox + e.clientX - S.pan.x; S.oy = S.pan.oy + e.clientY - S.pan.y; }
+    else if (S.stroke) strokeTo(e.clientX, e.clientY);
+    draw();
+  });
+  function endStroke() { if (S.stroke && S.stroke.changed.size) { S.undo.push(S.stroke.changed); if (S.undo.length > 60) S.undo.shift(); } S.stroke = null; if (S.pan) { S.pan = null; view.style.cursor = S.space ? 'grab' : 'crosshair'; } draw(); }
+  view.addEventListener('pointerup', endStroke); view.addEventListener('pointercancel', endStroke);
+  view.addEventListener('pointerleave', function () { S.cursor = null; draw(); });
+  view.addEventListener('wheel', function (e) { // zoom around the cursor, up to 48 screen px per sheet pixel
+    e.preventDefault(); var z0 = S.zoom, z = Math.max(0.2, Math.min(48, z0 * Math.pow(1.0015, -e.deltaY)));
+    S.ox = e.clientX - (e.clientX - S.ox) * z / z0; S.oy = e.clientY - (e.clientY - S.oy) * z / z0; S.zoom = z; draw();
+  }, { passive: false });
+
+  function undo() { var ch = S.undo.pop(); if (!ch) return; var x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; ch.forEach(function (v, i) { S.paint[i] = v[0]; var k = i * 4; if (S.src[k] !== v[1] || S.src[k + 1] !== v[2] || S.src[k + 2] !== v[3] || S.src[k + 3] !== v[4]) { S.src[k] = v[1]; S.src[k + 1] = v[2]; S.src[k + 2] = v[3]; S.src[k + 3] = v[4]; setBase(i); S.sheetDirty = true; } var x = i % S.W, y = (i / S.W) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); recompose(x0, y0, x1 + 1, y1 + 1); S.dirty = true; draw(); }
+
+  function save() {
+    if (!S.paint) return; msg('Saving and rebuilding the sprites...');
+    var c = document.createElement('canvas'); c.width = S.W; c.height = S.H; var q = c.getContext('2d'), id = q.createImageData(S.W, S.H), d = id.data;
+    for (var i = 0; i < S.paint.length; i++) { var v = S.paint[i]; if (!v) continue; d[i * 4] = v === 1 ? 255 : 0; d[i * 4 + 2] = v === 2 ? 255 : 0; d[i * 4 + 3] = 255; }
+    q.putImageData(id, 0, 0);
+    var sheet; if (S.sheetDirty) { var sc = document.createElement('canvas'); sc.width = S.W; sc.height = S.H; var sq = sc.getContext('2d'), sd = sq.createImageData(S.W, S.H); sd.data.set(S.src); sq.putImageData(sd, 0, 0); sheet = sc.toDataURL('image/png'); }
+    fetch('/api/hero-mask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cls: S.cls, png: c.toDataURL('image/png'), sheet: sheet }) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, log: 'HTTP ' + r.status }; }); })
+      .then(function (j) { $('log').style.display = 'block'; $('log').textContent = j.log || ''; if (j.ok) { S.dirty = false; S.sheetDirty = false; msg('Saved. The game\'s sprites are rebuilt: reload the game to see them.'); } else msg('Save failed: ' + (j.error || 'see the log')); })
+      .catch(function (e) { msg('Save failed: ' + e.message + ' (is the game server running here, on this PC?)'); });
+  }
+
+  addEventListener('keydown', function (e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') { if (e.key !== 'Escape') return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+    if (e.key === '1') setTool('keep'); else if (e.key === '2') setTool('erase'); else if (e.key === '3') setTool('auto');
+    else if (e.key === '4' || e.key.toLowerCase() === 'p') setTool('color'); else if (e.key === '5' || e.key.toLowerCase() === 'i') setTool('pick'); else if (e.key === '6' || e.key.toLowerCase() === 'r') setTool('rub');
+    else if (e.key.toLowerCase() === 'o') toggleOrig();
+    else if (e.key.toLowerCase() === 'h') $('help').style.display = $('help').style.display === 'none' ? '' : 'none';
+    else if (e.key === '[' || e.key === ']') { S.size = Math.max(1, Math.min(40, S.size + (e.key === ']' ? 1 : -1))); $('size').value = S.size; $('sizeV').textContent = S.size; }
+    else if (e.key.toLowerCase() === 'f') fit();
+    else if (e.key.toLowerCase() === 'd') toggleDim();
+    else if (e.code === 'Space') { S.space = true; view.style.cursor = 'grab'; e.preventDefault(); }
+    draw();
+  });
+  addEventListener('keyup', function (e) { if (e.code === 'Space') { S.space = false; view.style.cursor = 'crosshair'; } });
+  function toggleDim() { S.dim = !S.dim; $('tDim').classList.toggle('on', S.dim); recompose(0, 0, S.W, S.H); draw(); }
+  function toggleOrig() { S.orig = !S.orig; $('tOrig').classList.toggle('on', S.orig); recompose(0, 0, S.W, S.H); draw(); }
+  $('tOrig').onclick = toggleOrig; $('tColor').onclick = function () { setTool('color'); }; $('tPick').onclick = function () { setTool('pick'); }; $('tRub').onclick = function () { setTool('rub'); };
+  $('tKeep').onclick = function () { setTool('keep'); }; $('tErase').onclick = function () { setTool('erase'); }; $('tAuto').onclick = function () { setTool('auto'); };
+  $('tDim').onclick = toggleDim; $('tUndo').onclick = undo; $('tFit').onclick = fit; $('tSave').onclick = save;
+  $('size').oninput = function () { S.size = +this.value; $('sizeV').textContent = S.size; draw(); };
+  $('cls').onchange = function () { load(this.value); };
+  addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+  addEventListener('resize', resize);
+  setTool('keep'); resize(); load(S.cls);
+  window.SpritePainter = S; // for the tests in the browser
+})();
+</script>
+</body>
+</html>

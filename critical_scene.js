@@ -323,6 +323,12 @@ function swordCrit(c,o,t){
  var hold=t>=.46&&t<.62;
  var bloodAmt=t<TI?0:t<.62?clamp((t-TI)/.2,0,1)*.75:Math.min(1,.75+(t-.62)*.9);
  var ang=dirAng,hx=rest.x+ux*ext,hy=rest.y+uy*ext;
+ var HA=CC.HeroArt,sprite=!!(HA&&HA.hasFx&&HA.hasFx('swordsman','slash'));
+ if(sprite){ // the hero is the painted sprite (heroart.js): a blue slash from the sheet lands on the stab and again on the pull
+  var sd=HA.dirOf(Math.cos(o.angle),Math.sin(o.angle));
+  [[TI-.06,.2],[TP-.06,.2]].forEach(function(b,i){var k=(t-b[0])/b[1];if(k<0||k>=1)return;
+   c.save();c.globalAlpha*=1-Math.max(0,k-.7)/.3;HA.drawFx(c,'swordsman','slash',sd,k,P.x+(i?-3:2),P.y,1.55+i*.15,i?.35:0);c.restore();});
+ }else{
  // arm
  c.save();c.lineCap='round';
  c.strokeStyle='#5f6b80';c.lineWidth=4.2;c.beginPath();c.moveTo(S.x+f*5*sc,S.y-3*sc+low);c.lineTo(hx,hy);c.stroke();
@@ -339,6 +345,7 @@ function swordCrit(c,o,t){
   c.restore();
  }
  blueSword(c,hx,hy,ang,Lu,.55+.45*(hold?1:stab),bloodAmt,hold?.6:0,SW);
+ }
  // the wound: a dark gash and ragged red lips at the point of entry
  if(t>TI){
   c.save();c.globalAlpha=clamp((t-TI)/.05,0,1);c.strokeStyle='#3a040c';c.lineWidth=2.6;c.lineCap='round';
@@ -383,6 +390,13 @@ function thief(c,o,t){
    var age=t-centers[i],duration=.17,progress=clamp(age/duration,0,1);
    if(age<-.04||age>.26)continue;
    var fade=smooth((age+.04)/.05)*smooth((duration+.05-age)/.1);
+   var HA=CC.HeroArt;
+   if(HA&&HA.hasFx&&HA.hasFx('thief','slash')){ // the painted red slashes (heroart.js), one per cut, each turned a little differently
+    var right=Math.cos(o.angle)>=0,sd=right?'right':'left',base=right?o.angle:o.angle-Math.PI;base=clamp(Math.atan2(Math.sin(base),Math.cos(base)),-.9,.9);
+    c.save();c.globalAlpha=fade;HA.drawFx(c,'thief','slash',sd,clamp((age+.02)/.17,0,.999),(i-2)*2.5,(i-2)*2,1.35*lens[i]+.2,base+angles[i]*.45);c.restore();
+    if(age>.02&&age<.16)hitBurst(c,(i-2)*3,(i-2)*2.5,(age-.02)/.06,true);
+    continue;
+   }
    c.save();c.rotate(o.angle+angles[i]);c.globalAlpha=fade;
    var L=lens[i],x1=-34*L+progress*22,x2=30*L+progress*10,oy=(i-2)*2.2,bend=bends[i];
    c.shadowColor='#d31b34';c.shadowBlur=7;
