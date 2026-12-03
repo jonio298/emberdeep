@@ -215,8 +215,17 @@
     }
     return giantTreeArt;
   }
+  function drawForestDetail(ctx, kind, sx, sy, hv, t, tx, ty, underSolid) {
+    var palette = CC.ForestPalette;
+    if (palette && palette.drawFloor(ctx, kind, sx, sy, hv, T)) {
+      if (kind === 0 && !underSolid) palette.drawDebris(ctx, sx, sy, hv, T);
+      return;
+    }
+    if (!underSolid) detail(ctx, kind, sx, sy, hv, t, tx, ty);
+  }
   function drawForestSolid(ctx, kind, sx, sy, hv) {
     if (kind !== 3) return drawSolid(ctx, kind, sx, sy, hv);
+    if (CC.ForestPalette && CC.ForestPalette.drawTree(ctx, sx, sy, hv, T)) return;
     var art = loadGiantTreeArt();
     var index = Math.min(4, Math.max(0, Math.floor(hv * 5)));
     var image = art && art[index];
@@ -830,9 +839,10 @@
         spawns.push({ x: sp.x, y: sp.y, type: type });
       }
     }
+    if (CC.ForestPalette) CC.ForestPalette.load();
     var map = CC.Realm.create({
       name: 'Giant Forest', w: W, h: H, kind: kind, tiles: tiles, spawn: spawn, stairs: stairs, chests: chests, enemySpawns: spawns, props: props, lights: lights,
-      ambient: '17,25,21,0.40', playerLight: 225, viewR: 255, fog: 0.11, ground: ground, detail: detail, drawSolid: drawForestSolid, giantTreeArt: true, frontFade: 0.30
+      ambient: '17,25,21,0.40', playerLight: 225, viewR: 255, fog: 0.11, ground: ground, detail: drawForestDetail, drawSolid: drawForestSolid, giantTreeArt: true, frontFade: 0.30
     });
     map.npcs=npcs;map.cabins=cabins;map.floor=1;map.trails=trails;map.trapShack=trapShack;
     map.ascentEntrance=ascentEntrance;map.mainPath=samples;map.bats=nbats;map.webs=nwebs;

@@ -135,8 +135,8 @@
 
       draw: function (ctx, cam) {
         D._t = Date.now() / 1000;
-        var t = D._t, artSide = o.giantTreeArt ? 3 : 1, x0 = Math.floor(cam.x / T) - artSide, y0 = Math.floor(cam.y / T) - 1;
-        var x1 = Math.ceil((cam.x + cam.w) / T) + artSide, y1 = Math.min(H - 1, Math.ceil((cam.y + cam.h) / T) + (o.giantTreeArt ? 9 : 6)), x, y, i, items = [];
+        var t = D._t, artSide = o.giantTreeArt ? 4 : 1, x0 = Math.floor(cam.x / T) - artSide, y0 = Math.floor(cam.y / T) - 1;
+        var x1 = Math.ceil((cam.x + cam.w) / T) + artSide, y1 = Math.min(H - 1, Math.ceil((cam.y + cam.h) / T) + (o.giantTreeArt ? 11 : 6)), x, y, i, items = [];
         D._explore();
         for (y = Math.max(0, y0); y <= y1; y++) for (x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) {
           i = y * W + x;
@@ -145,6 +145,7 @@
             // solid art stands on a ground tile, drawn y-sorted with props
             if (sy > -T - 8 && sy < cam.h + 4 && sx > -T * 2 && sx < cam.w + T) {
               ctx.fillStyle = o.ground(0, hv, x, y); ctx.fillRect(sx, sy, T, T);
+              if (o.giantTreeArt && o.detail) o.detail(ctx, 0, sx, sy, hv, t, x, y, true);
             }
             items.push({ y: y * T + T, solid: k, sx: sx, sy: sy, hv: hv, tx: x, ty: y, a: D.revealAt(x * T + T / 2, y * T + T / 2) });
           } else if (sy > -T && sy < cam.h && sx > -T && sx < cam.w) {
@@ -196,7 +197,7 @@
           if (cx + hw < px - rr || cx - hw > px + rr || base < py - 30 || base - up > py + 6) continue; // misses the player's box
           dxa = Math.abs(px - cx);
           var giant = o.giantTreeArt && it.solid === 3;
-          a = it.a * (it.y - p.y < (giant ? T * 8 : 200) ? fmin + (1 - fmin) * clamp((dxa - 12) / (giant ? T * 2.2 : 34), 0, 1) : 1); // see-through while the hero is right behind it
+          a = it.a * (it.y - p.y < (giant ? T * 10 : 200) ? fmin + (1 - fmin) * clamp((dxa - 12) / (giant ? T * 2.2 : 34), 0, 1) : 1); // see-through while the hero is right behind it
           if (a < 1) ctx.globalAlpha = ga * a;
           if (pr) { if (pr.drawFront) pr.drawFront(ctx, sx, sy, t, cam, pr); else pr.draw(ctx, sx, sy, t, cam, pr); }
           else o.drawSolid(ctx, it.solid, sx, sy, it.hv, t, it.tx, it.ty, D);
