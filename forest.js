@@ -711,7 +711,15 @@
       if (fi % 3 === 1) props.push({ x: fx + 35, y: fy - 9, draw: drawMossStone });
     }
 
-    // a line of giants on both sides of the road, and gnarled trees walling each side trail (never on a path)
+    // Space the broad giant-tree sprites apart, leaving open combat glades and readable trails.
+    function treeClear(tx, ty) {
+      for (var dy = -3; dy <= 3; dy++) for (var dx = -3; dx <= 3; dx++) {
+        if (dx * dx + dy * dy >= 16) continue;
+        var nx = tx + dx, ny = ty + dy;
+        if (inb(nx, ny) && kind[at(nx, ny)] === 3) return false;
+      }
+      return true;
+    }
     function isolated(tx, ty) {
       for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
         var nx = tx + dx, ny = ty + dy, ni = at(nx, ny), kk = kind[ni], bd = nx < 2 || ny < 2 || nx >= W - 2 || ny >= H - 2;
@@ -720,19 +728,19 @@
       return true;
     }
     function plantTree(tx, ty) {
-      if (!inb(tx, ty) || tx < 3 || ty < 3 || tx >= W - 3 || ty >= H - 3 || res[at(tx, ty)] || kind[at(tx, ty)] !== 0 || !isolated(tx, ty)) return false;
+      if (!inb(tx, ty) || tx < 3 || ty < 3 || tx >= W - 3 || ty >= H - 3 || res[at(tx, ty)] || kind[at(tx, ty)] !== 0 || !isolated(tx, ty) || !treeClear(tx, ty)) return false;
       kind[at(tx, ty)] = 3; tiles[at(tx, ty)] = 1; return true;
     }
     var si, sj;
-    for (si = 4; si < samples.length; si += 6) for (sj = -1; sj <= 1; sj += 2) {
-      var off = 4.5 + rng() * 0.9, sp0 = samples[si];
+    for (si = 4; si < samples.length; si += 10) for (sj = -1; sj <= 1; sj += 2) {
+      var off = 5.5 + rng() * 0.9, sp0 = samples[si];
       plantTree(Math.round(sp0.x + sp0.nx * sj * off + (rng() - 0.5)), Math.round(sp0.y + sp0.ny * sj * off + (rng() - 0.5)));
     }
     var nbats = 0, nwebs = 0;
     trails.forEach(function (trail, ti) {
       var made = 0;
-      for (si = 2; si < trail.length; si += 2) for (sj = -1; sj <= 1; sj += 2) {
-        var pt = trail[si], tx = Math.round(pt.x + pt.nx * sj * 2.9), ty = Math.round(pt.y + pt.ny * sj * 2.9);
+      for (si = 2; si < trail.length; si += 4) for (sj = -1; sj <= 1; sj += 2) {
+        var pt = trail[si], tx = Math.round(pt.x + pt.nx * sj * 3.6), ty = Math.round(pt.y + pt.ny * sj * 3.6);
         if (!plantTree(tx, ty)) continue;
         var dir = -sj * pt.nx >= 0 ? 1 : -1; // hang out over the trail
         var seed = (ti * 31 + made * 7) % 11, px = tx * T + T / 2, py = (ty + 1) * T;
@@ -742,16 +750,16 @@
       }
     });
 
-    // trees: sparse giants, never touching each other (8-neighbourhood) so the wood always stays walkable
+    // Interior giants: four-tile minimum trunk spacing; keep the solid map boundary intact.
     for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
       var i2 = at(x, y), border = x < 2 || y < 2 || x >= W - 2 || y >= H - 2;
       if (border) { kind[i2] = 3; tiles[i2] = 1; continue; }
       if (res[i2] || kind[i2] !== 0 && kind[i2] !== 2) continue;
-      var d = 0.05 + 0.06 * Math.abs(Math.sin(x * 0.11) * Math.cos(y * 0.09)); // denser groves and thinner glades
+      var d = 0.032 + 0.035 * Math.abs(Math.sin(x * 0.11) * Math.cos(y * 0.09)); // denser groves and thinner glades
       if (rng() > d) continue;
       var near = false, dx2, dy2;
       for (dy2 = -1; dy2 <= 1 && !near; dy2++) for (dx2 = -1; dx2 <= 1; dx2++) if (tiles[at(x + dx2, y + dy2)] && !(x + dx2 < 2 || y + dy2 < 2 || x + dx2 >= W - 2 || y + dy2 >= H - 2) || (kind[at(x + dx2, y + dy2)] >= 4 && kind[at(x + dx2, y + dy2)] !== 5 && kind[at(x + dx2, y + dy2)] !== 6)) { near = true; break; }
-      if (!near) { kind[i2] = 3; tiles[i2] = 1; }
+      if (!near && treeClear(x, y)) { kind[i2] = 3; tiles[i2] = 1; }
     }
 
     // the hollow sequoia: a 3x2 trunk whose art is drawn by one prop; the cave mouth is the stairs just below it
