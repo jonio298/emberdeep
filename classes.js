@@ -1249,6 +1249,7 @@
   function poly(c, pts, col) { c.fillStyle = col; c.beginPath(); c.moveTo(pts[0], pts[1]); for (var i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]); c.closePath(); c.fill(); }
 
   function drawHero(c, p, x, y) {
+    if (CC.HeroArt && CC.HeroArt.draw(c, p, x, y)) return; // the painted hero sprites (heroart.js); the drawing below is the fallback and the critical poses
     var t = p.anim, f = p.face || 1;
     var bob = p.moving ? Math.sin(t * 14) * 1.5 : Math.sin(t * 3) * 0.6;
     var leg = p.moving ? Math.sin(t * 14) * 2 : 0;

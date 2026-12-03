@@ -167,7 +167,7 @@
     var img = CC.Town && CC.Town.scene && CC.Town.scene.img; if (!img || !img.complete || !img.naturalWidth) return;
     var sx = WHEEL.x - cam.x, sy = WHEEL.y - cam.y; if (sx < -WHEEL.rx - 20 || sx > cam.w + WHEEL.rx + 20 || sy < -WHEEL.ry - 20 || sy > cam.h + WHEEL.ry + 20) return;
     if (wKey !== [WHEEL.x, WHEEL.y, WHEEL.rx, WHEEL.ry].join()) wheelPrep(img);
-    wheelRender(t * WHEEL.speed);
+    var wa = Math.round(t * WHEEL.speed * 54) / 54; if (wa !== wLastA || !wCv) { wLastA = wa; wheelRender(wa); } // redrawn only when the rim has moved about a pixel
     var sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false;
     ctx.drawImage(wBack, Math.round(wBack.bx - cam.x), Math.round(wBack.by - cam.y));
     if (!wShade) { wShade = root.document.createElement('canvas'); } wShade.width = wCv.width; wShade.height = wCv.height; var sq = wShade.getContext('2d'); sq.drawImage(wCv, 0, 0); sq.globalCompositeOperation = 'source-atop'; sq.fillStyle = 'rgba(20,12,8,0.72)'; sq.fillRect(0, 0, wShade.width, wShade.height);
@@ -182,7 +182,7 @@
    * come up out of it on the left pouring water off their ends, and the wet rim sheds drips all the way round its lower half. */
   function rimPt(f, out) { return { x: WHEEL.x + Math.cos(f) * WHEEL.rx * out, y: WHEEL.y + Math.sin(f) * WHEEL.ry * out }; }
   function wAngles() { var yw = WHEEL.y + WHEEL.ry - 9, s = Math.min(0.99, (yw - WHEEL.y) / WHEEL.ry), e = Math.asin(s); return { yw: yw, E: e, Lf: Math.PI - e }; } // where the rim meets the water: E going in (right), Lf coming out (left)
-  var wLast = 0;
+  var wLast = 0, wLastA = null;
   function wheelWaterBack(ctx, cam, t) {
     var now = t, dt = Math.min(0.05, wLast ? now - wLast : 0.016); wLast = now;
     var a = t * WHEEL.speed, w = WHEEL.speed, g = wAngles(), k, f, wet, q, i, d, step = Math.PI / 8;

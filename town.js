@@ -265,17 +265,24 @@
         c = stack.pop(); cx = c % FWs; cy = (c / FWs) | 0; if (cx < x0) x0 = cx; if (cx > x1) x1 = cx; if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
         for (dy = -2; dy <= 2; dy++) for (dx = -2; dx <= 2; dx++) { nx = cx + dx; ny = cy + dy; if (nx < 0 || ny < 0 || nx >= FWs || ny >= FHs) continue; j = ny * FWs + nx; if (F[j] && !lab[j]) { lab[j] = n; stack.push(j); } }
       }
-      bw = x1 - x0 + 1; bh = y1 - y0 + 1; cv = root.document.createElement('canvas'); cv.width = bw; cv.height = bh; q = cv.getContext('2d'); q.drawImage(IMGs, x0, y0, bw, bh, 0, 0, bw, bh);
-      m = root.document.createElement('canvas'); m.width = bw; m.height = bh; mq = m.getContext('2d'); mq.fillStyle = '#fff';
-      for (cy = y0; cy <= y1; cy++) for (cx = x0; cx <= x1;) { if (lab[cy * FWs + cx] !== n) { cx++; continue; } xx = cx; while (cx + 1 <= x1 && lab[cy * FWs + cx + 1] === n) cx++; mq.fillRect(xx - x0, cy - y0, cx - xx + 1, 1); cx++; }
-      q.globalCompositeOperation = 'destination-in'; q.drawImage(m, 0, 0);
-      occ.push({ x: x0 * s, y: y0 * s, w: bw * s, h: bh * s, base: (y1 + 1) * s, canvas: cv });
+      // no extra canvases (phones, iPhones above all, run out of canvas memory and then fail silently): the piece is a clip shape of picture-pixel runs,
+      // drawn straight from the picture. Runs on rows next to each other with the same span are merged into one rectangle.
+      bw = x1 - x0 + 1; bh = y1 - y0 + 1; var rects = [], open = {}, nextOpen, key;
+      for (cy = y0; cy <= y1; cy++) { nextOpen = {}; for (cx = x0; cx <= x1;) { if (lab[cy * FWs + cx] !== n) { cx++; continue; } xx = cx; while (cx + 1 <= x1 && lab[cy * FWs + cx + 1] === n) cx++; key = xx + ',' + cx; if (open[key]) { open[key][3]++; nextOpen[key] = open[key]; } else { nextOpen[key] = [xx - x0, cy - y0, cx - xx + 1, 1]; rects.push(nextOpen[key]); } cx++; } open = nextOpen; }
+      cv = root.Path2D ? new root.Path2D() : null; if (cv) rects.forEach(function (r) { cv.rect(r[0], r[1], r[2], r[3]); });
+      occ.push({ x: x0 * s, y: y0 * s, w: bw * s, h: bh * s, base: (y1 + 1) * s, sx: x0, sy: y0, sw: bw, sh: bh, path: cv, rects: rects, img: IMGs });
     }
   }
   function occluderItems(ctx, cam, sc, items) { // the scene's rails, ready to be depth-sorted with the people
     (sc.occluders || []).forEach(function (oc) {
       if (oc.x > cam.x + cam.w || oc.x + oc.w < cam.x || oc.y > cam.y + cam.h || oc.y + oc.h < cam.y) return;
-      items.push({ y: oc.base, fn: function () { ctx.drawImage(oc.canvas, Math.round(oc.x - cam.x), Math.round(oc.y - cam.y), oc.w, oc.h); } });
+      items.push({ y: oc.base, fn: function () {
+        var dx = Math.round(oc.x - cam.x), dy = Math.round(oc.y - cam.y), k = oc.w / oc.sw, i, r;
+        ctx.save(); ctx.translate(dx, dy); ctx.scale(k, k);
+        if (oc.path) { ctx.clip(oc.path); ctx.drawImage(oc.img, oc.sx, oc.sy, oc.sw, oc.sh, 0, 0, oc.sw, oc.sh); }
+        else for (i = 0; i < oc.rects.length; i++) { r = oc.rects[i]; ctx.drawImage(oc.img, oc.sx + r[0], oc.sy + r[1], r[2], r[3], r[0], r[1], r[2], r[3]); }
+        ctx.restore();
+      } });
     });
   }
   Town.occluderItems = occluderItems;

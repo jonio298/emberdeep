@@ -2048,8 +2048,8 @@
         while (acc >= STEP) { update(STEP); acc -= STEP; }
       }
       if (!CC.Endless?.inSession()) call('BetaNotes', 'tick', realDt, (CC.state.mode === 'town' || CC.state.mode === 'dungeon') && !paused && !uiOpen() && !(CC.state.player && CC.state.player.perkOpen)); // 20 minutes of real play opens the notepad
+      adaptResolution(realDt, now); // before drawing: a resize wipes the canvas, and wiping it after the frame was drawn showed a blank frame (the zoom-out flicker on phones)
       draw();
-      adaptResolution(realDt, now);
     } catch (e) {
       if (!warned.frame) { warned.frame = 1; console.error('frame error', e); }
     }
