@@ -215,15 +215,97 @@
     }
     return giantTreeArt;
   }
-  function drawForestDetail(ctx, kind, sx, sy, hv, t, tx, ty, underSolid) {
+  // Forest-specific terrain art. A small, lazy sprite cache avoids repainting
+  // hundreds of individual grains every frame. Four edge bits feather soil into
+  // the existing grass palette instead of showing square brown/black tiles.
+  var terrainCache=Object.create(null);
+  function roadKind(k){return k===2||k===6;}
+  function paintSoil(ctx,mask,variant,side) {
+    var rnd=seeded(83171+variant*7919),size=32;
+    for(var y=0;y<size;y+=2)for(var x=0;x<size;x+=2){
+      var edge=32;
+      if(mask&1)edge=Math.min(edge,y);
+      if(mask&2)edge=Math.min(edge,31-x);
+      if(mask&4)edge=Math.min(edge,31-y);
+      if(mask&8)edge=Math.min(edge,x);
+      var alpha=clamp((edge+1.0+(rnd()-.5)*5)/7,0,1);
+      var n=(rnd()-.5)*22+Math.sin((x+variant*3)*.39+y*.26)*4+Math.cos(y*.44-x*.18)*3;
+      var r=Math.round((side?91:108)+n),g=Math.round((side?77:89)+n*.83),b=Math.round((side?55:65)+n*.61);
+      ctx.fillStyle='rgba('+r+','+g+','+b+','+alpha.toFixed(2)+')';ctx.fillRect(x,y,2,2);
+    }
+    for(var j=0;j<14;j++){
+      var px=6+Math.floor(rnd()*20),py=6+Math.floor(rnd()*20),w=1+Math.floor(rnd()*3);
+      ctx.fillStyle=j%3===0?'rgba(175,155,111,.50)':j%3===1?'rgba(54,43,31,.36)':'rgba(133,116,75,.40)';
+      ctx.fillRect(px,py,w,1+(j%4===0?1:0));
+      if(j%5===0){ctx.fillStyle='rgba(37,32,24,.32)';ctx.fillRect(px,py+1,w,1);}
+    }
+    if(variant%3===0){ // weathered flat stone, not a repeating cobbled grid
+      var a=8+variant%5,b=19-variant%6;ctx.fillStyle='#49493d';ctx.fillRect(a,b+1,7,4);
+      ctx.fillStyle='#88816a';ctx.fillRect(a+1,b,5,3);ctx.fillStyle='#afa184';ctx.fillRect(a+1,b,3,1);
+    }
+    if(variant%4===1){ctx.fillStyle='#5e6841';ctx.fillRect(12,23,4,2);ctx.fillStyle='#89905b';ctx.fillRect(13,22,2,1);}
+  }
+  function paintFloor(ctx,variant){
+    var rnd=seeded(771+variant*43);
+    ctx.fillStyle='#352b22';ctx.fillRect(0,0,32,32);
+    for(var y=0;y<32;y+=8){
+      var v=Math.floor(rnd()*15),joint=(variant*7+y*3)%23+4;
+      ctx.fillStyle='rgb('+(81+v)+','+(64+v)+','+(45+v)+')';ctx.fillRect(0,y+1,32,6);
+      ctx.fillStyle='#796247';ctx.fillRect(0,y+1,32,1);
+      ctx.fillStyle='#34291e';ctx.fillRect(joint,y+1,1,6);
+      for(var j=0;j<5;j++){ctx.fillStyle=j%2?'rgba(25,20,15,.28)':'rgba(164,135,92,.25)';ctx.fillRect(Math.floor(rnd()*24),y+2+Math.floor(rnd()*4),3+Math.floor(rnd()*5),1);}
+    }
+    if(variant%4===0){ctx.fillStyle='#28261c';ctx.fillRect(5,18,8,5);ctx.fillStyle='#58583a';ctx.fillRect(6,20,5,2);}
+    if(variant%5===0){ctx.fillStyle='#22221b';ctx.fillRect(21,8,5,7);ctx.fillStyle='#91734e';ctx.fillRect(21,8,1,5);}
+  }
+  function terrainTile(ctx,sx,sy,key,paint){
+    var cv=terrainCache[key];
+    if(cv===undefined){
+      var d=root.document;cv=d&&d.createElement?d.createElement('canvas'):null;
+      if(cv){cv.width=cv.height=32;var q=cv.getContext('2d');if(q)paint(q);else cv=null;}
+      terrainCache[key]=cv;
+    }
+    if(cv){ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(cv,sx,sy,T,T);ctx.restore();}
+    else{ctx.save();ctx.translate(sx,sy);ctx.scale(T/32,T/32);paint(ctx);ctx.restore();}
+  }
+  function drawRuinedWall(ctx,sx,sy,hv,tx,ty,map){
+    var c=map&&map.cabins&&map.cabins.find(function(a){return !a.lit&&tx>=a.x0&&tx<a.x0+a.w&&ty>=a.y0&&ty<a.y0+a.h;});
+    var back=c&&ty===c.y0,front=c&&ty===c.y0+c.h-1,side=c&&!back&&!front;
+    var h=back?32:front?14:21+Math.floor(hv*7),base=sy+T,top=base-h,rnd=seeded(Math.floor(hv*1e6)+187);
+    ctx.save();
+    ctx.fillStyle='rgba(10,12,9,.28)';ctx.fillRect(sx+1,base-3,T,6);
+    ctx.fillStyle='#303027';ctx.fillRect(sx+1,base-7,T-2,7);
+    for(var j=0;j<4;j++){var bx=sx+j*8;ctx.fillStyle=j%2?'#56594a':'#45483c';ctx.fillRect(bx+1,base-7,7,4);ctx.fillStyle='#747765';ctx.fillRect(bx+1,base-7,5,1);}
+    ctx.fillStyle='#3d3025';ctx.fillRect(sx,top,T,h-7);
+    for(var y=top;y<base-7;y+=5){
+      var v=Math.floor(rnd()*19);ctx.fillStyle='rgb('+(72+v)+','+(55+v)+','+(40+v)+')';ctx.fillRect(sx+1,y,T-2,4);
+      ctx.fillStyle='#a08056';ctx.fillRect(sx+2,y,10+Math.floor(rnd()*16),1);
+      ctx.fillStyle='#2b231c';ctx.fillRect(sx+3+Math.floor(rnd()*18),y+2,6,1);
+    }
+    ctx.fillStyle='#897456';ctx.beginPath();ctx.moveTo(sx,top+2);ctx.lineTo(sx+5,top-2);ctx.lineTo(sx+12,top+1);ctx.lineTo(sx+18,top-4);ctx.lineTo(sx+24,top);ctx.lineTo(sx+T,top-2);ctx.lineTo(sx+T,top+3);ctx.closePath();ctx.fill();
+    if(side){ctx.fillStyle='#30271e';ctx.fillRect(sx+T/2-3,top-1,7,h-5);ctx.fillStyle='#8f704a';ctx.fillRect(sx+T/2-2,top,2,h-7);}
+    if(back&&c&&tx===c.x0+Math.floor(c.w/2)){ctx.fillStyle='#191c18';ctx.fillRect(sx+9,top+5,14,15);ctx.fillStyle='#87704e';ctx.fillRect(sx+7,top+3,18,2);ctx.fillRect(sx+7,top+20,18,2);ctx.fillStyle='#55432f';ctx.fillRect(sx+15,top+5,2,15);}
+    for(var j=0;j<7;j++){var px=sx+Math.floor(rnd()*29),py=base-8-Math.floor(rnd()*6);ctx.fillStyle=j%2?'#52613a':'#70804b';ctx.fillRect(px,py,2+Math.floor(rnd()*4),2);}
+    ctx.restore();
+  }
+  function drawForestDetail(ctx, kind, sx, sy, hv, t, tx, ty, underSolid, mapKind) {
     var palette = CC.ForestPalette;
+    if(roadKind(kind)){
+      var mask=0,at=ty*W+tx;
+      if(mapKind){if(ty===0||!roadKind(mapKind[at-W]))mask|=1;if(tx===W-1||!roadKind(mapKind[at+1]))mask|=2;if(ty===H-1||!roadKind(mapKind[at+W]))mask|=4;if(tx===0||!roadKind(mapKind[at-1]))mask|=8;}
+      if(mask){ctx.fillStyle=ground(0,hv);ctx.fillRect(sx,sy,T,T);if(palette)palette.drawFloor(ctx,0,sx,sy,hv,T);}
+      var v=Math.min(11,Math.floor(hv*12));terrainTile(ctx,sx,sy,'road:'+kind+':'+mask+':'+v,function(q){paintSoil(q,mask,v,kind===6);});
+      return;
+    }
+    if(kind===1){var v=Math.min(11,Math.floor(hv*12));terrainTile(ctx,sx,sy,'floor:'+v,function(q){paintFloor(q,v);});return;}
     if (palette && palette.drawFloor(ctx, kind, sx, sy, hv, T)) {
       if (kind === 0 && !underSolid) palette.drawDebris(ctx, sx, sy, hv, T);
       return;
     }
     if (!underSolid) detail(ctx, kind, sx, sy, hv, t, tx, ty);
   }
-  function drawForestSolid(ctx, kind, sx, sy, hv) {
+  function drawForestSolid(ctx, kind, sx, sy, hv, t, tx, ty, map) {
+    if(kind===8)return drawRuinedWall(ctx,sx,sy,hv,tx,ty,map);
     if (kind !== 3) return drawSolid(ctx, kind, sx, sy, hv);
     if (CC.ForestPalette && CC.ForestPalette.drawTree(ctx, sx, sy, hv, T)) return;
     var art = loadGiantTreeArt();
@@ -419,8 +501,11 @@
     ctx.fillStyle = 'rgba(170,235,190,' + gl + ')'; ctx.beginPath(); ctx.arc(sx, sy - 33, 4, 0, PI2); ctx.fill();
   }
   function drawDebris(ctx, sx, sy, t, c, pr) {
-    ctx.fillStyle = pr.col; ctx.fillRect(sx - pr.w / 2, sy - 3, pr.w, 6);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(sx - pr.w / 2, sy + 2, pr.w, 2);
+    ctx.save();ctx.translate(sx,sy);ctx.rotate(Math.sin(pr.x*.1+pr.y*.07)*.9);
+    ctx.fillStyle='#34291f';ctx.fillRect(-pr.w/2,-3,pr.w,6);
+    ctx.fillStyle='#796044';ctx.fillRect(-pr.w/2+1,-3,pr.w-2,3);
+    ctx.fillStyle='#a48a61';ctx.fillRect(-pr.w/2+1,-3,pr.w*.65,1);
+    ctx.fillStyle='#29251b';ctx.fillRect(-pr.w/2+3,0,pr.w*.5,1);ctx.restore();
   }
   function drawWeb(ctx, sx, sy) {
     ctx.strokeStyle = 'rgba(210,215,220,0.35)'; ctx.lineWidth = 1;
@@ -546,20 +631,39 @@
     else{post(bx,by,pr.broken?18:26,pr.broken?4:1);post(ax,ay,26,-1);}
     ctx.restore();
   }
-  function drawShackRoof(ctx, sx, sy) {
-    ctx.save(); ctx.fillStyle = 'rgba(12,14,10,0.35)';
-    ctx.beginPath(); ctx.ellipse(sx, sy + 18, 77, 19, 0, 0, PI2); ctx.fill();
-    ctx.fillStyle = '#3b3028'; ctx.beginPath();
-    ctx.moveTo(sx - 88, sy + 16); ctx.lineTo(sx - 69, sy - 25);
-    ctx.lineTo(sx + 62, sy - 27); ctx.lineTo(sx + 82, sy + 13);
-    ctx.lineTo(sx + 35, sy + 8); ctx.lineTo(sx - 22, sy + 15);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#927554'; ctx.lineWidth = 3;
-    for (var i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(sx - 69 + i * 27, sy - 21);
-      ctx.lineTo(sx - 80 + i * 27, sy + 10 + (i % 2) * 4); ctx.stroke(); }
-    ctx.fillStyle = '#58805a'; ctx.fillRect(sx - 51, sy - 15, 25, 4);
-    ctx.fillStyle = '#b2a179'; ctx.fillRect(sx + 52, sy - 16, 3, 7);
-    ctx.restore();
+  // Rear roof remnant only: keep the chest, doorway and traversable interior visible.
+  var roofCache=Object.create(null);
+  function paintRuinedRoof(ctx,w,variant){
+    var rnd=seeded(1227+variant*61),left=-w/2-5,right=w/2+5;
+    ctx.fillStyle='rgba(10,12,9,.38)';ctx.fillRect(left+3,-6,w+6,14);
+    ctx.fillStyle='#302b25';ctx.beginPath();ctx.moveTo(left,-9);ctx.lineTo(left+13,-44);ctx.lineTo(right-13,-44);ctx.lineTo(right,-9);ctx.lineTo(right-9,-3);ctx.lineTo(left+5,-3);ctx.closePath();ctx.fill();
+    // Exposed rafters beneath irregular missing shingles.
+    for(var x=left+11;x<right-6;x+=17){ctx.strokeStyle='#51402c';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(x,-42);ctx.lineTo(x-4,-4);ctx.stroke();ctx.strokeStyle='#9a7951';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x-1,-42);ctx.lineTo(x-5,-5);ctx.stroke();}
+    for(var row=0;row<5;row++){
+      var y=-43+row*8, inset=12-row*2,lo=left+inset,hi=right-inset;
+      for(var x=lo-(row%2)*6;x<hi;x+=12){
+        var xx=Math.max(lo,x),ww=Math.min(hi-xx,11);if(ww<=1)continue;
+        if(rnd()<.13+row*.045)continue;
+        var v=Math.floor(rnd()*21);
+        ctx.fillStyle='rgb('+(64+v)+','+(59+v)+','+(48+v)+')';ctx.fillRect(xx,y,ww,7);
+        ctx.fillStyle='#928571';ctx.fillRect(xx,y,ww-1,1);
+        ctx.fillStyle='#302d26';ctx.fillRect(xx,y+6,ww,1);
+        ctx.fillStyle='rgba(31,27,23,.45)';ctx.fillRect(xx+ww-1,y+1,1,5);
+        if(rnd()<.26){ctx.fillStyle='#4c5d36';ctx.fillRect(xx+1,y+2,Math.max(2,ww-3),3);ctx.fillStyle='#798653';ctx.fillRect(xx+2,y+2,Math.max(1,ww-5),1);}
+      }
+    }
+    ctx.fillStyle='#3a3026';ctx.fillRect(left,-7,w+10,5);
+    ctx.fillStyle='#79624a';ctx.fillRect(left,-7,w+10,1);
+    for(var j=0;j<9;j++){var x=left+Math.floor(rnd()*(w+5));ctx.fillStyle=j%2?'#657847':'#435b35';ctx.fillRect(x,-7,3+Math.floor(rnd()*7),2+Math.floor(rnd()*7));}
+    // A fractured ridge beam and vines.
+    ctx.fillStyle='#947a59';ctx.fillRect(left+13,-45,w*.47,3);ctx.fillRect(right-w*.32,-44,w*.24,3);
+    for(var j=0;j<3;j++){var x=left+20+rnd()*(w-30);ctx.strokeStyle='#576d3c';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,-7);ctx.lineTo(x+2,-1);ctx.lineTo(x-1,6);ctx.stroke();ctx.fillStyle='#829653';ctx.fillRect(x-2,0,3,2);}
+  }
+  function drawShackRoof(ctx,sx,sy,t,cam,pr){
+    var w=pr.cabin.w*T,variant=(pr.cabin.x0+pr.cabin.y0)%7,key=w+':'+variant,cv=roofCache[key];
+    if(cv===undefined){var d=root.document;cv=d&&d.createElement?d.createElement('canvas'):null;if(cv){cv.width=w+24;cv.height=64;var q=cv.getContext('2d');if(q){q.translate(cv.width/2,49);paintRuinedRoof(q,w,variant);}else cv=null;}roofCache[key]=cv;}
+    if(cv){ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(cv,Math.round(sx-cv.width/2),Math.round(sy-49));ctx.restore();}
+    else{ctx.save();ctx.translate(sx,sy);paintRuinedRoof(ctx,w,variant);ctx.restore();}
   }
   function drawStrawSentinel(ctx, sx, sy, t, cam, pr) {
     if (pr.chest.opened) return; // its post is empty once the trap springs
@@ -716,6 +820,7 @@
           props.push(o); npcs.push(o);
         });
       } else {
+        props.push({ x: mx, y: (c.y0+1)*T-3, sortY: 5, cabin: c, draw: drawShackRoof });
         for (i = 0; i < 4; i++) props.push({ x: c.x0 * T + T * (1 + rng() * (c.w - 2)), y: c.y0 * T + T * (1.4 + rng() * (c.h - 2.4)), w: 8 + rng() * 14, col: '#3a2c1e', draw: drawDebris });
         props.push({ x: (c.x0 + 1) * T + 8, y: (c.y0 + 1) * T + 6, draw: function (ctx, sx, sy) { drawWeb(ctx, sx - 14, sy - 12); } });
         var ch = ctr(c.x0 + Math.floor(c.w / 2), c.y0 + Math.floor(c.h / 2)); ch.opened = false; ch.tier = Math.min(1, rng() < 0.35 ? 1 : 0); chests.push(ch);
@@ -724,7 +829,6 @@
           ch.forestScarecrowTrap = true;
           ch.trapSpawn = ctr(c.x0 + c.w + 1, c.y0 + c.h);
           reserve(c.x0 + c.w, c.y0 + c.h - 1, c.x0 + c.w + 2, c.y0 + c.h + 2);
-          props.push({ x: (c.x0 + c.w / 2) * T, y: c.y0 * T + 12, draw: drawShackRoof });
           props.push({ x: ch.trapSpawn.x, y: ch.trapSpawn.y, chest: ch, draw: drawStrawSentinel });
         }
         for (i = 0; i < 2; i++) { // the roof and walls have given way
@@ -910,7 +1014,7 @@
     if (CC.ForestPalette) CC.ForestPalette.load();
     var map = CC.Realm.create({
       name: 'Giant Forest', w: W, h: H, kind: kind, tiles: tiles, spawn: spawn, stairs: stairs, chests: chests, enemySpawns: spawns, props: props, lights: lights,
-      ambient: '17,25,21,0.40', playerLight: 225, viewR: 255, fog: 0.11, ground: ground, detail: drawForestDetail, drawSolid: drawForestSolid, giantTreeArt: true, frontFade: 0.30
+      ambient: '17,25,21,0.40', playerLight: 225, viewR: 255, fog: 0.11, ground: ground, detail: function(ctx,k,sx,sy,hv,t,tx,ty,underSolid){drawForestDetail(ctx,k,sx,sy,hv,t,tx,ty,underSolid,kind);}, drawSolid: drawForestSolid, giantTreeArt: true, frontFade: 0.30
     });
     map.npcs=npcs;map.cabins=cabins;map.floor=1;map.trails=trails;map.trapShack=trapShack;
     map.ascentEntrance=ascentEntrance;map.mainPath=samples;map.bats=nbats;map.webs=nwebs;
