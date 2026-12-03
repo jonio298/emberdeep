@@ -686,10 +686,10 @@
   // PARTY tab: session options. The host decides whether the guest can be hurt.
   /* ---------- the Legendary Index: every legendary weapon by level, found or still a shadow ---------- */
   var idxPage = 0, idxFilter = 'all', idxSel = null;
-  var CLS_NAME = { swordsman: 'Swordsman', wizard: 'Wizard', necromancer: 'Necromancer', thief: 'Thief' };
+  var CLS_NAME = { swordsman: 'Swordsman', wizard: 'Wizard', necromancer: 'Necromancer', thief: 'Assassin' };
   var CLS_COL = { swordsman: '#e0a04a', wizard: '#6aa0ff', necromancer: '#9aff8a', thief: '#c08aff' };
   var BOUND_NAME = { grinmask: 'Grinning Mask', patchwork: 'Patchwork Horror', merehorror: 'Mere Horror', hearthkeeper: 'Hearthkeeper', emberheart: 'Emberheart', marionette: 'Puppet Butcher', scytheweaver: 'Scythe Weaver', veiledwidow: 'Veiled Widow', wailchorus: 'Wailing Chorus', skullbloom: 'Skull Bloom', cinderhound: 'Cinderhound', gloomcrawler: 'Gloom Crawler', gravemaw: 'Gravemaw' };
-  var IDX_FILTERS = [['all', 'All'], ['swordsman', 'Sword'], ['wizard', 'Wizard'], ['necromancer', 'Necro'], ['thief', 'Thief'], ['bound', 'Bound']];
+  var IDX_FILTERS = [['all', 'All'], ['swordsman', 'Sword'], ['wizard', 'Wizard'], ['necromancer', 'Necro'], ['thief', 'Assassin'], ['bound', 'Bound']];
   function idxList() {
     var list = (CC.Loot && CC.Loot.LEGEND_WEAPONS || []).filter(function (l) { return idxFilter === 'all' || (idxFilter === 'bound' ? !!l.boundTo : l.cls === idxFilter); });
     return list.sort(function (a, b) { return a.qlvl - b.qlvl || (a.name < b.name ? -1 : 1); });

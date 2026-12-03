@@ -87,7 +87,9 @@ W.draw=function(c,cam){
  if(!map)return;
  var wp=point(map,loc),x=wp.x-cam.x,y=wp.y-cam.y;
  if(x< -90||x>cam.w+90||y< -90||y>cam.h+90)return;
- c.save();ellipse(c,x,y+17,24,10,'rgba(0,0,0,.43)');
+ c.save();
+ if(!(loc==='town'&&map.painted)){ // in town the waystone is painted (town_glow.js animates it); elsewhere draw the carved stone
+ ellipse(c,x,y+17,24,10,'rgba(0,0,0,.43)');
  ellipse(c,x,y+9,19,8,'#3b4948');ellipse(c,x,y+6,13,5,'#677b75');
  c.strokeStyle='#7cbaab';c.lineWidth=1.5;c.beginPath();c.ellipse(x,y+6,17,8,0,0,Math.PI*2);c.stroke();
  // Ancient carved standing stone with stepped sides and a breathing cyan glyph.
@@ -103,11 +105,13 @@ W.draw=function(c,cam){
  c.beginPath();c.arc(x,y-24,3.5,0,Math.PI*2);c.stroke();
  c.shadowBlur=0;
  for(var i=0;i<4;i++)ellipse(c,x+Math.cos(i*1.6+clock)*17,y-20+Math.sin(i*1.6+clock*1.4)*9,1.3,1.3,'#8eedd6');
+ }
  if(W.isNear()){
-   c.fillStyle='rgba(10,20,25,.87)';c.fillRect(x-56,y-68,112,19);
-   c.strokeStyle='#8fd7c6';c.strokeRect(x-56,y-68,112,19);
+   var ly=loc==='town'&&map.painted?y-112:y-68; // above the tall painted crystal in town
+   c.fillStyle='rgba(10,20,25,.87)';c.fillRect(x-56,ly,112,19);
+   c.strokeStyle='#8fd7c6';c.strokeRect(x-56,ly,112,19);
    c.fillStyle='#dffbf1';c.textAlign='center';c.font='bold 10px Georgia';
-   c.fillText('F  USE WAYSTONE',x,y-54);
+   c.fillText('F  USE WAYSTONE',x,ly+14);
  }
  c.restore();
 };

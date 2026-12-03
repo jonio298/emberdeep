@@ -58,7 +58,7 @@
     { id: 'swordsman', name: 'Swordsman', color: '#e8a23a', desc: 'Tough frontline fighter. Fast combos, dash-slash, whirlwind.', spells: ['Bash', 'Whirl'] },
     { id: 'wizard', name: 'Wizard', color: '#5cc8ff', desc: 'Glass cannon. Arcane bolts, fireball, frost nova.', spells: ['Fire', 'Frost'] },
     { id: 'necromancer', name: 'Necromancer', color: '#a46bff', desc: 'Raise skeleton minions, drain life, harvest souls.', spells: ['Raise', 'Drain'] },
-    { id: 'thief', name: 'Thief', color: '#7de0b8', desc: 'Fast and deadly. Crits, backstabs, throwing knives, shadow step.', spells: ['Knives', 'Smoke'] }
+    { id: 'thief', name: 'Assassin', color: '#7de0b8', desc: 'Fast and deadly. Crits, backstabs, throwing knives, shadow step.', spells: ['Knives', 'Smoke'] }
   ];
 
   /* ---------- safe module calls ---------- */

@@ -39,6 +39,7 @@
     if (Math.abs(dx) < 40 && Math.abs(dy) < 40) { h.vx = h.vx * 0.7 + dx * 0.3; h.vy = h.vy * 0.7 + dy * 0.3; }
     var knight = p.classId === 'swordsman', atk = p.atkAnim || 0, cast = p.castFlash || 0, i;
     if (p.moving && Math.hypot(h.vx, h.vy) > 0.15) h.dir = A.dirOf(h.vx, h.vy);
+    if (p.face && !p.moving) h.dir = p.face; // townsfolk turn to whoever talks to them
     // a new swing or spell starts its animation from the first frame, turned toward where it is aimed
     var aimDir = (p.aimX || p.aimY) ? A.dirOf(p.aimX || 0, p.aimY || 0) : h.dir;
     if (atk > h.lastAtk + 0.02) { var al = ATTACK[p.classId] || ['attack']; h.n++; h.act = { base: al[h.n % al.length], dir: aimDir, t0: now, fps: 15 }; h.dir = aimDir; h.fx = { t0: now, spell: false }; }
@@ -56,7 +57,11 @@
       if (an && k < set[an].length) return { name: an, frame: k };
       h.act = null;
     }
-    var fl = CC.HeroBlood && CC.HeroBlood.flinch && CC.HeroBlood.flinch(p);
+    if (p.pose && !p.moving) { // townsfolk: talking, serving a drink, picking a flower... (loop, or play once and hold)
+      var pn = dn(set, p.pose.base, dir);
+      if (pn) { var pk2 = Math.floor((now - p.pose.t0) * (p.pose.fps || 6)), pl = set[pn].length; return { name: pn, frame: p.pose.loop ? pk2 % pl : Math.min(pl - 1, pk2) }; }
+    }
+    var fl = !p.npc && CC.HeroBlood && CC.HeroBlood.flinch && CC.HeroBlood.flinch(p);
     if (fl) { var hn = dn(set, 'hurt', dir); if (hn) return { name: hn, frame: fl.red > 0.55 ? 0 : set[hn].length - 1 }; } // the blow lands, then he recoils
     var t = p.anim || now;
     if (p.moving || p.dashT > 0) {

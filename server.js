@@ -41,7 +41,7 @@ const server = createServer(async (req, res) => {
       let body = ''; for await (const c of req) { body += c; if (body.length > 40e6) { res.statusCode = 413; return res.end('Too big'); } }
       const j = JSON.parse(body), m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(j.png || '');
       res.setHeader('Content-Type', 'application/json');
-      if (!['swordsman', 'wizard', 'necromancer', 'thief'].includes(j.cls) || !m) { res.statusCode = 400; return res.end('{"ok":false,"error":"bad class or picture"}'); }
+      if (!['swordsman', 'wizard', 'necromancer', 'thief', 'npc_scout', 'npc_barkeep', 'npc_elder', 'npc_peddler', 'npc_farmhand', 'npc_maid'].includes(j.cls) || !m) { res.statusCode = 400; return res.end('{"ok":false,"error":"bad class or picture"}'); }
       const sm = j.sheet ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(j.sheet) : null;
       if (j.sheet && !sm) { res.statusCode = 400; return res.end('{"ok":false,"error":"bad sheet picture"}'); }
       if (sm) { // colour was painted onto the picture itself: keep the untouched original once, then save the painted one

@@ -122,7 +122,7 @@ function connect(){
 function emit(data){if(!send(data)){pending=data;connect();}}
 function identity(){return {name:safeName(),hero:(MP.character&&MP.character.hero)||'swordsman'};}
 // ---- character select (shown after you press Create or Join): your saved heroes, or a new one ----
-var HERO_NAMES={wizard:'Wizard',necromancer:'Necromancer',swordsman:'Swordsman',thief:'Thief'},HERO_COL={wizard:'#75caff',necromancer:'#b98eff',swordsman:'#f3bf78',thief:'#e6809f'};
+var HERO_NAMES={wizard:'Wizard',necromancer:'Necromancer',swordsman:'Swordsman',thief:'Assassin'},HERO_COL={wizard:'#75caff',necromancer:'#b98eff',swordsman:'#f3bf78',thief:'#e6809f'};
 function pickCharacter(done){
  var box=el('mp-char-list'),SG=CC.SaveGame;box.textContent='';
  var slots=SG&&SG.slots?SG.slots():[],free=0;
@@ -139,7 +139,7 @@ function pickCharacter(done){
  var nc=document.createElement('div');nc.className='mp-char mp-newchar';
  if(free>0){
   nc.innerHTML='<strong>NEW CHARACTER</strong><div class="mp-line"><label>Name<input id="mp-newname" maxlength="22" placeholder="Adventurer" autocomplete="nickname"></label>'
-   +'<label>Hero<select id="mp-newhero"><option value="swordsman">Swordsman</option><option value="wizard">Wizard</option><option value="necromancer">Necromancer</option><option value="thief">Thief</option></select></label></div>'
+   +'<label>Hero<select id="mp-newhero"><option value="swordsman">Swordsman</option><option value="wizard">Wizard</option><option value="necromancer">Necromancer</option><option value="thief">Assassin</option></select></label></div>'
    +'<button id="mp-newgo">CREATE AND PLAY</button>';
  }else nc.innerHTML='<strong>NEW CHARACTER</strong><small>All 5 slots are full. Delete a save from the single player Continue screen to make room.</small>';
  box.appendChild(nc);

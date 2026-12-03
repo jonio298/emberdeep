@@ -53,7 +53,7 @@
       spells: ['Fire', 'Frost'], cost: { spell1: 20, spell2: 25 }, cdMax: { attack: 0.42, spell1: 2.5, spell2: 7, dash: 2.5 } },
     necromancer: { name: 'Necromancer', color: '#a46bff', hp: 65, hpL: 10, mana: 100, manaL: 8, dmg: 8, dmgL: 1.65, speed: 86, armor: 1, crit: 0.05,
       spells: ['Raise', 'Souls'], cost: { spell1: 25, spell2: 40 }, cdMax: { attack: 0.45, spell1: 5, spell2: 25, dash: 2.5 } }, // the second spell is Summon Tamed Souls (tamedsouls.js): 25 second cooldown
-    thief: { name: 'Thief', color: '#7de0b8', hp: 60, hpL: 9, mana: 70, manaL: 5, dmg: 9, dmgL: 1.9, speed: 108, armor: 1, crit: 0.15,
+    thief: { name: 'Assassin', color: '#7de0b8', hp: 60, hpL: 9, mana: 70, manaL: 5, dmg: 9, dmgL: 1.9, speed: 108, armor: 1, crit: 0.15,
       spells: ['Knives', 'Smoke'], cost: { spell1: 12, spell2: 20 }, cdMax: { attack: 0.24, spell1: 2.2, spell2: 8, dash: 1.6 } }
   };
 

@@ -7,7 +7,7 @@
   'use strict';
   var CC = root.CC = root.CC || {}, TM = CC.TestMode = {}, T = CC.TILE || 32;
   var KEY = 'emberdeep-testmode', panel = null, cheats = { god: false, mana: false, cd: false }, plist = [];
-  var CLASSES = ['swordsman', 'wizard', 'necromancer', 'thief'], CNAME = { swordsman: 'Swordsman', wizard: 'Wizard', necromancer: 'Necromancer', thief: 'Thief' };
+  var CLASSES = ['swordsman', 'wizard', 'necromancer', 'thief'], CNAME = { swordsman: 'Swordsman', wizard: 'Wizard', necromancer: 'Necromancer', thief: 'Assassin' };
   function st() { return CC.state; }
   function hero() { return st() && st().player; }
   function say(s, col) { var p = hero(); if (CC.fx && CC.fx.text && p) CC.fx.text(p.x, p.y - 26, s, col || '#e6c8ff', 11); var n = panel && panel.querySelector('#tm-msg'); if (n) n.textContent = s; }

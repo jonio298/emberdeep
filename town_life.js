@@ -225,7 +225,7 @@
     var i, d, r, k;
     for (i = drops.length - 1; i >= 0; i--) { d = drops[i]; d.age += dt; if (d.age > d.life) { drops.splice(i, 1); continue; } d.vy += 160 * dt; d.x += d.vx * dt; d.y += d.vy * dt; ctx.fillStyle = 'rgba(220,245,255,' + (1 - d.age / d.life) + ')'; ctx.fillRect(Math.round(d.x - cam.x), Math.round(d.y - cam.y), 1, 2); }
     ctx.lineWidth = 1;
-    for (i = ripples.length - 1; i >= 0; i--) { r = ripples[i]; r.age += dt; if (r.age > r.life) { ripples.splice(i, 1); continue; } k = r.age / r.life; ctx.strokeStyle = 'rgba(190,235,255,' + 0.6 * (1 - k) + ')'; ctx.beginPath(); ctx.ellipse(r.x - cam.x, r.y - cam.y, 2 + r.max * k, (2 + r.max * k) * 0.35, 0, 0, PI2); ctx.stroke(); }
+    for (i = ripples.length - 1; i >= 0; i--) { r = ripples[i]; r.age += dt; if (r.age > r.life) { ripples.splice(i, 1); continue; } k = Math.max(0, r.age / r.life); ctx.strokeStyle = 'rgba(190,235,255,' + 0.6 * (1 - k) + ')'; ctx.beginPath(); ctx.ellipse(r.x - cam.x, r.y - cam.y, 2 + r.max * k, (2 + r.max * k) * 0.35, 0, 0, PI2); ctx.stroke(); }
   }
   function splash(x, y, n, big) { for (var i = 0; i < n; i++) drops.push({ x: x + rnd(-3, 3), y: y, vx: rnd(-35, 35), vy: rnd(-75, -30) * (big ? 1.3 : 1), age: 0, life: rnd(0.3, 0.6) }); ripples.push({ x: x, y: y + 2, r: 2, max: big ? 18 : 11, age: 0, life: 1.1 }); if (big) ripples.push({ x: x, y: y + 2, r: 2, max: 10, age: -0.25, life: 1.1 }); }
 

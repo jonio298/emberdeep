@@ -30,12 +30,19 @@ ROWS = {  # each row of the sheet, top to bottom; 'fx' rows are effects cut on t
     'wizard':      ['idle', 'walk', 'run', 'cast', 'cast2', 'channel', 'hurt', 'death'],
     'necromancer': ['idle', 'walk', 'run', 'cast', 'cast2', 'cast3', 'hurt', 'death'],
     'thief':       ['idle', 'walk', 'run', 'attack', 'attack2', 'fx:slash', 'hurt', 'death:dirs'],
+    # the townsfolk (town.js draws them with heroart.js)
+    'npc_scout':    ['idle', 'walk', 'run', 'talk', 'interact', 'hurt', 'death:dirs'],
+    'npc_barkeep':  ['idle', 'walk', 'run', 'talk', 'interact', 'hurt', 'death'],
+    'npc_elder':    ['idle', 'walk', 'run', 'talk', 'interact', 'hurt', 'death'],
+    'npc_peddler':  ['idle', 'walk', 'run', 'talk', 'interact', 'hurt', 'death'],
+    'npc_farmhand': ['idle', 'walk', 'run', 'talk', 'interact', 'hurt', 'death:dirs'],
+    'npc_maid':     ['idle', 'walk', 'run', 'talk', 'interact', 'hurt', 'death:dirs'],
 }
 
 # how opaque a pixel must be to count as part of a figure
 ALPHA = {}
 # sheets on a truly see-through background: near-white pixels are part of the art (the knight's sword blades), not background
-WHITE_IS_ART = {'swordsman'}
+WHITE_IS_ART = {'swordsman', 'npc_scout', 'npc_barkeep', 'npc_elder', 'npc_peddler', 'npc_farmhand', 'npc_maid'}
 
 def base_mask(a, cls):
     """The automatic cut (sprite_editor.html works out the same thing before your painting)."""
@@ -122,7 +129,7 @@ def shrink(px, k, soft=False):
 def build(cls):
     a, on = load(cls)
     lab, boxes, figs = figures(on)
-    labels = sorted([f for f in figs if f['X1'] <= LABEL_X + 12 and f['cy'] > HEADER_Y], key=lambda f: f['cy'])
+    labels = sorted([f for f in figs if f['X0'] <= 24 and f['X1'] <= LABEL_X + 40 and f['cy'] > HEADER_Y], key=lambda f: f['cy'])
     names = ROWS[cls]
     if len(labels) != len(names): sys.exit('%s: %d row labels, expected %d' % (cls, len(labels), len(names)))
     bands = []  # each row runs from halfway to the label above to halfway to the label below
@@ -130,7 +137,7 @@ def build(cls):
         top = HEADER_Y if i == 0 else (labels[i - 1]['cy'] + L['cy']) / 2
         bot = a.shape[0] if i == len(labels) - 1 else (L['cy'] + labels[i + 1]['cy']) / 2
         bands.append((top, bot))
-    body = [f for f in figs if f['X0'] > LABEL_X and f['cy'] > HEADER_Y]
+    body = [f for f in figs if f['X0'] > LABEL_X and f['cy'] > HEADER_Y and not (f['Y1'] < labels[0]['cy'] and f['X1'] - f['X0'] > 120)]  # not the column headers (wide boxes above the first row)
     rowfigs = [[f for f in body if top <= f['cy'] < bot] for (top, bot) in bands]
     # the four column groups, from the idle row (4 figures in each)
     clean = [sorted(r, key=lambda f: f['cx']) for r, n in zip(rowfigs, names) if not n.startswith(('fx', 'death', 'hurt')) and len(r) == 16]

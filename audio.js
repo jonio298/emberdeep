@@ -436,7 +436,8 @@
       case 'hit':
         if (d.plasma) A.fx('plasma' + (1 + Math.floor(R() * 3)), { x: d.x, y: d.y, vol: 0.85, gap: 45 }); // wizard and necromancer shots land with plasma
         else if (!d.skip) A.fx(d.crit ? 'crit' : 'hit', { x: d.x, y: d.y, vol: d.crit ? 0.9 : 0.7, gap: 55 });
-        if (!d.crit && !d.plasma && R() < 0.5) A.play(R() < 0.5 ? 'splash_hit_1' : 'splash_hit_2', { x: d.x, y: d.y, vol: 0.35, gap: 90 }); // the original Chalkboard Dungeon hit splash, back again
+        if (d.slash && !d.crit) A.play(R() < 0.5 ? 'splash_hit_1' : 'splash_hit_2', { x: d.x, y: d.y, vol: 0.7, gap: 60 }); // every knight and assassin slash that lands: the Chalkboard Dungeon hit
+        else if (!d.crit && !d.plasma && R() < 0.5) A.play(R() < 0.5 ? 'splash_hit_1' : 'splash_hit_2', { x: d.x, y: d.y, vol: 0.35, gap: 90 }); // the original Chalkboard Dungeon hit splash, back again
         if (d.slash && !d.crit) A.play(nextBlood(), { x: d.x, y: d.y, vol: 0.8, vary: 0.05, delay: 0.07, gap: 140 }); // the blade, then the blood
         break;
       case 'hurt': break; // no voice-over when you are hit
@@ -452,7 +453,7 @@
       case 'explosion': A.play('explosion', { x: d.x, y: d.y, vol: d.big ? 1 : 0.8, dur: d.big ? 2.2 : 1.1, rate: d.big ? 0.85 : 1.05 }); break;
       case 'splash': A.play('splash_explosion', { x: d.x, y: d.y, vol: 0.8 }); break;
       case 'thunder': A.play('thunder_clap', { vol: d.vol || 0.9, rate: 0.85 + R() * 0.2 }); break;
-      case 'door': A.play('door_open', { vol: 0.8 }); break;
+      case 'door': A.play('door_open', { vol: 0.8 * (d.vol || 1) }); break; // d.vol: quieter doors (shops are 0.4)
       case 'doorclose': A.play('door_close', { vol: 0.7, dur: 1.2 }); break;
       case 'portal': A.play('fountain_entrance', { vol: 0.7, dur: 1.6 }); break;
       case 'summon': A.fx('raise', { vol: 0.9, x: d.x, y: d.y, gap: 90 }); break; // a skeleton clawing up out of the ground

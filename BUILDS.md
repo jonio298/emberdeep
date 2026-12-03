@@ -5,6 +5,7 @@ Every build gets a number `YYYYMMDD.N` (N counts builds made that day). The newe
 
 | Build | Version | Notes |
 |---|---|---|
+| 20261203.13 | 0.3.0 | Painted townsfolk from their own 4-direction sheets: Sister Alder, Pip (was Nessa), Elder Brann, Odo the Barkeep, Wren the Peddler and Tam stroll near home, stop to work (serving a drink, picking a flower, showing wares), and turn to talk with a gesture when spoken to. The painted waystone alone stands in town now: blue orbs drift around it in slow figure 8s, weaving in front of and behind it, and it wakes with a blue aura when the hero comes near. The Elderheart insignia lights up when the hero is close: golden light climbs from the trunk to every branch tip, a golden circle draws itself around it and the tree pulses; it fades as you walk away. Every knight and assassin slash that lands plays the Chalkboard Dungeon hit; shop doors are 60% quieter; the Thief is now called the Assassin. |
 | 20261203.12 | 0.3.0 | On the town map the hero and the townsfolk are drawn 40% bigger (grown from their feet); the elder's ! sits higher to match. |
 | 20261203.11 | 0.3.0 | The wizard holds his staff in front of him facing left too (his left frames are his right ones mirrored, like the necromancer's). |
 | 20261203.10 | 0.3.0 | The wizard's and necromancer's staff glows are brighter and a little bigger, with a wider faint halo. |

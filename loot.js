@@ -128,7 +128,7 @@
     regen: ['of Mending', 'of the Troll'], magnet: ['of Greed', 'of the Magpie'], gold: ['of Plenty', 'of the Dragon']
   };
   var CLASSES = ['swordsman', 'wizard', 'necromancer', 'thief'];
-  var CLASS_NAME = { swordsman: 'Swordsman', wizard: 'Wizard', necromancer: 'Necromancer', thief: 'Thief' };
+  var CLASS_NAME = { swordsman: 'Swordsman', wizard: 'Wizard', necromancer: 'Necromancer', thief: 'Assassin' };
   var CLASS_WEAPONS = {
     swordsman: ['Knight Blade', 'Bastard Sword', 'War Cleaver'], wizard: ['Arcane Wand', 'Star Staff', 'Orb Rod'],
     necromancer: ['Skull Scepter', 'Grave Staff', 'Bone Crook'], thief: ['Venom Dagger', 'Stiletto', 'Kris', 'Shiv', 'Backstabber']

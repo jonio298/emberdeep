@@ -403,10 +403,16 @@
       // the keeper works inside the shop (town_interiors.js), behind the counter
     });
     // Sister Alder tends the fire (the Egg Quest giver) and the gate guard keeps the south lane: both are canon and stay
-    var alder = { x: 780, y: 712, name: 'Sister Alder', cloak: '#d8d0c0', hair: '#6a4a2a', folk: 'healer', lvl: 0, seed: 1.1 };
-    var nessa = { x: 860, y: 424, name: 'Nessa', cloak: '#3a5a34', hair: '#5a3a1a', folk: 'nessa', lvl: 1, seed: 2.2 };
+    // classId: their painted sheet (heroart.js); wander: how far they stroll from home; speed above 100 runs
+    var alder = { x: 780, y: 712, name: 'Sister Alder', cloak: '#d8d0c0', hair: '#6a4a2a', folk: 'healer', lvl: 0, seed: 1.1, classId: 'npc_maid', wander: 26, speed: 34 };
+    var pip = { x: 860, y: 424, name: 'Pip', cloak: '#3a5a34', hair: '#5a3a1a', folk: 'pip', lvl: 1, seed: 2.2, classId: 'npc_scout', wander: 70, speed: 46, runs: true };
     var guard = { x: 868, y: 892, name: 'Gate Guard', cloak: '#6a6a7a', hair: '#8a8a9a', guard: true, lvl: 0, seed: 0.4 };
-    npcs.push(alder, nessa, guard);
+    var brann = { x: 1000, y: 680, name: 'Elder Brann', folk: 'elder', lvl: 0, seed: 3.3, classId: 'npc_elder', wander: 34, speed: 22 };
+    var odo = { x: 1150, y: 680, name: 'Odo the Barkeep', folk: 'barkeep', lvl: 0, seed: 4.4, classId: 'npc_barkeep', wander: 36, speed: 32 };
+    var wren = { x: 547, y: 545, name: 'Wren the Peddler', folk: 'peddler', lvl: 1, seed: 5.5, classId: 'npc_peddler', wander: 50, speed: 30 };
+    var tam = { x: 900, y: 840, name: 'Tam', folk: 'farmhand', lvl: 0, seed: 6.6, classId: 'npc_farmhand', wander: 95, speed: 38 };
+    npcs.push(alder, pip, guard, brann, odo, wren, tam);
+    npcs.forEach(function (q) { if (q.classId) { q.npc = true; q.home = { x: q.x, y: q.y }; q.wait = 1 + (q.seed % 3); } });
     var map = CC.Realm.create({
       name: 'Elderheart Village', w: TW, h: TH, kind: kind, tiles: tiles, spawn: { x: SPAWN.x, y: SPAWN.y, tx: Math.floor(SPAWN.x / T), ty: Math.floor(SPAWN.y / T) }, props: [], lights: [],
       ambient: '0,0,0,0', playerLight: 0, viewR: 400, fog: 0, reveal: false, ground: function () { return '#0a1812'; }, detail: null, drawSolid: function () {}
@@ -477,7 +483,11 @@
       d.actions.push({ label: 'Hot stew (12 G)', enabled: function () { return (s.gold | 0) >= 12; }, run: function () { s.gold -= 12; p.hp = p.maxHp; d.text = 'Warm, thick and peppery. You feel whole again.'; } });
     } else if (n.shop === 'arcane') d.text = 'Mind the candles, they bite. Runes, crystals and old books: my stock is still crossing the mountains, but the circle on the floor is real.';
     else if (n.shop === 'arcade') d.text = 'Welcome to the prize arcade! Tokens only, no coin bets, and the odds are on the board. The machines are still being oiled.';
-    else if (n.folk === 'nessa') d.text = 'Climb to the very top of the Elderheart if you can. You can see the whole land from the crown.';
+    else if (n.folk === 'pip') d.text = 'Climb to the very top of the Elderheart if you can. You can see the whole land from the crown!';
+    else if (n.folk === 'elder') d.text = 'The Elderheart was old when my grandmother was young. It keeps this village, and we keep it. Mind its roots, traveler.';
+    else if (n.folk === 'barkeep') d.text = 'First round is on the house for anyone who comes back from that forest. The pub is just behind me, the door with the lamp.';
+    else if (n.folk === 'peddler') d.text = 'Ribbons, thread, a lucky button? No? Then a bit of advice for free: the forest lamps lie less than the forest paths.';
+    else if (n.folk === 'farmhand') d.text = 'Morning! Or evening, hard to tell under the great tree. If you see a stray chicken out there, it is not mine. Probably.';
     else d.text = '...';
     return d;
   }
@@ -487,7 +497,7 @@
   Town.enterRoom = function (id) {
     var R = CC.TownInteriors && CC.TownInteriors.room(id), s = st(), p = s && s.player; if (!R || !p) return false;
     Town.outside = { id: id, x: p.x, y: p.y }; Town.room = R; Town.dialog = null; Town.note = null;
-    p.x = R.entry.x; p.y = R.entry.y; CC.Dungeon = R.map; if (ED.on) edUi(); if (CC.Audio && CC.Audio.event) CC.Audio.event('door');
+    p.x = R.entry.x; p.y = R.entry.y; CC.Dungeon = R.map; if (ED.on) edUi(); if (CC.Audio && CC.Audio.event) CC.Audio.event('door', { vol: 0.4 }); // shop doors 60% quieter
     return true;
   };
   Town.leaveRoom = function () {
@@ -556,8 +566,40 @@
     if (Town.note && (Town.note.t -= dt) <= 0) Town.note = null;
     if (s.bridgeDown && Town.bridgeAnim > 0 && Town.bridgeAnim < 1) Town.bridgeAnim = Math.min(1, Town.bridgeAnim + dt / 1.6);
     if (p && Town.dialog && Math.hypot(p.x - Town.dialog.npc.x, p.y - Town.dialog.npc.y) > 96) Town.dialog = null;
+    Town.map.npcs.forEach(function (q) { if (q.npc) folkStep(q, dt, p); });
     if (p && s.bridgeDown && Town.bridgeAnim >= 1 && p.y > EXIT_Y) { s.fromForest = false; CC.startRun(1, 'forest'); }
   };
+  // the townsfolk live a little: stroll near home, stop to gesture or work, and turn to talk when spoken to
+  function pathOK(q, x, y) { for (var k = 1; k <= 6; k++) if (!Town.isSafePosition(q.x + (x - q.x) * k / 6, q.y + (y - q.y) * k / 6, q.lvl, 10)) return false; return true; }
+  function folkStep(q, dt, p) {
+    var now = Date.now() / 1000, talking = Town.dialog && Town.dialog.npc === q, near = p && Math.hypot(p.x - q.x, p.y - q.y) < 70 && Town.level === q.lvl;
+    if (talking || near) { // stop and look at the hero; gesture while talking
+      q.moving = false; q.target = null; q.face = HA() ? HA().dirOf(p.x - q.x, p.y - q.y) : 'down';
+      if (talking) { if (!q.pose || q.pose.base !== 'talk') q.pose = { base: 'talk', t0: now, fps: 5, loop: true }; } else if (q.pose && q.pose.base === 'talk') q.pose = null;
+      return;
+    }
+    if (q.pose && q.pose.base === 'talk') q.pose = null;
+    if (q.target) {
+      var dx = q.target.x - q.x, dy = q.target.y - q.y, d = Math.hypot(dx, dy), sp = q.target.run ? 110 : q.speed;
+      if (d < 2) { q.target = null; q.moving = false; q.wait = 1.5 + Math.random() * 4; }
+      else { var st0 = Math.min(d, sp * dt); q.x += dx / d * st0; q.y += dy / d * st0; q.moving = true; q.speedNow = sp; }
+      return;
+    }
+    q.moving = false;
+    if (q.pose && q.pose.until && now > q.pose.until) q.pose = null;
+    if ((q.wait -= dt) > 0) return;
+    if (!q.pose && Math.random() < 0.35) { q.pose = { base: 'interact', t0: now, fps: 4, loop: false, until: now + 2.6 }; q.wait = 2.8; return; } // a bit of work: serving, picking a flower, showing wares
+    for (var tries = 0; tries < 8; tries++) {
+      var a = Math.random() * 6.283, r = q.wander * (0.3 + Math.random() * 0.7), tx = q.home.x + Math.cos(a) * r, ty = q.home.y + Math.sin(a) * r * 0.7;
+      if (pathOK(q, tx, ty)) { q.target = { x: tx, y: ty, run: q.runs && Math.random() < 0.4 }; q.pose = null; return; }
+    }
+    q.wait = 2;
+  }
+  function HA() { return CC.HeroArt && CC.HeroArt.enabled ? CC.HeroArt : null; }
+  function drawFolk(ctx, q, sx, sy, t) { // the painted sheet when it is loaded, the little placeholder person until then
+    q.speed0 = q.speed0 || q.speed; q.speed = q.speedNow && q.moving ? q.speedNow : q.speed0; q.anim = t + (q.seed || 0);
+    if (!(q.classId && HA() && HA().draw(ctx, q, sx, sy - 4))) drawPerson(ctx, sx, sy, t, q);
+  }
   Town.draw = function (ctx, cam) {
     var m = Town.load(), p = st().player, t = Date.now() / 1000, items = [], i, o;
     if (Town.room && CC.TownInteriors) { // inside a shop: the room, its furniture and its people, sorted with the hero
@@ -574,9 +616,11 @@
     Town.lastCam = { x: cam.x, y: cam.y, w: cam.w, h: cam.h };
     m.draw(ctx, cam);
     if (CC.TownLife) CC.TownLife.draw(ctx, cam); // the campfire, waterfalls, chimney smoke, frogs and eyes in the trees (town_life.js)
+    if (CC.TownGlow) CC.TownGlow.draw(ctx, cam); // the waystone's orbs and the Elderheart insignia lighting up (town_glow.js)
     drawGate(ctx, cam);
     if (CC.EggQuest && CC.EggQuest.drawTownNest) CC.EggQuest.drawTownNest(ctx, cam);
-    m.npcs.forEach(function (q) { items.push({ y: q.y, fn: function () { grown(ctx, q.x - cam.x, q.y - cam.y + 6, function () { drawPerson(ctx, q.x - cam.x, q.y - cam.y, t, q); }); } }); });
+    m.npcs.forEach(function (q) { items.push({ y: q.y, fn: function () { grown(ctx, q.x - cam.x, q.y - cam.y + 6, function () { drawFolk(ctx, q, q.x - cam.x, q.y - cam.y, t); }); } }); });
+    if (CC.TownGlow && CC.TownGlow.frontItem) items.push(CC.TownGlow.frontItem(ctx, cam), CC.TownGlow.treeItem(ctx, cam)); // the waystone's near-side orbs and the insignia's light, over their painted front pieces
     items.push({ y: p ? p.y : 0, fn: function () { grown(ctx, p ? p.x - cam.x : 0, p ? p.y - cam.y + 10 : 0, function () { if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam); }); if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } });
     occluderItems(ctx, cam, TS, items); // a painted railing is in front of everyone whose feet are above its base line
     items.sort(function (a, b) { return a.y - b.y; });
@@ -596,7 +640,7 @@
     if (Town.room) { var kn = null, kd = 76; Town.room.npcs.forEach(function (q) { var dd = Math.hypot(p.x - q.x, p.y - q.y); if (dd < kd) { kd = dd; kn = q; } }); if (kn) Town.dialog = dialogFor(kn); else say('Walk out through the doorway to leave.'); return; }
     var best = null, bd = 60, i, d;
     for (i = 0; i < m.npcs.length; i++) { var n = m.npcs[i]; d = Math.hypot(p.x - n.x, p.y - n.y); if (d < bd) { bd = d; best = n; } }
-    if (!best) { var dr = doorNear(p); if (dr && Town.enterRoom(dr.id)) return; }
+    var dr = doorNear(p); if (dr && (!best || Math.hypot(p.x - dr.x, p.y - dr.y) < bd) && Town.enterRoom(dr.id)) return; // at a door, the door wins over a passer-by
     if (best) Town.dialog = dialogFor(best); else if (!Town.note) say('Nobody close enough. The guard at the south lane will lower the bridge to the forest.');
   };
   Town.drawPanel = function (ctx, Wd, Hd, addHit) {
