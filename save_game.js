@@ -146,6 +146,7 @@ S.save=function(){
    gold:s.gold||0,kills:s.kills||0,runGold:s.runGold||0,
    bestFloor:s.bestFloor||1,bridgeDown:!!s.bridgeDown,
    potions:s.potions||0,manaPotions:s.manaPotions||0,inventory:Array.isArray(s.inventory)?s.inventory:[],
+   materials:s.materials&&typeof s.materials==='object'?s.materials:{},economy:s.economy&&typeof s.economy==='object'?s.economy:null, // town shops: cooking / fishing goods, saved stock and the trade ledgers
    quest:CC.EggQuest&&CC.EggQuest.serialize?CC.EggQuest.serialize():null,
    cinderwake:CC.CinderwakeStory&&CC.CinderwakeStory.serialize?CC.CinderwakeStory.serialize():null,
    day:CC.DayNight&&CC.DayNight.serialize?CC.DayNight.serialize():null,

@@ -611,8 +611,10 @@
       if (hero) items.push(hero); TT.occluderItems(ctx, cam, room.scene, items);
       var P = PICS[room.id] || {};
       if (P.mouse) { var mo = stepMouse(room, CC.state && CC.state.player, t); items.push({ y: mo.y, fn: function () { drawMouse(ctx, cam, mo, t); } }); }
+      if (CC.Shops && CC.Shops.roomItems) CC.Shops.roomItems(ctx, cam, room, t, items); // Fortune's Edge in its case on the casino bar
       items.sort(function (a, b) { return a.y - b.y; }); for (i = 0; i < items.length; i++) items[i].fn();
       if (P.slots) drawSlots(ctx, cam, t);
+      if (CC.Shops && CC.Shops.roomLight) CC.Shops.roomLight(ctx, cam, room, t); // the Crucible's runes round the wheel, the case's glow
       if (P.flicker) drawLamps(ctx, cam, room.scene, t);
       if (TT.debug) TT.drawDebug(ctx, cam, room.scene);
       return;

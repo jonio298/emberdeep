@@ -178,6 +178,7 @@
   function sell(idx) {
     var bag = inv(), it = bag[idx];
     if (!it) return;
+    if (it.casinoExclusive || it.locked || it.bound) { say(it.name + ' cannot be sold', COL.dim); return; } // the casino's legendary is protected
     bag.splice(idx, 1);
     CC.state.gold = (CC.state.gold || 0) + (it.value || 0);
     sel.item = null;

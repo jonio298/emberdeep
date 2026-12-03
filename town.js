@@ -470,6 +470,7 @@
   }
   function lowerBridge() { var s = st(); if (s.bridgeDown) return; s.bridgeDown = true; Town.bridgeAnim = Math.max(Town.bridgeAnim, 0.001); if (CC.Audio) CC.Audio.event('drawbridge'); say('The drawbridge groans down...'); }
   Town.lowerBridge = lowerBridge;
+  function shopAction(d, merchant, label) { if (CC.Shops && CC.Economy) d.actions.unshift({ label: label, run: function () { CC.Shops.open('shop', merchant); } }); } // the shop screen (town_shops.js)
   function dialogFor(n) {
     var s = st(), p = s.player, d = { name: n.name, npc: n, text: '', actions: [] };
     if (n.guard) {
@@ -477,19 +478,16 @@
         lowerBridge(); d.text = 'Halt-- ah, a traveler. Beyond this bridge is the Giant Forest, and nothing in it is friendly. Down it goes. Keep your light close.';
       } else d.text = 'The bridge is down. Follow the lamps south, keep your light close, and find the hollow tree. Good luck, traveler.';
     } else if (n.shop === 'smith') {
-      d.text = 'Gear is only worth what it fetches. Hand me your common junk and I will pay fair coin. The good pieces you keep.';
+      d.text = 'Fresh off the anvil, made for your hand and your level. Or hand me your common junk and I will pay fair coin.';
+      shopAction(d, 'smith', 'Browse the forge');
       d.actions.push({ label: 'Sell common & uncommon pack items', run: function () { d.text = junkSale(); } });
     } else if (n.shop === 'herb') {
       d.text = 'Potions, fresh this morning. Thirty gold. You have ' + (s.potions | 0) + '.';
+      shopAction(d, 'herb', 'Browse potions');
       d.actions.push({ label: 'Buy potion (30 G)', enabled: function () { return (s.gold | 0) >= 30; }, run: function () { s.gold -= 30; s.potions = (s.potions | 0) + 1; d.text = 'One potion, wrapped. You now have ' + s.potions + '.'; } });
     } else if (n.shop === 'trader') {
-      d.text = 'Odd pieces from far and wide. Ninety gold buys you a mystery item, scaled to the deepest floor you have reached.';
-      d.actions.push({ label: 'Buy mystery item (90 G)', enabled: function () { return (s.gold | 0) >= 90 && (s.inventory || []).length < 40; }, run: function () {
-        var L = CC.Loot; if (!L || !L.rollItem) { d.text = 'Sold out.'; return; }
-        var it = L.rollItem(Math.max(1, s.bestFloor | 0), 0, 1, s.classId); s.gold -= 90;
-        if (L.autoEquip && L.autoEquip(p, it)) d.text = it.name + ' - better than what you wore, so you put it on.';
-        else { (s.inventory = s.inventory || []).push(it); d.text = 'You got ' + it.name + ' (in your pack).'; }
-      } });
+      d.text = 'Supplies for the road, staples for the pot and tackle for the river. Cooking and fishing are coming - stock up early if you like.';
+      shopAction(d, 'trader', 'Browse wares');
     } else if (n.shop === 'inn') {
       d.text = 'Welcome back, adventurer. A bed and a hot meal are on the house for those who come home from the forest.';
       d.actions.push({ label: 'Rest', run: function () { p.hp = p.maxHp; p.mana = p.maxMana; d.text = 'You sleep, and wake whole.'; } });
@@ -500,8 +498,15 @@
     else if (n.shop === 'kitchen') {
       d.text = 'Sit, sit! Today it is root stew and fresh bread. Twelve gold, and it puts the colour back in your cheeks.';
       d.actions.push({ label: 'Hot stew (12 G)', enabled: function () { return (s.gold | 0) >= 12; }, run: function () { s.gold -= 12; p.hp = p.maxHp; d.text = 'Warm, thick and peppery. You feel whole again.'; } });
-    } else if (n.shop === 'arcane') d.text = 'Mind the candles, they bite. Runes, crystals and old books: my stock is still crossing the mountains, but the circle on the floor is real.';
-    else if (n.shop === 'arcade') d.text = 'Welcome to the prize arcade! Tokens only, no coin bets, and the odds are on the board. The machines are still being oiled.';
+    } else if (n.shop === 'arcane') { d.text = 'Mind the candles, they bite. Rings, amulets and charms, and potions for the road.'; shopAction(d, 'arcane', 'Browse curios'); }
+    else if (n.shop === 'arcade') {
+      d.text = 'Welcome to the Gilded Hollow! The machines take gold only, and every chance is on the board. The Crucible at the centre turns three unwanted pieces into one new one. And that blade on the bar? Only the slots give it.';
+      if (CC.Shops) {
+        d.actions.push({ label: 'Play the slots', run: function () { CC.Shops.open('slots'); } });
+        d.actions.push({ label: 'The Crucible of Fate', run: function () { CC.Shops.open('reforge'); } });
+        d.actions.push({ label: "See Fortune's Edge", run: function () { CC.Shops.open('legend'); } });
+      }
+    }
     else if (n.folk === 'pip') d.text = 'Climb to the very top of the Elderheart if you can. You can see the whole land from the crown!';
     else if (n.folk === 'elder') d.text = 'The Elderheart was old when my grandmother was young. It keeps this village, and we keep it. Mind its roots, traveler.';
     else if (n.folk === 'barkeep') d.text = 'First round is on the house for anyone who comes back from that forest. The pub is just behind me, the door with the lamp.';
@@ -532,10 +537,17 @@
     function ax(v, view, size) { return view >= size ? (size - view) / 2 : Math.max(0, Math.min(size - view, v)); }
     return { x: ax(tx, w, W0), y: ax(ty, h, H0) };
   };
+  // inside a room, F means: a casino machine / the Crucible / the case, unless someone is standing much closer (then you talk to them)
+  function roomChoice(p) {
+    if (!Town.room || !p) return null; var kn = null, kd = 76, sp = CC.Shops && CC.Shops.spotAt(Town.room, p);
+    Town.room.npcs.forEach(function (q) { var dd = Math.hypot(p.x - q.x, p.y - q.y); if (dd < kd) { kd = dd; kn = q; } });
+    if (sp && (!kn || kd > sp.d * 0.6)) return { spot: sp }; return kn ? { npc: kn } : null;
+  }
   function curNpcs() { return Town.room ? Town.room.npcs : Town.map.npcs; }
   Town.nearAction = function (p) { // the shell shows the ACTION prompt when this is true
     if (!p || !Town.map) return false; if (Town.dialog) return true;
     var reach = Town.room ? 76 : 48, L = curNpcs(), i; for (i = 0; i < L.length; i++) if (Math.hypot(p.x - L[i].x, p.y - L[i].y) <= reach) return true;
+    if (Town.room && CC.Shops && CC.Shops.spotAt(Town.room, p)) return true; // a slot machine, the Crucible, the display case
     return !Town.room && (!!doorNear(p) || atSummit(p));
   };
   /* the lookout at the very top: F looks out through the gap in the canopy at the plains, the old tower and the mountains (main.js eases the camera there) */
@@ -575,7 +587,7 @@
     s.fromForest = false;
     if (!s.keepWorld) { if (CC.Enemies) { CC.Enemies.list.length = 0; CC.Enemies.projectiles.length = 0; } if (CC.Loot && CC.Loot.clear) CC.Loot.clear(); }
   };
-  Town.leave = function () { Town.view = null; Town.dialog = null; Town.room = null; Town.outside = null; };
+  Town.leave = function () { Town.view = null; Town.dialog = null; Town.room = null; Town.outside = null; if (CC.Shops) CC.Shops.close(); };
   Town.update = function (dt) {
     var s = st(), p = s.player;
     if (Town.room) { // inside a shop
@@ -741,7 +753,7 @@
     if (!p || !m) return;
     if (Town.dialog) { Town.dialog = null; return; }
     if (Town.view) { Town.view = null; return; } // F again: back to the hero
-    if (Town.room) { var kn = null, kd = 76; Town.room.npcs.forEach(function (q) { var dd = Math.hypot(p.x - q.x, p.y - q.y); if (dd < kd) { kd = dd; kn = q; } }); if (kn) Town.dialog = dialogFor(kn); else say('Walk out through the doorway to leave.'); return; }
+    if (Town.room) { var rc = roomChoice(p); if (rc && rc.spot) { CC.Shops.useSpot(rc.spot); return; } if (rc && rc.npc) Town.dialog = dialogFor(rc.npc); else say('Walk out through the doorway to leave.'); return; }
     var best = null, bd = 60, i, d;
     for (i = 0; i < m.npcs.length; i++) { var n = m.npcs[i]; if (n.inside) continue; d = Math.hypot(p.x - n.x, p.y - n.y); if (d < bd) { bd = d; best = n; } }
     var dr = doorNear(p); if (dr && (!best || Math.hypot(p.x - dr.x, p.y - dr.y) < bd) && Town.enterRoom(dr.id)) return; // at a door, the door wins over a passer-by
@@ -756,6 +768,8 @@
       ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 12px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(CC.EggQuest && CC.EggQuest.stage() === 'unstarted' ? 'Speak to Sister Alder at the fire [F]' : 'Speak to the guard on the south lane [F]', Wd / 2, Hd * 0.17 + 17); ctx.globalAlpha = 1;
     }
     if (!d && !Town.view && atSummit(st().player)) { ctx.fillStyle = 'rgba(14,10,8,0.78)'; ctx.fillRect(Wd / 2 - 95, Hd * 0.62, 190, 26); ctx.strokeStyle = '#d9a24a'; ctx.strokeRect(Wd / 2 - 95, Hd * 0.62, 190, 26); ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('Look at the view  [F]', Wd / 2, Hd * 0.62 + 18); }
+    var rcP = !d && Town.room && roomChoice(st().player), spP = rcP && rcP.spot && CC.Shops.promptFor(Town.room, st().player);
+    if (spP) { ctx.font = 'bold 13px Georgia, serif'; var spW = Math.max(190, ctx.measureText(spP).width + 30); ctx.fillStyle = 'rgba(14,10,8,0.78)'; ctx.fillRect(Wd / 2 - spW / 2, Hd * 0.62, spW, 26); ctx.strokeStyle = '#d9a24a'; ctx.strokeRect(Wd / 2 - spW / 2, Hd * 0.62, spW, 26); ctx.fillStyle = '#ffe0a0'; ctx.textAlign = 'center'; ctx.fillText(spP, Wd / 2, Hd * 0.62 + 18); }
     if (Town.note) { ctx.fillStyle = 'rgba(14,10,8,0.8)'; ctx.fillRect(Wd / 2 - 150, Hd * 0.25, 300, 24); ctx.fillStyle = '#f0e6d0'; ctx.font = '11px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(Town.note.text, Wd / 2, Hd * 0.25 + 16); }
     if (d && CC.DialogBox) CC.DialogBox.draw(ctx, Wd, Hd, addHit, d);
     ctx.restore();

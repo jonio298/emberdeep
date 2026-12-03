@@ -420,6 +420,9 @@
     canWear: function (item, level) { return !item || !item.reqLevel || (level || 1) >= item.reqLevel; },
     usableBy: function (item, cls) { return !item || !item.classReq || !cls || item.classReq === String(cls).toLowerCase(); },
     setRandom: function (fn) { rnd = fn || Math.random; },
+    // item ids: saved items keep the ids of an earlier session, so the town's shops reserve the highest one they see before minting more
+    nextUid: function () { return uid++; },
+    reserveUid: function (n) { n = +n; if (isFinite(n) && n >= uid) uid = Math.floor(n) + 1; },
     clear: function () { this.drops.length = 0; },
 
     // Put an item in the pack. Room to spare: it just goes in. Pack full: it is NOT simply sold. If it is better than something of the same kind
@@ -433,6 +436,7 @@
       for (i = 0; i < bag.length; i++) {
         var o = bag[i];
         if (!o || o.slot !== item.slot) continue;
+        if (o.casinoExclusive || o.locked || o.bound) continue; // Fortune's Edge (and anything locked) is never sold to make room
         if (!usable && this.usableBy(o, cls)) continue; // gear you cannot wear never pushes out gear you can
         if (!compare(item, o).better) continue; // only something the new item really beats
         var sc = compare(o, null).score; // how good the old piece is on its own

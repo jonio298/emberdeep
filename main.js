@@ -79,6 +79,7 @@
   }
   function has(name, fn) { return !!(CC[name] && typeof CC[name][fn] === 'function'); }
   function uiOpen() { return !!(CC.UI && typeof CC.UI.isOpen === 'function' && CC.UI.isOpen()); } // skill tree / pack / map overlay
+  function shopOpen() { return !!(CC.Shops && CC.Shops.isOpen && CC.Shops.isOpen()); } // a town shop, the slot cabinet or the Crucible (town_shops.js)
 
   /* ---------- game-feel ---------- */
   CC.fx = {
@@ -468,7 +469,7 @@
     s.coop = false;
     try { if (navigator.sendBeacon) navigator.sendBeacon('/api/hit?e=start&c=' + encodeURIComponent(classId)); } catch (e) { /* the traffic counter is optional */ } // counts a new game by hero only
     clearWorldCache();CC.state.testMode=false;call('SaveGame','newGame');call('EggQuest','reset');call('CinderwakeStory','reset');call('DayNight','reset');CC.state.cycle=0;CC.state.chapter=1;
-    s.gold=0;s.inventory=[];s.potions=2;s.manaPotions=1;s.bridgeDown=false;s.treeFloor=1;s.treeBest=1;
+    s.gold=0;s.inventory=[];s.potions=2;s.manaPotions=1;s.bridgeDown=false;s.treeFloor=1;s.treeBest=1;s.materials={};s.economy=null;
     call('Camp', 'clear'); // a fresh hero must not inherit a previous run's fence or checkpoint
     call('Portal','reset');lastWorld=null;
     call('Waypoints','reset');
@@ -487,7 +488,7 @@
     var s=CC.state;s.testMode=false;
     call('Camp','clear');call('Portal','reset');call('EggQuest','reset');call('CinderwakeStory','reset');call('DayNight','reset');CC.state.cycle=0;CC.state.chapter=1;lastWorld=null;
     s.soloDefense=!coop&&!!(scene&&scene.area==='defense');
-    s.coop=!!coop;s.inventory=[];s.potions=2;s.manaPotions=1;s.gold=0;s.kills=0;s.runGold=0;s.coopSlot=0;
+    s.coop=!!coop;s.inventory=[];s.potions=2;s.manaPotions=1;s.gold=0;s.materials={};s.economy=null;s.kills=0;s.runGold=0;s.coopSlot=0;
     s.classId=classId;s.bestFloor=1;s.treeFloor=Math.max(1,scene&&scene.tf||1);
     s.player=call('Classes','create',classId);
     if(!s.player)s.player=stubPlayer(classId);
@@ -632,6 +633,7 @@
     s.gold=data.gold||0;s.kills=data.kills||0;s.runGold=data.runGold||0;
     s.bestFloor=data.bestFloor||1;s.bridgeDown=!!data.bridgeDown;
     s.potions=data.potions||0;s.manaPotions=data.manaPotions||0;s.inventory=Array.isArray(data.inventory)?data.inventory:[];
+    s.materials=data.materials&&typeof data.materials==='object'&&!Array.isArray(data.materials)?data.materials:{};s.economy=data.economy&&typeof data.economy==='object'?data.economy:null; // old saves have neither
     s.area=data.area||'town';s.resumeSeed=data.seed;
     if(data.waypoints&&CC.Waypoints&&CC.Waypoints.restore)
       CC.Waypoints.restore(data.waypoints);
@@ -668,7 +670,7 @@
   var paused = false, uiWas = false, exitConfirm = false; var noCampAt = 0;
   function playing() { return CC.state.mode === 'town' || CC.state.mode === 'dungeon'; }
   function pressAction(name) {
-    if (playing() && !paused && !uiOpen() && !(CC.state.player && CC.state.player.perkOpen)) { pending[name] = true; call('HoldGuide', 'onAction', name); if (name === 'attack') call('ThiefSpells', 'onAttack'); }
+    if (playing() && !paused && !uiOpen() && !shopOpen() && !(CC.state.player && CC.state.player.perkOpen)) { pending[name] = true; call('HoldGuide', 'onAction', name); if (name === 'attack') call('ThiefSpells', 'onAttack'); }
   }
   CC.useManaPotion = function () {
     var s=CC.state,p=s&&s.player;
@@ -726,6 +728,7 @@
     if (CC.UI && CC.UI.isOpen && CC.UI.isOpen()) { CC.UI.close(); return true; }
     if (CC.Waypoints && CC.Waypoints.isOpen && CC.Waypoints.isOpen()) { CC.Waypoints.close(); return true; }
     if (CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen()) { CC.Camp.cancel(); return true; }
+    if (shopOpen()) { CC.Shops.back(); return true; } // back: out of a sub-page, then out of the shop
     if (CC.Endless && CC.Endless.active && CC.Endless.active() && CC.Endless.state && CC.Endless.state.retiring) return true;
     if (!paused) { paused = true; resetInputHeld(); return true; } // the main screen: the pause menu
     if (CC.Endless && CC.Endless.active && CC.Endless.active()) { if (CC.RunSaves && CC.RunSaves.canSave()) { CC.RunSaves.askExit(); return true; } CC.Endless.retire(); return true; } // a Survival run: "Save and Exit?" (Y / N); other Endless modes keep their "Retire?" prompt
@@ -888,7 +891,7 @@
     dlgTap = !u && CC.DialogBox && CC.DialogBox.hasTap && CC.DialogBox.hasTap() ? { id: e.pointerId, x: p.x, y: p.y, t: Date.now() } : null; // a quick tap while NPC speech is up moves it on
     if (u) { ptrs[e.pointerId] = { kind: 'ui', drag: u.drag || null }; if (!u.drag) call('Audio', 'fx', 'click', { vol: 0.6, gap: 60 }); u.cb(p.x, p.y); return; }
     var mode = CC.state.mode;
-    if (paused || uiOpen() || (CC.Waypoints && CC.Waypoints.isOpen && CC.Waypoints.isOpen()) ||
+    if (paused || uiOpen() || shopOpen() || (CC.Waypoints && CC.Waypoints.isOpen && CC.Waypoints.isOpen()) ||
         (CC.state.player && CC.state.player.perkOpen) || (mode !== 'dungeon' && mode !== 'town')) return;
     for (var name in btns) {
       var b = btns[name], dx = p.x - b.x, dy = p.y - b.y;
@@ -1020,6 +1023,7 @@
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('lostpointercapture', release);
   canvas.addEventListener('wheel', function (e) {
+    if (shopOpen()) { CC.Shops.wheel(e.deltaY); e.preventDefault(); return; } // a shop list scrolls
     if (uiOpen() && CC.UISettingsWheel && CC.UISettingsWheel(e.deltaY)) { e.preventDefault(); return; } // the open Settings page scrolls
     if (!playing() || paused || uiOpen()) return;
     e.preventDefault();
@@ -1045,6 +1049,7 @@
     if (!CC.Endless?.active() && CC.Waypoints && CC.Waypoints.isOpen && CC.Waypoints.isOpen() &&
         CC.Waypoints.key(e.code)) { e.preventDefault(); return; }
     if (!CC.Endless?.active() && CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen() && CC.Camp.key(e.code)) return;
+    if (shopOpen()) { if (e.code === 'Escape' || e.code === 'Backspace') e.preventDefault(); CC.Shops.key(e.code); resetInputHeld(); return; } // the shop screen takes every key while it is up
     if (!CC.Endless?.active() && playing() && CC.HauntedPond && CC.HauntedPond.isTalking && CC.HauntedPond.isTalking()) {
       if (e.code === 'KeyF' || e.code === 'Enter' || e.code === 'Space') pressAction('interact');
       return;
@@ -1184,7 +1189,7 @@
     if (!endless && call('Eagle', 'sceneActive')) return; // the egg is hatching: the game waits
     // In a co-op session the world is shared, so a menu or a level-up perk popup must NOT freeze it: that froze every
     // monster, the crossbow and the partner's view too. The hero just stops responding to the controls meanwhile.
-    var campOpen = !!(CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen());
+    var campOpen = !!(CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen()) || shopOpen(); // a shop screen holds the world still like the camp menu
     var coopLive = !!(s.coop && CC.Multiplayer && CC.Multiplayer.active), menuOpen = uiWas || (p && p.perkOpen) || campOpen;
     if (endless) {
       if (coopLive) {
@@ -1885,7 +1890,7 @@
     var s = CC.state, m = s.mode;
     if ((m !== 'dungeon' && m !== 'town') || s.coop || (CC.Multiplayer && CC.Multiplayer.active) || tunnel) return false;
     if (call('CriticalScene', 'isActive') || call('Eagle', 'sceneActive')) return false;
-    return !!(uiOpen() || paused || (s.player && s.player.perkOpen));
+    return !!(uiOpen() || shopOpen() || paused || (s.player && s.player.perkOpen));
   }
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1916,7 +1921,7 @@
     if(m==='dungeon'&&call('CriticalScene','isActive'))return;
     if (tunnel && m === 'dungeon') drawTunnel();
     if (m === 'town' || m === 'dungeon') {
-      drawHud(); drawControls();
+      drawHud(); if (!shopOpen()) drawControls(); // the joystick and buttons hide behind a shop screen
       var difficultyY = endless ? 46 : 0;
       ctx.save();
       ctx.translate(0, difficultyY);
@@ -2023,6 +2028,7 @@
       addButton(W / 2 - 100, cfY + 88, 200, 44, 'No, keep playing', '#6a3030', function () { exitConfirm = false; });
     }
     if (CC.DialogBox && CC.DialogBox.flush) CC.DialogBox.flush(ctx, function (x, y, w, h, cb) { ui.push({ x: x, y: y, w: w, h: h, cb: cb }); }); // NPC speech is painted last: above the HUD and the player controls
+    if (m === 'town' && shopOpen()) { ui = []; CC.Shops.draw(ctx, W, H, function (x, y, w, h, cb, drag) { ui.push({ x: x, y: y, w: w, h: h, cb: cb, drag: drag ? cb : null }); }); return; } // a shop screen is on top of everything and takes every tap
     if (!endless && (m === 'town' || m === 'dungeon')) call('HoldGuide', 'overlay', ctx, W, H, btns, function (x, y, w, h, cb) { ui.push({ x: x, y: y, w: w, h: h, cb: cb }); }); // the tutorial overlays sit above everything
   }
 
