@@ -202,6 +202,126 @@
     else if (kind === 8) drawLog(ctx, sx, sy, hv, true);
   }
 
+  // Giant Forest only: five authored transparent sequoias anchored to the existing solid tiles.
+  // Keep town/defense trees and the bespoke hollow/eagle quest landmarks unchanged.
+  var giantTreeArt = null;
+  function loadGiantTreeArt() {
+    if (giantTreeArt || typeof root.Image !== 'function') return giantTreeArt;
+    giantTreeArt = [];
+    for (var i = 1; i <= 5; i++) {
+      var image = new root.Image();
+      image.src = 'assets/forest/giants/giant-' + i + '.webp';
+      giantTreeArt.push(image);
+    }
+    return giantTreeArt;
+  }
+  // Forest-specific terrain art. A small, lazy sprite cache avoids repainting
+  // hundreds of individual grains every frame. Four edge bits feather soil into
+  // the existing grass palette instead of showing square brown/black tiles.
+  var terrainCache=Object.create(null);
+  function roadKind(k){return k===2||k===6;}
+  function paintSoil(ctx,mask,variant,side) {
+    var rnd=seeded(83171+variant*7919),size=32;
+    for(var y=0;y<size;y+=2)for(var x=0;x<size;x+=2){
+      var edge=32;
+      if(mask&1)edge=Math.min(edge,y);
+      if(mask&2)edge=Math.min(edge,31-x);
+      if(mask&4)edge=Math.min(edge,31-y);
+      if(mask&8)edge=Math.min(edge,x);
+      var alpha=clamp((edge+1.0+(rnd()-.5)*5)/7,0,1);
+      var n=(rnd()-.5)*22+Math.sin((x+variant*3)*.39+y*.26)*4+Math.cos(y*.44-x*.18)*3;
+      var r=Math.round((side?91:108)+n),g=Math.round((side?77:89)+n*.83),b=Math.round((side?55:65)+n*.61);
+      ctx.fillStyle='rgba('+r+','+g+','+b+','+alpha.toFixed(2)+')';ctx.fillRect(x,y,2,2);
+    }
+    for(var j=0;j<14;j++){
+      var px=6+Math.floor(rnd()*20),py=6+Math.floor(rnd()*20),w=1+Math.floor(rnd()*3);
+      ctx.fillStyle=j%3===0?'rgba(175,155,111,.50)':j%3===1?'rgba(54,43,31,.36)':'rgba(133,116,75,.40)';
+      ctx.fillRect(px,py,w,1+(j%4===0?1:0));
+      if(j%5===0){ctx.fillStyle='rgba(37,32,24,.32)';ctx.fillRect(px,py+1,w,1);}
+    }
+    if(variant%3===0){ // weathered flat stone, not a repeating cobbled grid
+      var a=8+variant%5,b=19-variant%6;ctx.fillStyle='#49493d';ctx.fillRect(a,b+1,7,4);
+      ctx.fillStyle='#88816a';ctx.fillRect(a+1,b,5,3);ctx.fillStyle='#afa184';ctx.fillRect(a+1,b,3,1);
+    }
+    if(variant%4===1){ctx.fillStyle='#5e6841';ctx.fillRect(12,23,4,2);ctx.fillStyle='#89905b';ctx.fillRect(13,22,2,1);}
+  }
+  function paintFloor(ctx,variant){
+    var rnd=seeded(771+variant*43);
+    ctx.fillStyle='#352b22';ctx.fillRect(0,0,32,32);
+    for(var y=0;y<32;y+=8){
+      var v=Math.floor(rnd()*15),joint=(variant*7+y*3)%23+4;
+      ctx.fillStyle='rgb('+(81+v)+','+(64+v)+','+(45+v)+')';ctx.fillRect(0,y+1,32,6);
+      ctx.fillStyle='#796247';ctx.fillRect(0,y+1,32,1);
+      ctx.fillStyle='#34291e';ctx.fillRect(joint,y+1,1,6);
+      for(var j=0;j<5;j++){ctx.fillStyle=j%2?'rgba(25,20,15,.28)':'rgba(164,135,92,.25)';ctx.fillRect(Math.floor(rnd()*24),y+2+Math.floor(rnd()*4),3+Math.floor(rnd()*5),1);}
+    }
+    if(variant%4===0){ctx.fillStyle='#28261c';ctx.fillRect(5,18,8,5);ctx.fillStyle='#58583a';ctx.fillRect(6,20,5,2);}
+    if(variant%5===0){ctx.fillStyle='#22221b';ctx.fillRect(21,8,5,7);ctx.fillStyle='#91734e';ctx.fillRect(21,8,1,5);}
+  }
+  function terrainTile(ctx,sx,sy,key,paint){
+    var cv=terrainCache[key];
+    if(cv===undefined){
+      var d=root.document;cv=d&&d.createElement?d.createElement('canvas'):null;
+      if(cv){cv.width=cv.height=32;var q=cv.getContext('2d');if(q)paint(q);else cv=null;}
+      terrainCache[key]=cv;
+    }
+    if(cv){ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(cv,sx,sy,T,T);ctx.restore();}
+    else{ctx.save();ctx.translate(sx,sy);ctx.scale(T/32,T/32);paint(ctx);ctx.restore();}
+  }
+  function drawRuinedWall(ctx,sx,sy,hv,tx,ty,map){
+    var c=map&&map.cabins&&map.cabins.find(function(a){return !a.lit&&tx>=a.x0&&tx<a.x0+a.w&&ty>=a.y0&&ty<a.y0+a.h;});
+    var back=c&&ty===c.y0,front=c&&ty===c.y0+c.h-1,side=c&&!back&&!front;
+    var h=back?32:front?14:21+Math.floor(hv*7),base=sy+T,top=base-h,rnd=seeded(Math.floor(hv*1e6)+187);
+    ctx.save();
+    ctx.fillStyle='rgba(10,12,9,.28)';ctx.fillRect(sx+1,base-3,T,6);
+    ctx.fillStyle='#303027';ctx.fillRect(sx+1,base-7,T-2,7);
+    for(var j=0;j<4;j++){var bx=sx+j*8;ctx.fillStyle=j%2?'#56594a':'#45483c';ctx.fillRect(bx+1,base-7,7,4);ctx.fillStyle='#747765';ctx.fillRect(bx+1,base-7,5,1);}
+    ctx.fillStyle='#3d3025';ctx.fillRect(sx,top,T,h-7);
+    for(var y=top;y<base-7;y+=5){
+      var v=Math.floor(rnd()*19);ctx.fillStyle='rgb('+(72+v)+','+(55+v)+','+(40+v)+')';ctx.fillRect(sx+1,y,T-2,4);
+      ctx.fillStyle='#a08056';ctx.fillRect(sx+2,y,10+Math.floor(rnd()*16),1);
+      ctx.fillStyle='#2b231c';ctx.fillRect(sx+3+Math.floor(rnd()*18),y+2,6,1);
+    }
+    ctx.fillStyle='#897456';ctx.beginPath();ctx.moveTo(sx,top+2);ctx.lineTo(sx+5,top-2);ctx.lineTo(sx+12,top+1);ctx.lineTo(sx+18,top-4);ctx.lineTo(sx+24,top);ctx.lineTo(sx+T,top-2);ctx.lineTo(sx+T,top+3);ctx.closePath();ctx.fill();
+    if(side){ctx.fillStyle='#30271e';ctx.fillRect(sx+T/2-3,top-1,7,h-5);ctx.fillStyle='#8f704a';ctx.fillRect(sx+T/2-2,top,2,h-7);}
+    if(back&&c&&tx===c.x0+Math.floor(c.w/2)){ctx.fillStyle='#191c18';ctx.fillRect(sx+9,top+5,14,15);ctx.fillStyle='#87704e';ctx.fillRect(sx+7,top+3,18,2);ctx.fillRect(sx+7,top+20,18,2);ctx.fillStyle='#55432f';ctx.fillRect(sx+15,top+5,2,15);}
+    for(var j=0;j<7;j++){var px=sx+Math.floor(rnd()*29),py=base-8-Math.floor(rnd()*6);ctx.fillStyle=j%2?'#52613a':'#70804b';ctx.fillRect(px,py,2+Math.floor(rnd()*4),2);}
+    ctx.restore();
+  }
+  function drawForestDetail(ctx, kind, sx, sy, hv, t, tx, ty, underSolid, mapKind) {
+    var palette = CC.ForestPalette;
+    if(roadKind(kind)){
+      var mask=0,at=ty*W+tx;
+      if(mapKind){if(ty===0||!roadKind(mapKind[at-W]))mask|=1;if(tx===W-1||!roadKind(mapKind[at+1]))mask|=2;if(ty===H-1||!roadKind(mapKind[at+W]))mask|=4;if(tx===0||!roadKind(mapKind[at-1]))mask|=8;}
+      if(mask){ctx.fillStyle=ground(0,hv);ctx.fillRect(sx,sy,T,T);if(palette)palette.drawFloor(ctx,0,sx,sy,hv,T);}
+      var v=Math.min(11,Math.floor(hv*12));terrainTile(ctx,sx,sy,'road:'+kind+':'+mask+':'+v,function(q){paintSoil(q,mask,v,kind===6);});
+      return;
+    }
+    if(kind===1){var v=Math.min(11,Math.floor(hv*12));terrainTile(ctx,sx,sy,'floor:'+v,function(q){paintFloor(q,v);});return;}
+    if (palette && palette.drawFloor(ctx, kind, sx, sy, hv, T)) {
+      if (kind === 0 && !underSolid) palette.drawDebris(ctx, sx, sy, hv, T);
+      return;
+    }
+    if (!underSolid) detail(ctx, kind, sx, sy, hv, t, tx, ty);
+  }
+  function drawForestSolid(ctx, kind, sx, sy, hv, t, tx, ty, map) {
+    if(kind===8)return drawRuinedWall(ctx,sx,sy,hv,tx,ty,map);
+    if (kind !== 3) return drawSolid(ctx, kind, sx, sy, hv);
+    if (CC.ForestPalette && CC.ForestPalette.drawTree(ctx, sx, sy, hv, T)) return;
+    var art = loadGiantTreeArt();
+    var index = Math.min(4, Math.max(0, Math.floor(hv * 5)));
+    var image = art && art[index];
+    if (!image || !image.complete || !image.naturalWidth || !image.naturalHeight) return drawSolid(ctx, kind, sx, sy, hv);
+    var variation = (hv * 5) % 1;
+    var height = Math.round(T * (6.2 + 1.8 * variation));
+    var width = Math.round(height * image.naturalWidth / image.naturalHeight);
+    var bx = sx + T / 2, by = sy + T - 2;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(image, Math.round(bx - width / 2), Math.round(by - height), width, height);
+    ctx.restore();
+  }
+
   function drawHollow(ctx, sx, sy, t) { // giant hollow sequoia; (sx,sy) = the cave mouth centre on the ground
     var w = 100, h = 330, top = sy - h;
     ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(sx, sy - 4, 80, 12, 0, 0, PI2); ctx.fill();
@@ -381,8 +501,11 @@
     ctx.fillStyle = 'rgba(170,235,190,' + gl + ')'; ctx.beginPath(); ctx.arc(sx, sy - 33, 4, 0, PI2); ctx.fill();
   }
   function drawDebris(ctx, sx, sy, t, c, pr) {
-    ctx.fillStyle = pr.col; ctx.fillRect(sx - pr.w / 2, sy - 3, pr.w, 6);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(sx - pr.w / 2, sy + 2, pr.w, 2);
+    ctx.save();ctx.translate(sx,sy);ctx.rotate(Math.sin(pr.x*.1+pr.y*.07)*.9);
+    ctx.fillStyle='#34291f';ctx.fillRect(-pr.w/2,-3,pr.w,6);
+    ctx.fillStyle='#796044';ctx.fillRect(-pr.w/2+1,-3,pr.w-2,3);
+    ctx.fillStyle='#a48a61';ctx.fillRect(-pr.w/2+1,-3,pr.w*.65,1);
+    ctx.fillStyle='#29251b';ctx.fillRect(-pr.w/2+3,0,pr.w*.5,1);ctx.restore();
   }
   function drawWeb(ctx, sx, sy) {
     ctx.strokeStyle = 'rgba(210,215,220,0.35)'; ctx.lineWidth = 1;
@@ -459,37 +582,88 @@
 
   // Weathered roadside fencing, roof timbers and a silent straw sentinel.
   // All are sparse, cheap canvas props, not continuously allocated particle effects.
-  function drawFence(ctx, sx, sy, t, cam, pr) {
+  // Forest-only torch: leave the shared town-defense lamp unchanged.
+  function drawRoadTorch(ctx, sx, sy, t, cam, pr) {
     ctx.save(); ctx.translate(sx, sy);
-    ctx.rotate(pr.lean || 0);
-    ctx.strokeStyle = '#4c3021'; ctx.lineWidth = 4; ctx.lineCap = 'square';
-    ctx.beginPath(); ctx.moveTo(-25, 2); ctx.lineTo(-25, -23);
-    ctx.moveTo(0, 4); ctx.lineTo(2, -21);
-    ctx.moveTo(25, 1); ctx.lineTo(22, -17); ctx.stroke();
-    ctx.strokeStyle = '#9b7750'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(-25, -14); ctx.lineTo(-5, -12);
-    if (!pr.broken) ctx.lineTo(23, -11);
-    else { ctx.moveTo(6, -10); ctx.lineTo(18, -7); } // splintered missing center rail
-    ctx.moveTo(-24, -6); ctx.lineTo(-7, -5); ctx.stroke();
-    ctx.strokeStyle = '#6a5135'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(-24, -21); ctx.lineTo(-24, -14);
-    ctx.moveTo(22, -17); ctx.lineTo(20, -7); ctx.stroke();
+    var sway=Math.round(Math.sin(t*9+pr.phase)*2), rise=Math.round(Math.sin(t*13+pr.phase)*3);
+    ctx.fillStyle='rgba(12,10,8,.32)';ctx.beginPath();ctx.ellipse(0,2,12,4,0,0,PI2);ctx.fill();
+    ctx.fillStyle='#32352a';ctx.fillRect(-7,-5,14,7);
+    ctx.fillStyle='#777967';ctx.fillRect(-6,-6,11,3);
+    ctx.fillStyle='#53623c';ctx.fillRect(-7,-1,4,2);
+    ctx.fillStyle='#302016';ctx.fillRect(-4,-44,8,42);
+    ctx.fillStyle='#795035';ctx.fillRect(-3,-43,4,39);
+    ctx.fillStyle='#b0804d';ctx.fillRect(-2,-38,1,28);
+    ctx.fillStyle='#4c3224';ctx.fillRect(1,-31,2,16);
+    ctx.fillStyle='#222321';ctx.fillRect(-5,-35,10,4);ctx.fillRect(-5,-17,10,3);
+    ctx.fillStyle='#77766a';ctx.fillRect(-5,-35,10,1);ctx.fillRect(-5,-17,10,1);
+    ctx.fillStyle='#242523';ctx.beginPath();ctx.moveTo(-9,-49);ctx.lineTo(9,-49);ctx.lineTo(5,-39);ctx.lineTo(-5,-39);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#a35a2c';ctx.fillRect(-6,-49,12,4);
+    ctx.fillStyle='#fc9b38';ctx.fillRect(-4,-50,8,3);
+    ctx.fillStyle='#848174';ctx.fillRect(-8,-48,2,6);ctx.fillRect(6,-48,2,6);ctx.fillRect(-1,-46,2,6);
+    ctx.fillStyle='#d94a1d';ctx.beginPath();ctx.moveTo(-7,-49);ctx.lineTo(-8,-56);ctx.lineTo(-4,-59);ctx.lineTo(-4+sway,-67-rise);ctx.lineTo(1+sway,-61);ctx.lineTo(4+sway,-65);ctx.lineTo(7,-55);ctx.lineTo(5,-49);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#ff9d2d';ctx.beginPath();ctx.moveTo(-5,-49);ctx.lineTo(-4,-57);ctx.lineTo(sway,-63-rise);ctx.lineTo(3,-55);ctx.lineTo(5,-49);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#fff0a0';ctx.fillRect(-2,-55,4,6);ctx.fillRect(sway,-59,2,4);
+    for(var i=0;i<3;i++){var q=(t*.9+pr.phase*.13+i/3)%1;ctx.fillStyle='rgba(255,180,74,'+((1-q)*.8)+')';ctx.fillRect(Math.round(Math.sin(q*5+i+pr.phase)*5+q*4),Math.round(-64-q*19),2,2);}
     ctx.restore();
   }
-  function drawShackRoof(ctx, sx, sy) {
-    ctx.save(); ctx.fillStyle = 'rgba(12,14,10,0.35)';
-    ctx.beginPath(); ctx.ellipse(sx, sy + 18, 77, 19, 0, 0, PI2); ctx.fill();
-    ctx.fillStyle = '#3b3028'; ctx.beginPath();
-    ctx.moveTo(sx - 88, sy + 16); ctx.lineTo(sx - 69, sy - 25);
-    ctx.lineTo(sx + 62, sy - 27); ctx.lineTo(sx + 82, sy + 13);
-    ctx.lineTo(sx + 35, sy + 8); ctx.lineTo(sx - 22, sy + 15);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#927554'; ctx.lineWidth = 3;
-    for (var i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(sx - 69 + i * 27, sy - 21);
-      ctx.lineTo(sx - 80 + i * 27, sy + 10 + (i % 2) * 4); ctx.stroke(); }
-    ctx.fillStyle = '#58805a'; ctx.fillRect(sx - 51, sy - 15, 25, 4);
-    ctx.fillStyle = '#b2a179'; ctx.fillRect(sx + 52, sy - 16, 3, 7);
+  function drawFence(ctx, sx, sy, t, cam, pr) {
+    ctx.save();ctx.translate(sx,sy);
+    var dx=pr.dx,dy=pr.dy,ax=-dx,ay=-dy,bx=dx,by=dy;
+    function beam(x1,y1,x2,y2){
+      ctx.lineCap='square';ctx.lineWidth=6;ctx.strokeStyle='#36261c';ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+      ctx.lineWidth=3;ctx.strokeStyle='#896644';ctx.beginPath();ctx.moveTo(x1,y1-1);ctx.lineTo(x2,y2-1);ctx.stroke();
+      ctx.lineWidth=1;ctx.strokeStyle='#b18b58';ctx.beginPath();ctx.moveTo(x1,y1-2);ctx.lineTo(x2,y2-2);ctx.stroke();
+    }
+    function post(x,y,h,lean){
+      ctx.fillStyle='rgba(10,12,8,.30)';ctx.beginPath();ctx.ellipse(x,y+2,8,3,0,0,PI2);ctx.fill();
+      ctx.fillStyle='#39291e';ctx.beginPath();ctx.moveTo(x-4,y);ctx.lineTo(x-4+lean,y-h);ctx.lineTo(x+2+lean,y-h-3);ctx.lineTo(x+5+lean,y-h+2);ctx.lineTo(x+4,y);ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#a17a4d';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-2,y-2);ctx.lineTo(x-2+lean,y-h+1);ctx.stroke();
+      ctx.fillStyle='#baa071';ctx.fillRect(x+lean-1,y-h,3,2);ctx.fillStyle='#25231d';ctx.fillRect(x+lean,y-h+8,2,2);
+      ctx.fillStyle='#52643b';ctx.fillRect(x-3,y-4,4,3);ctx.fillRect(x+1,y-2,3,2);
+    }
+    if(pr.broken){
+      beam(ax,ay-17,ax+dx*.72,ay+dy*.72-13);
+      beam(bx,by-11,bx-dx*.43,by-dy*.43-5);
+      beam(ax,ay-8,ax+dx*.36,ay+dy*.36-6);
+      ctx.fillStyle='#c09c69';ctx.fillRect(Math.round(ax+dx*.72)-1,Math.round(ay+dy*.72-14),3,2);
+    }else{beam(ax,ay-18,bx,by-18);beam(ax,ay-8,bx,by-8);}
+    if(ay<by){post(ax,ay,26,-1);post(bx,by,pr.broken?18:26,pr.broken?4:1);}
+    else{post(bx,by,pr.broken?18:26,pr.broken?4:1);post(ax,ay,26,-1);}
     ctx.restore();
+  }
+  // Rear roof remnant only: keep the chest, doorway and traversable interior visible.
+  var roofCache=Object.create(null);
+  function paintRuinedRoof(ctx,w,variant){
+    var rnd=seeded(1227+variant*61),left=-w/2-5,right=w/2+5;
+    ctx.fillStyle='rgba(10,12,9,.38)';ctx.fillRect(left+3,-6,w+6,14);
+    ctx.fillStyle='#302b25';ctx.beginPath();ctx.moveTo(left,-9);ctx.lineTo(left+13,-44);ctx.lineTo(right-13,-44);ctx.lineTo(right,-9);ctx.lineTo(right-9,-3);ctx.lineTo(left+5,-3);ctx.closePath();ctx.fill();
+    // Exposed rafters beneath irregular missing shingles.
+    for(var x=left+11;x<right-6;x+=17){ctx.strokeStyle='#51402c';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(x,-42);ctx.lineTo(x-4,-4);ctx.stroke();ctx.strokeStyle='#9a7951';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x-1,-42);ctx.lineTo(x-5,-5);ctx.stroke();}
+    for(var row=0;row<5;row++){
+      var y=-43+row*8, inset=12-row*2,lo=left+inset,hi=right-inset;
+      for(var x=lo-(row%2)*6;x<hi;x+=12){
+        var xx=Math.max(lo,x),ww=Math.min(hi-xx,11);if(ww<=1)continue;
+        if(rnd()<.13+row*.045)continue;
+        var v=Math.floor(rnd()*21);
+        ctx.fillStyle='rgb('+(64+v)+','+(59+v)+','+(48+v)+')';ctx.fillRect(xx,y,ww,7);
+        ctx.fillStyle='#928571';ctx.fillRect(xx,y,ww-1,1);
+        ctx.fillStyle='#302d26';ctx.fillRect(xx,y+6,ww,1);
+        ctx.fillStyle='rgba(31,27,23,.45)';ctx.fillRect(xx+ww-1,y+1,1,5);
+        if(rnd()<.26){ctx.fillStyle='#4c5d36';ctx.fillRect(xx+1,y+2,Math.max(2,ww-3),3);ctx.fillStyle='#798653';ctx.fillRect(xx+2,y+2,Math.max(1,ww-5),1);}
+      }
+    }
+    ctx.fillStyle='#3a3026';ctx.fillRect(left,-7,w+10,5);
+    ctx.fillStyle='#79624a';ctx.fillRect(left,-7,w+10,1);
+    for(var j=0;j<9;j++){var x=left+Math.floor(rnd()*(w+5));ctx.fillStyle=j%2?'#657847':'#435b35';ctx.fillRect(x,-7,3+Math.floor(rnd()*7),2+Math.floor(rnd()*7));}
+    // A fractured ridge beam and vines.
+    ctx.fillStyle='#947a59';ctx.fillRect(left+13,-45,w*.47,3);ctx.fillRect(right-w*.32,-44,w*.24,3);
+    for(var j=0;j<3;j++){var x=left+20+rnd()*(w-30);ctx.strokeStyle='#576d3c';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,-7);ctx.lineTo(x+2,-1);ctx.lineTo(x-1,6);ctx.stroke();ctx.fillStyle='#829653';ctx.fillRect(x-2,0,3,2);}
+  }
+  function drawShackRoof(ctx,sx,sy,t,cam,pr){
+    var w=pr.cabin.w*T,variant=(pr.cabin.x0+pr.cabin.y0)%7,key=w+':'+variant,cv=roofCache[key];
+    if(cv===undefined){var d=root.document;cv=d&&d.createElement?d.createElement('canvas'):null;if(cv){cv.width=w+24;cv.height=64;var q=cv.getContext('2d');if(q){q.translate(cv.width/2,49);paintRuinedRoof(q,w,variant);}else cv=null;}roofCache[key]=cv;}
+    if(cv){ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(cv,Math.round(sx-cv.width/2),Math.round(sy-49));ctx.restore();}
+    else{ctx.save();ctx.translate(sx,sy);paintRuinedRoof(ctx,w,variant);ctx.restore();}
   }
   function drawStrawSentinel(ctx, sx, sy, t, cam, pr) {
     if (pr.chest.opened) return; // its post is empty once the trap springs
@@ -528,7 +702,7 @@
 
     var spawn = ctr(W >> 1, 5), stx = 22 + Math.floor(rng() * (W - 44)), sty = H - 9;
     // winding old trail from the gate to the hollow tree; trees stay off it and lamps mark it
-    var pts = [{ x: spawn.tx, y: spawn.ty }], n = 10, k, lamps = [], samples = [];
+    var pts = [{ x: spawn.tx, y: spawn.ty }], n = 10, k, samples = [];
     for (k = 1; k < n; k++) pts.push({ x: clamp(pts[0].x + (stx - pts[0].x) * k / n + (rng() - 0.5) * 34, 12, W - 12), y: 5 + (sty - 5) * k / n });
     pts.push({ x: stx, y: sty });
     for (k = 0; k < pts.length - 1; k++) {
@@ -541,7 +715,6 @@
         var sl = Math.hypot(b.x - a.x, b.y - a.y) || 1;
         samples.push({ x: px, y: py, nx: -(b.y - a.y) / sl, ny: (b.x - a.x) / sl });
       }
-      if (k > 0 && k % 2 === 0) lamps.push({ x: Math.round(a.x) + 2, y: Math.round(a.y) });
     }
     function hashHalf(xx, yy) { return CC.Realm.hash(xx, yy) < 0.7; }
     reserve(spawn.tx - 5, spawn.ty - 3, spawn.tx + 5, spawn.ty + 5);
@@ -647,6 +820,7 @@
           props.push(o); npcs.push(o);
         });
       } else {
+        props.push({ x: mx, y: (c.y0+1)*T-3, sortY: 5, cabin: c, draw: drawShackRoof });
         for (i = 0; i < 4; i++) props.push({ x: c.x0 * T + T * (1 + rng() * (c.w - 2)), y: c.y0 * T + T * (1.4 + rng() * (c.h - 2.4)), w: 8 + rng() * 14, col: '#3a2c1e', draw: drawDebris });
         props.push({ x: (c.x0 + 1) * T + 8, y: (c.y0 + 1) * T + 6, draw: function (ctx, sx, sy) { drawWeb(ctx, sx - 14, sy - 12); } });
         var ch = ctr(c.x0 + Math.floor(c.w / 2), c.y0 + Math.floor(c.h / 2)); ch.opened = false; ch.tier = Math.min(1, rng() < 0.35 ? 1 : 0); chests.push(ch);
@@ -655,7 +829,6 @@
           ch.forestScarecrowTrap = true;
           ch.trapSpawn = ctr(c.x0 + c.w + 1, c.y0 + c.h);
           reserve(c.x0 + c.w, c.y0 + c.h - 1, c.x0 + c.w + 2, c.y0 + c.h + 2);
-          props.push({ x: (c.x0 + c.w / 2) * T, y: c.y0 * T + 12, draw: drawShackRoof });
           props.push({ x: ch.trapSpawn.x, y: ch.trapSpawn.y, chest: ch, draw: drawStrawSentinel });
         }
         for (i = 0; i < 2; i++) { // the roof and walls have given way
@@ -665,15 +838,18 @@
       }
     });
 
-    // Broken fence rails and ancient mossy markers along the worn road, with intentional gaps.
-    for (var fi = 26; fi < samples.length - 24; fi += 38) {
-      var fp = samples[fi], fs = fi % 3 === 0 ? -1 : 1;
-      var fx = (fp.x + fp.nx * fs * 3.9) * T, fy = (fp.y + fp.ny * fs * 3.9) * T;
-      props.push({ x: fx, y: fy, lean: (rng() - 0.5) * 0.22, broken: fi % 2 === 0, draw: drawFence });
-      if (fi % 3 === 1) props.push({ x: fx + 35, y: fy - 9, draw: drawMossStone });
-    }
+    // Retain the original decoration RNG budget so the world layout stays stable.
+    for(var fi=26;fi<samples.length-24;fi+=38)rng();
 
-    // a line of giants on both sides of the road, and gnarled trees walling each side trail (never on a path)
+    // Space the broad giant-tree sprites apart, leaving open combat glades and readable trails.
+    function treeClear(tx, ty) {
+      for (var dy = -3; dy <= 3; dy++) for (var dx = -3; dx <= 3; dx++) {
+        if (dx * dx + dy * dy >= 16) continue;
+        var nx = tx + dx, ny = ty + dy;
+        if (inb(nx, ny) && kind[at(nx, ny)] === 3) return false;
+      }
+      return true;
+    }
     function isolated(tx, ty) {
       for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
         var nx = tx + dx, ny = ty + dy, ni = at(nx, ny), kk = kind[ni], bd = nx < 2 || ny < 2 || nx >= W - 2 || ny >= H - 2;
@@ -682,19 +858,19 @@
       return true;
     }
     function plantTree(tx, ty) {
-      if (!inb(tx, ty) || tx < 3 || ty < 3 || tx >= W - 3 || ty >= H - 3 || res[at(tx, ty)] || kind[at(tx, ty)] !== 0 || !isolated(tx, ty)) return false;
+      if (!inb(tx, ty) || tx < 3 || ty < 3 || tx >= W - 3 || ty >= H - 3 || res[at(tx, ty)] || kind[at(tx, ty)] !== 0 || !isolated(tx, ty) || !treeClear(tx, ty)) return false;
       kind[at(tx, ty)] = 3; tiles[at(tx, ty)] = 1; return true;
     }
     var si, sj;
-    for (si = 4; si < samples.length; si += 6) for (sj = -1; sj <= 1; sj += 2) {
-      var off = 4.5 + rng() * 0.9, sp0 = samples[si];
+    for (si = 4; si < samples.length; si += 10) for (sj = -1; sj <= 1; sj += 2) {
+      var off = 5.5 + rng() * 0.9, sp0 = samples[si];
       plantTree(Math.round(sp0.x + sp0.nx * sj * off + (rng() - 0.5)), Math.round(sp0.y + sp0.ny * sj * off + (rng() - 0.5)));
     }
     var nbats = 0, nwebs = 0;
     trails.forEach(function (trail, ti) {
       var made = 0;
-      for (si = 2; si < trail.length; si += 2) for (sj = -1; sj <= 1; sj += 2) {
-        var pt = trail[si], tx = Math.round(pt.x + pt.nx * sj * 2.9), ty = Math.round(pt.y + pt.ny * sj * 2.9);
+      for (si = 2; si < trail.length; si += 4) for (sj = -1; sj <= 1; sj += 2) {
+        var pt = trail[si], tx = Math.round(pt.x + pt.nx * sj * 3.6), ty = Math.round(pt.y + pt.ny * sj * 3.6);
         if (!plantTree(tx, ty)) continue;
         var dir = -sj * pt.nx >= 0 ? 1 : -1; // hang out over the trail
         var seed = (ti * 31 + made * 7) % 11, px = tx * T + T / 2, py = (ty + 1) * T;
@@ -704,16 +880,16 @@
       }
     });
 
-    // trees: sparse giants, never touching each other (8-neighbourhood) so the wood always stays walkable
+    // Interior giants: four-tile minimum trunk spacing; keep the solid map boundary intact.
     for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
       var i2 = at(x, y), border = x < 2 || y < 2 || x >= W - 2 || y >= H - 2;
       if (border) { kind[i2] = 3; tiles[i2] = 1; continue; }
       if (res[i2] || kind[i2] !== 0 && kind[i2] !== 2) continue;
-      var d = 0.05 + 0.06 * Math.abs(Math.sin(x * 0.11) * Math.cos(y * 0.09)); // denser groves and thinner glades
+      var d = 0.032 + 0.035 * Math.abs(Math.sin(x * 0.11) * Math.cos(y * 0.09)); // denser groves and thinner glades
       if (rng() > d) continue;
       var near = false, dx2, dy2;
       for (dy2 = -1; dy2 <= 1 && !near; dy2++) for (dx2 = -1; dx2 <= 1; dx2++) if (tiles[at(x + dx2, y + dy2)] && !(x + dx2 < 2 || y + dy2 < 2 || x + dx2 >= W - 2 || y + dy2 >= H - 2) || (kind[at(x + dx2, y + dy2)] >= 4 && kind[at(x + dx2, y + dy2)] !== 5 && kind[at(x + dx2, y + dy2)] !== 6)) { near = true; break; }
-      if (!near) { kind[i2] = 3; tiles[i2] = 1; }
+      if (!near && treeClear(x, y)) { kind[i2] = 3; tiles[i2] = 1; }
     }
 
     // the hollow sequoia: a 3x2 trunk whose art is drawn by one prop; the cave mouth is the stairs just below it
@@ -766,10 +942,44 @@
 
     props.push({ x: spawn.x + 40, y: spawn.y + 30, draw: drawSign });
     lights.push({ x: spawn.x, y: spawn.y, r: 150, color: '255,190,110', inten: 0.6, flicker: 0.06 });
-    lamps.forEach(function (l) {
-      props.push({ x: l.x * T + 16, y: l.y * T + 16, draw: drawLamp });
-      lights.push({ x: l.x * T + 16, y: l.y * T - 14, r: 120, color: '150,230,180', inten: 0.6, flicker: 0.04 });
-    });
+    // Dress the road after all trees and landmarks have been placed. Decorations
+    // are non-solid, but their entire footprint stays out of roads and trail mouths.
+    function roadsideClear(x,y) {
+      var tx=Math.round(x),ty=Math.round(y);
+      if(tx<4||ty<4||tx>=W-4||ty>=H-4||res[at(tx,ty)]||tiles[at(tx,ty)]||kind[at(tx,ty)]!==0)return false;
+      for(var j=0;j<samples.length;j++)if(Math.hypot(x-samples[j].x,y-samples[j].y)<3.55)return false;
+      for(var j=0;j<trails.length;j++)for(var z=0;z<trails[j].length;z++){
+        var pt=trails[j][z];if(Math.hypot(x-pt.x,y-pt.y)<3.0)return false;
+      }
+      return true;
+    }
+    var roadside=[],fs;
+    function position(fp,side,off){return {x:fp.x+fp.nx*side*off,y:fp.y+fp.ny*side*off};}
+    for(fi=12;fi<samples.length-10;fi+=20){
+      var fp=samples[fi],side=Math.floor(fi/20)%2?1:-1,loc=null;
+      for(var shift=0;shift<=8&&!loc;shift++)for(var s=0;s<2&&!loc;s++){
+        var pt=samples[fi+shift],test=position(pt,s===0?side:-side,4.25);
+        if(roadsideClear(test.x,test.y)&&!roadside.some(function(a){return Math.hypot(a.x-test.x,a.y-test.y)<5;}))loc=test;
+      }
+      if(!loc)continue;
+      roadside.push(loc);
+      var px=(loc.x+.5)*T,py=(loc.y+.5)*T;
+      props.push({x:px,y:py,phase:fi*.71,roadside:'torch',front:true,frontBox:{w:12,h:85},draw:drawRoadTorch});
+      lights.push({x:px,y:py-54,r:154,color:'255,157,65',inten:.76,flicker:.11});
+    }
+    var fences=[];
+    for(fi=9;fi<samples.length-9;fi+=5)for(fs=-1;fs<=1;fs+=2){
+      var fp=samples[fi],section=Math.floor(fi/5),v=CC.Realm.hash(section,fs+7);
+      if((section+(fs===1?3:0))%9>=6||v<.15)continue;
+      var loc=position(fp,fs,4.35),dx=fp.ny*.98,dy=-fp.nx*.98,clear=true;
+      for(var q=-1;q<=1.001;q+=.0625){
+        var x0=loc.x+dx*q,y0=loc.y+dy*q;
+        if(!roadsideClear(x0,y0)||roadside.some(function(a){return Math.hypot(a.x-x0,a.y-y0)<1.25;})){clear=false;break;}
+      }
+      if(!clear||fences.some(function(a){return Math.hypot(a.x-loc.x,a.y-loc.y)<1.9;}))continue;
+      fences.push(loc);
+      props.push({x:(loc.x+.5)*T,y:(loc.y+.5)*T,dx:dx*T,dy:dy*T,broken:v<.67,roadside:'fence',draw:drawFence});
+    }
 
     // reachability: the start must reach the hollow, every chest and the lit cabin's door
     var seen = new Uint8Array(N), q = [at(spawn.tx, spawn.ty)], qi = 0;
@@ -801,9 +1011,10 @@
         spawns.push({ x: sp.x, y: sp.y, type: type });
       }
     }
+    if (CC.ForestPalette) CC.ForestPalette.load();
     var map = CC.Realm.create({
       name: 'Giant Forest', w: W, h: H, kind: kind, tiles: tiles, spawn: spawn, stairs: stairs, chests: chests, enemySpawns: spawns, props: props, lights: lights,
-      ambient: '17,25,21,0.40', playerLight: 225, viewR: 255, fog: 0.11, ground: ground, detail: detail, drawSolid: drawSolid
+      ambient: '17,25,21,0.40', playerLight: 225, viewR: 255, fog: 0.11, ground: ground, detail: function(ctx,k,sx,sy,hv,t,tx,ty,underSolid){drawForestDetail(ctx,k,sx,sy,hv,t,tx,ty,underSolid,kind);}, drawSolid: drawForestSolid, giantTreeArt: true, frontFade: 0.30
     });
     map.npcs=npcs;map.cabins=cabins;map.floor=1;map.trails=trails;map.trapShack=trapShack;
     map.ascentEntrance=ascentEntrance;map.mainPath=samples;map.bats=nbats;map.webs=nwebs;
