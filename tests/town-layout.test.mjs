@@ -131,9 +131,9 @@ test('shop interiors: F at every door walks you in, the keeper can be reached be
   }
 });
 
-test('picture interiors: the five painted shops use their pictures, and the painter edits, exports and re-imports each room on its own', () => {
+test('picture interiors: all eight painted shops use their pictures, and the painter edits, exports and re-imports each room on its own', () => {
   const { CC, Town } = boot(), I = CC.TownInteriors;
-  assert.deepEqual([...I.pictures].sort(), ['apothecary', 'blacksmith', 'goods', 'magic', 'pub']);
+  assert.deepEqual([...I.pictures].sort(), ['apothecary', 'blacksmith', 'casino', 'goods', 'inn', 'magic', 'pub', 'restaurant']);
   for (const id of I.pictures) {
     const room = I.room(id), sc = room.scene; assert.ok(sc, id + ' is a picture room'); assert.equal(sc.s, 0.5); assert.equal(room.W, 836);
     const f = new URL('../assets/town/interiors/' + id + '_layout.json', import.meta.url); assert.ok(existsSync(f), id + ' has a layout file'); const j = JSON.parse(readFileSync(f, 'utf8')); assert.equal(j.v, 1); assert.ok(Town.applyLayout(j, sc));
@@ -146,7 +146,7 @@ test('picture interiors: the five painted shops use their pictures, and the pain
   assert.equal(Town.exportLayout().front.length, 0, 'painting a room leaves the town alone');
   // the painter follows you: town outside, the room inside
   const p = CC.state.player, d = Town.doors.find(q => q.id === 'pub'); p.x = d.x; p.y = d.y; assert.equal(Town.editScene(), Town.scene); Town.interact(); assert.equal(Town.editScene(), I.room('pub').scene); Town.leaveRoom();
-  p.x = Town.doors.find(q => q.id === 'inn').x; p.y = Town.doors.find(q => q.id === 'inn').y; Town.interact(); assert.equal(Town.editScene(), null, 'the inn has no picture yet'); Town.leaveRoom();
+  p.x = Town.doors.find(q => q.id === 'inn').x; p.y = Town.doors.find(q => q.id === 'inn').y; Town.interact(); assert.equal(Town.editScene(), I.room('inn').scene, 'the inn is painted too'); Town.leaveRoom();
 });
 
 test('town life: every living thing has a handle, moving one changes it, and the saved positions file loads back', () => {

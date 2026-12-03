@@ -30,7 +30,7 @@
   var SPELL = { swordsman: ['skill'], wizard: ['cast2', 'channel'], necromancer: ['cast2', 'cast3'], thief: ['attack2'] };
   function has(set, n) { return !!(set && set[n] && set[n].length); }
   function pingpong(t, fps, n) { if (n < 3) return Math.floor(t * fps) % n; var m = 2 * n - 2, k = Math.floor(t * fps) % m; return k < n ? k : m - k; } // 0 1 2 3 2 1 ...: breathing, never a jump back
-  function dn(set, base, dir) { return has(set, base + '_' + dir) ? base + '_' + dir : has(set, base + '_down') ? base + '_down' : null; }
+  function dn(set, base, dir) { var o = [dir, 'down', 'right', 'left', 'up'], i; for (i = 0; i < o.length; i++) if (has(set, base + '_' + o[i])) return base + '_' + o[i]; return null; } // a sheet without a direction falls back to the nearest it has (shopkeepers drawn side-on only)
 
   A.pick = function (p, now) { // -> { name, frame, flip } (exported for the tests)
     var D = data(), set = D && D.classes[p.classId]; if (!set) return null;
@@ -65,10 +65,12 @@
     if (fl) { var hn = dn(set, 'hurt', dir); if (hn) return { name: hn, frame: fl.red > 0.55 ? 0 : set[hn].length - 1 }; } // the blow lands, then he recoils
     var t = p.anim || now;
     if (p.moving || p.dashT > 0) {
-      var fast = p.dashT > 0 || (p.speed || 90) > 100, mn = dn(set, fast ? 'run' : 'walk', dir);
+      var fast = p.dashT > 0 || (p.speed || 90) > 100, mn = (p.walkAnim && dn(set, p.walkAnim, dir)) || dn(set, fast ? 'run' : 'walk', dir) || dn(set, 'walk', dir); // walkAnim: the chef walks carrying a plate
+      if (!mn) mn = dn(set, 'idle', dir);
       return { name: mn, frame: Math.floor(t * (fast ? 12 : 9)) % set[mn].length };
     }
     var inm = dn(set, 'idle', dir);
+    if (p.holdFrame !== undefined) return { name: inm, frame: p.holdFrame % set[inm].length }; // a held stance (the gate guards switch between their spear frames)
     return { name: inm, frame: pingpong(t, 6, set[inm].length) };
   };
 

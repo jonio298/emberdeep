@@ -259,6 +259,90 @@ def build(cls):
     print(cls, len(frames), 'frames', atlas.size, ' '.join('%s:%d' % (n, len(v)) for n, v in data.items()))
     return data, (staff_tips(cls, frames, out) if cls in ORB else None)
 
+# ---------- free sheets: no labels or columns, just rows of figures (the shopkeepers, the guards) ----------
+# Figures are numbered 'row.index' (rows top to bottom by the figure's centre, then left to right); 'a+b' joins pieces
+# (a stirring spoon and its steam). An entry is a list of figures, {'f': [...], 'drop': d} for poses drawn behind
+# their own counter (the feet are d x the standing height below the counter), or 'mirror:<anim>'.
+C = 0.42  # behind a counter: the feet are this far below the bottom of the picture
+def L(a, b, r): return ['%d.%d' % (r, i) for i in range(a, b + 1)]
+FREE = {
+    'npc_tavernkeep': {'idle_down': ['3.0', '3.1', '3.2'], 'idle_right': ['0.2'], 'idle_up': ['0.4'], 'idle_left': ['0.6'], 'walk_right': L(0, 8, 1), 'walk_left': L(0, 8, 2),
+                       'talk_down': L(3, 5, 3), 'cross_down': L(7, 9, 3), 'wipe_down': L(0, 1, 4), 'drink_down': L(2, 4, 4), 'lean_down': {'f': L(5, 8, 4), 'drop': C},
+                       'pour_down': L(0, 4, 5), 'raise_down': L(5, 6, 5), 'laugh_down': L(1, 3, 6), 'sleep_down': {'f': ['6.4'], 'drop': C}, 'cheer_down': ['6.6']},
+    'npc_chef': {'idle_down': L(0, 2, 0), 'idle_up': L(6, 9, 0), 'walk_right': L(3, 5, 0), 'walk_left': L(10, 13, 0), 'talk_down': L(1, 5, 1), 'cross_down': L(6, 8, 1),
+                 'chop_down': {'f': L(0, 3, 2), 'drop': C}, 'stir_down': {'f': ['2.4+2.5', '2.6+2.7', '2.8'], 'drop': C}, 'bowl_down': ['2.9', '2.10'],
+                 'carry_right': L(0, 5, 3), 'carry_left': 'mirror:carry_right', 'drink_down': L(7, 9, 3), 'wipe_down': ['4.8'], 'cheer_down': ['4.9+4.10'], 'sleep_down': {'f': ['4.12'], 'drop': C}},
+    'npc_host': {'idle_down': ['0.0', '0.6'], 'walk_down': L(0, 5, 0), 'talk_down': L(7, 9, 0), 'walk_left': L(0, 5, 1), 'cross_down': L(6, 10, 1), 'walk_right': L(0, 5, 2),
+                 'welcome_down': L(6, 7, 2), 'walk_up': L(0, 5, 3), 'idle_up': ['3.0'], 'bow_down': L(6, 8, 3), 'cheer_down': L(9, 10, 3),
+                 'desk_down': {'f': L(0, 3, 4), 'drop': C}, 'desktalk_down': {'f': L(4, 5, 4), 'drop': C}, 'sleep_down': {'f': L(6, 8, 4), 'drop': C}},
+    'npc_dealer': {'idle_down': L(0, 3, 0), 'walk_down': L(4, 7, 0), 'idle_up': ['0.8'], 'walk_left': L(0, 8, 1), 'walk_right': 'mirror:walk_left', 'walk_up': L(0, 8, 2),
+                   'table_down': {'f': L(0, 1, 3), 'drop': C}, 'deal_down': {'f': L(2, 3, 3) + L(8, 9, 3), 'drop': C}, 'chips_down': {'f': L(4, 6, 3), 'drop': C},
+                   'drink_down': {'f': ['5.0'], 'drop': C}, 'wipe_down': {'f': ['5.2'], 'drop': C}, 'talk_down': {'f': ['5.5', '5.6'], 'drop': C}, 'sleep_down': {'f': ['5.8'], 'drop': C}},
+    'npc_banker': {'idle_down': L(0, 3, 0), 'idle_left': L(4, 7, 0), 'idle_right': L(8, 9, 0), 'idle_up': ['0.12'], 'walk_down': L(0, 3, 1), 'walk_left': L(4, 7, 1), 'walk_right': L(8, 11, 1),
+                   'walk_up': L(12, 15, 1), 'talk_down': ['2.0', '2.1', '2.3'], 'coins_down': {'f': L(0, 3, 3), 'drop': C}, 'bow_down': L(4, 6, 3), 'laugh_down': ['3.8'], 'cross_down': ['3.9', '3.10']},
+    'npc_gambler': {'idle_down': L(0, 4, 0), 'idle_up': L(5, 6, 0), 'walk_right': L(0, 8, 1), 'walk_left': L(0, 8, 2), 'talk_down': L(0, 5, 3), 'table_down': {'f': L(6, 12, 3), 'drop': C},
+                    'toss_down': L(0, 2, 4), 'cross_down': L(6, 7, 4), 'laugh_down': ['4.9'], 'cheer_down': ['4.10'], 'lounge_down': L(0, 3, 5)},
+    'npc_mage': {'idle_down': L(0, 4, 0), 'walk_right': L(5, 9, 0), 'idle_up': L(0, 3, 1), 'walk_left': L(4, 7, 1), 'walk_up': L(8, 9, 1), 'walk_down': ['0.0', '0.2'],
+                 'read_down': L(0, 2, 2), 'orb_down': ['2.3', '2.4', '2.5+2.6', '2.7'], 'talk_down': L(9, 10, 2), 'brew_down': {'f': L(0, 4, 3), 'drop': C},
+                 'cross_down': ['3.5'], 'sleep_down': ['3.6'], 'lantern_down': ['3.8'], 'wave_down': ['3.9']},
+    'npc_trader': {'idle_down': ['0.0', '0.2'], 'idle_left': L(3, 6, 0), 'idle_right': L(7, 10, 0), 'idle_up': L(11, 14, 0), 'walk_down': L(0, 3, 1), 'walk_left': L(4, 7, 1),
+                   'walk_right': L(8, 11, 1), 'walk_up': L(12, 13, 1), 'talk_down': L(1, 2, 2), 'think_down': ['2.3'], 'book_down': ['2.4'], 'scroll_down': ['2.5'], 'bag_down': ['2.6'],
+                   'coin_down': ['2.7'], 'welcome_down': ['2.9'], 'wave_down': ['2.10'], 'hammer_down': L(0, 3, 3), 'chest_down': ['3.4'], 'gem_down': ['3.5'], 'drink_down': L(7, 8, 3), 'sleep_down': ['3.10']},
+    'npc_smith': {'idle_down': L(0, 3, 0), 'idle_right': L(4, 7, 0), 'idle_left': 'mirror:idle_right', 'idle_up': L(8, 11, 0), 'walk_down': L(0, 3, 1), 'walk_right': L(4, 7, 1),
+                  'walk_up': L(8, 11, 1), 'walk_left': L(12, 15, 1), 'forge_down': L(0, 10, 2), 'talk_down': L(0, 2, 3), 'cross_down': ['3.3'], 'think_down': ['3.4'], 'surprise_down': ['3.6'],
+                  'drink_down': ['3.8'], 'sit_down': L(0, 3, 4), 'sleep_down': ['4.8']},
+    'npc_guard': {'idle_down': L(0, 2, 4)},  # the spear stance only
+}
+WHITE_IS_ART |= set(FREE)
+
+def build_free(cls):
+    a, on = load(cls)
+    lab, boxes, figs = figures(on)
+    figs.sort(key=lambda f: f['cy']); rows = []
+    for f in figs:
+        if rows and abs(f['cy'] - rows[-1][-1]['cy']) < 60: rows[-1].append(f)
+        else: rows.append([f])
+    rows = [sorted(r, key=lambda f: f['cx']) for r in rows]
+    def fig(ref):
+        parts = [rows[int(s.split('.')[0])][int(s.split('.')[1])] for s in ref.split('+')]
+        if len(parts) == 1: return parts[0]
+        g = dict(parts[0]); g['ids'] = sum((p['ids'] for p in parts), []); g['box'] = [min(p['box'][0] for p in parts), min(p['box'][1] for p in parts), max(p['box'][2] for p in parts), max(p['box'][3] for p in parts)]
+        b = g['box']; g['X0'], g['Y0'], g['X1'], g['Y1'] = b[0] * 2, b[1] * 2, b[2] * 2 + 2, b[3] * 2 + 2
+        return g
+    spec = FREE[cls]
+    idle = [fig(r) for r in spec['idle_down']]
+    idle_h = float(np.median([(boxes[f['main']][3] - boxes[f['main']][1] + 1) * 2 for f in idle]))
+    k = HERO_H * STORE / idle_h
+    frames, out = [], {}
+    for name, ent in spec.items():
+        if isinstance(ent, str): continue
+        refs, drop = (ent['f'], ent.get('drop', 0)) if isinstance(ent, dict) else (ent, 0)
+        lst = []
+        for ref in refs:
+            f = fig(ref); b = f['box']; X0, Y0, X1, Y1 = f['X0'], f['Y0'], f['X1'], f['Y1']
+            sel = np.isin(lab[b[1]:b[3] + 1, b[0]:b[2] + 1], f['ids']).repeat(2, 0).repeat(2, 1)
+            px = a[Y0:Y1, X0:X1].copy(); px[..., 3] = np.where(despeckle(sel & on[Y0:Y1, X0:X1]), 255, 0)
+            mbx = boxes[f['main']]; sub = lab[mbx[1]:mbx[3] + 1, mbx[0]:mbx[2] + 1] == f['main']; cols = np.nonzero(sub.any(0))[0]
+            fx = ((mbx[0] + (cols.min() + cols.max() + 1) / 2) * 2 - X0) * k; fy = ((mbx[3] + 1) * 2 - Y0 + drop * idle_h) * k
+            frames.append(shrink(px, k)); lst.append([len(frames) - 1, round(fx, 1), round(fy, 1)])
+        out[name] = lst
+    for name, ent in spec.items():
+        if isinstance(ent, str) and ent.startswith('mirror:'):
+            lst = []
+            for i, ax, ay in out[ent[7:]]:
+                frames.append(frames[i].transpose(Image.FLIP_LEFT_RIGHT)); lst.append([len(frames) - 1, round(frames[i].width - ax, 1), ay])
+            out[name] = lst
+    W = 1024; x = y = sh = 0; rects = []
+    for fr in frames:
+        if x + fr.width > W: x = 0; y += sh + 1; sh = 0
+        rects.append([x, y, fr.width, fr.height]); x += fr.width + 1; sh = max(sh, fr.height)
+    atlas = Image.new('RGBA', (W, y + sh), (0, 0, 0, 0))
+    for fr, r in zip(frames, rects): atlas.paste(fr, (r[0], r[1]))
+    atlas.save(os.path.join(OUT, cls + '.png'), optimize=True)
+    data = {n: [rects[i] + [ax, ay] for i, ax, ay in v] for n, v in out.items()}
+    print(cls, len(frames), 'frames', atlas.size)
+    return data
+
 # the glowing tip of the staff: the wizard's blue flame, the necromancer's green skull
 ORB = {'wizard': lambda r, g, b: (b > 140) & (b > r + 50) & (b > g + 10),
        'necromancer': lambda r, g, b: (g > 130) & (g > r + 40) & (g > b + 40)}
@@ -285,6 +369,7 @@ if __name__ == '__main__':
     for cls in ROWS:
         all_['classes'][cls], tips = build(cls)
         if tips: all_['tips'][cls] = tips
+    for cls in FREE: all_['classes'][cls] = build_free(cls)
     with open(os.path.join(ROOT, 'heroart_data.js'), 'w', newline='\n') as fh:
         fh.write('/* generated by art_source/heroes/build_heroes.py: hero sprite frames [x, y, w, h, footX, footY] in assets/heroes/<class>.png */\n')
         fh.write('(function () { var root = typeof window !== "undefined" ? window : globalThis; root.CC = root.CC || {}; root.CC.HeroArtData = ')

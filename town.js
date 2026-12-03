@@ -76,12 +76,12 @@
     ['e', 1043, 703, 28, 17], ['e', 1125, 712, 28, 17], ['e', 1182, 756, 26, 13] // pub tables
   ];
   var BUILDINGS = [ // the eight storefronts: where the hero stands to knock, and who keeps them
-    { id: 'blacksmith', name: 'Blacksmith', level: 1, door: [205, 500], keeper: { name: 'Brann', cloak: '#3a2a22', hair: '#8a8a88', shop: 'smith', at: [244, 506] } },
-    { id: 'goods', name: 'General Goods', level: 1, door: [512, 504], keeper: { name: 'Tovin', cloak: '#6a2a2e', hair: '#4a3020', shop: 'trader', at: [552, 508] } },
-    { id: 'inn', name: 'Inn', level: 2, door: [366, 278], keeper: { name: 'Elowen', cloak: '#6a3a2a', hair: '#5a3a28', shop: 'inn', at: [404, 280] } },
-    { id: 'restaurant', name: 'Restaurant', level: 1, door: [236, 702], keeper: { name: 'Oren', cloak: '#d8d0b8', hair: '#3a2a20', shop: 'kitchen', at: [270, 704] } },
-    { id: 'magic', name: 'Magic Shop', level: 1, door: [1214, 498], keeper: { name: 'Aldren', cloak: '#3a3a7a', hair: '#8a8aa0', shop: 'arcane', at: [1252, 500] } },
-    { id: 'casino', name: 'Casino', level: 2, door: [1316, 290], keeper: { name: 'Pip', cloak: '#5a3a5a', hair: '#7a5a3a', shop: 'arcade', at: [1354, 292] } },
+    { id: 'blacksmith', name: 'Blacksmith', level: 1, door: [205, 500], keeper: { name: 'Brann', cloak: '#3a2a22', hair: '#8a8a88', shop: 'smith', classId: 'npc_smith', at: [244, 506] } },
+    { id: 'goods', name: 'General Goods', level: 1, door: [512, 504], keeper: { name: 'Tovin', cloak: '#6a2a2e', hair: '#4a3020', shop: 'trader', classId: 'npc_trader', at: [552, 508] } },
+    { id: 'inn', name: 'Inn', level: 2, door: [366, 278], keeper: { name: 'Barnaby', cloak: '#6a3a2a', hair: '#5a3a28', shop: 'inn', classId: 'npc_tavernkeep', at: [404, 280] } },
+    { id: 'restaurant', name: 'Restaurant', level: 1, door: [236, 702], keeper: { name: 'Oren', cloak: '#d8d0b8', hair: '#3a2a20', shop: 'kitchen', classId: 'npc_chef', at: [270, 704] } },
+    { id: 'magic', name: 'Magic Shop', level: 1, door: [1214, 498], keeper: { name: 'Aldren', cloak: '#3a3a7a', hair: '#8a8aa0', shop: 'arcane', classId: 'npc_mage', at: [1252, 500] } },
+    { id: 'casino', name: 'Casino', level: 2, door: [1316, 290], keeper: { name: 'Pip', cloak: '#5a3a5a', hair: '#7a5a3a', shop: 'arcade', classId: 'npc_host', at: [1354, 292] } },
     { id: 'apothecary', name: 'Apothecary', level: 1, door: [1490, 538], keeper: { name: 'Mira', cloak: '#5a5a2e', hair: '#6a4a2a', shop: 'herb', at: [1530, 540] } },
     { id: 'pub', name: 'Pub', level: 0, door: [1262, 752], keeper: { name: 'Fen', cloak: '#4a4a52', hair: '#2a1e18', shop: 'pub', at: [1226, 754] } }
   ];
@@ -240,6 +240,7 @@
    * File format: { v: 1, fs: 1, walk: [[row, x0, x1, walkable 0/1, floor 0..3], ...] (4 world px cells), front: [[row, x0, x1], ...] (picture px) } */
   function applyLayout(j, sc) {
     sc = sc || TS; var G = sc && sc.grid, F = sc && sc.front, gw = sc && sc.gw, x; if (!j || !G || !F) return false;
+    if (sc !== TS && +j.heroScale > 0) sc.heroScale = Math.max(0.3, Math.min(4, +j.heroScale)); // a shop's saved hero size (the F2 slider)
     (j.walk || []).forEach(function (r) { for (x = r[1]; x <= r[2]; x++) if (r[0] >= 0 && r[0] < sc.gh && x >= 0 && x < gw) { G.walk[r[0] * gw + x] = r[3] ? 1 : 0; G.lvl[r[0] * gw + x] = r[4] & 3; } });
     var k = (j.fs || 2) / FS, a, b; // files saved with a coarser foreground grid are scaled up to the current one
     (j.front || []).forEach(function (r) { for (b = 0; b < k; b++) for (x = r[1] * k; x <= r[2] * k + k - 1; x++) { a = r[0] * k + b; if (a >= 0 && a < sc.fh && x >= 0 && x < sc.fw) F[a * sc.fw + x] = 1; } });
@@ -254,6 +255,7 @@
       out.walk.push([y, x0, x, G.walk[i], G.lvl[i]]); x++;
     }
     for (y = 0; y < sc.fh; y++) for (x = 0; x < fw;) { if (!F[y * fw + x]) { x++; continue; } x0 = x; while (x + 1 < fw && F[y * fw + x + 1]) x++; out.front.push([y, x0, x]); x++; }
+    if (sc !== TS && sc.heroScale) out.heroScale = Math.round(sc.heroScale * 100) / 100;
     return out;
   }
   function rebuildOccluders(sc) { // every connected painted foreground piece becomes a cut-out of the picture, drawn over the hero while the hero is behind it
@@ -329,6 +331,7 @@
     var el = ED.el, b, k, on, sc = edScene(); if (!el) return; b = el.querySelectorAll('button[data-tool],button[data-lvl]');
     for (k = 0; k < b.length; k++) { on = b[k].dataset.tool ? b[k].dataset.tool === ED.tool : (+b[k].dataset.lvl === ED.lvl && ED.tool === 'walk'); b[k].style.background = on ? '#8a5a1e' : '#2c2236'; b[k].style.outline = on ? '2px solid #ffd27a' : 'none'; }
     var sz = el.querySelector('[data-size]'); if (sz) { sz.value = ED.size; el.querySelector('[data-sizetxt]').textContent = ED.size + ' px'; }
+    var hrow = el.querySelector('[data-herorow]'); if (hrow) { var inRoom = !!(Town.room && Town.room.scene); hrow.style.display = inRoom ? 'block' : 'none'; if (inRoom) { var hv = Town.room.heroScale || 1; el.querySelector('[data-hero]').value = hv; el.querySelector('[data-herotxt]').textContent = 'x' + hv.toFixed(2); } }
     var where = el.querySelector('[data-where]'); if (where) where.textContent = sc ? (sc.id === 'town' ? 'Painting: the town' : 'Painting: ' + (Town.room && Town.room.name || sc.id) + ' (inside)') : 'This room has no picture yet - nothing to paint';
     el.querySelector('[data-msg]').textContent = ED.msg || ('tool: ' + ED.tool + ' - brush ' + ED.size + ' px' + (ED.tool === 'walk' ? ' - floor ' + ED.lvl : '') + (ED.tool === 'things' ? ' - drag the rings to move the fire, waterfalls, wheel, lily pads, chimney smoke and eyes' : ' - wheel = brush size, Ctrl+wheel or = / - zooms (up to 40x) - right-click paints the opposite'));
   }
@@ -355,6 +358,13 @@
     btn('Download', {}, function () { var sc = edScene(); if (!sc) return; var j = exportLayout(sc); if (sc.id !== 'town') j.room = sc.id; var a = d.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(j)], { type: 'application/json' })); a.download = edFile(sc).split('/').pop(); a.click(); });
     btn('Reset all edits', {}, function () { var sc = edScene(); if (!sc || !root.confirm('Throw away every painted change ' + (sc.id === 'town' ? 'in the town' : 'in this room') + ' and go back to the starting layout?')) return; sc.grid.walk.set(sc.base.walk); sc.grid.lvl.set(sc.base.lvl); sc.front.fill(0); ED.undo = ED.undo.filter(function (u) { return u.sc !== sc; }); rebuildOccluders(sc); edSave(sc); });
     btn('Close (F2)', {}, function () { Town.edit(false); });
+    // inside a shop: how big the hero (and the people in there) are drawn in this room, saved with the room's layout
+    var hr = d.createElement('div'); hr.dataset.herorow = '1'; hr.style.cssText = 'font-size:12px;margin-top:3px';
+    hr.innerHTML = '<span style="color:#ffd27a;font-weight:700">Hero size in this room</span> <input data-hero type="range" min="0.5" max="3" step="0.05" style="width:180px;vertical-align:middle;accent-color:#d9a24a;cursor:pointer"> <b data-herotxt style="display:inline-block;min-width:44px"></b> ';
+    var hb = d.createElement('button'); hb.textContent = 'Save hero size'; hb.style.cssText = 'font:600 12px Georgia,serif;color:#f5e9d4;background:#3a5a2a;border:1px solid #7a9a5a;border-radius:5px;padding:4px 9px;cursor:pointer';
+    hb.onclick = function () { ED.msg = ''; edSend(); };
+    hr.appendChild(hb); el.appendChild(hr);
+    hr.querySelector('[data-hero]').oninput = function () { var sc = edScene(); if (!sc || !Town.room) return; sc.heroScale = +this.value; edSave(sc); ED.msg = 'hero size x' + (+this.value).toFixed(2) + ' (not saved yet: Save hero size)'; edUi(); };
     m = d.createElement('div'); m.dataset.msg = '1'; m.style.cssText = 'font-size:11px;color:#c9b8e0;margin-top:2px'; el.appendChild(m); d.body.appendChild(el); ED.el = el; edUi();
   }
   function edOnDown(e) {
@@ -405,13 +415,21 @@
     // Sister Alder tends the fire (the Egg Quest giver) and the gate guard keeps the south lane: both are canon and stay
     // classId: their painted sheet (heroart.js); wander: how far they stroll from home; speed above 100 runs
     var alder = { x: 780, y: 712, name: 'Sister Alder', cloak: '#d8d0c0', hair: '#6a4a2a', folk: 'healer', lvl: 0, seed: 1.1, classId: 'npc_maid', wander: 26, speed: 34 };
-    var pip = { x: 860, y: 424, name: 'Pip', cloak: '#3a5a34', hair: '#5a3a1a', folk: 'pip', lvl: 1, seed: 2.2, classId: 'npc_scout', wander: 70, speed: 46, runs: true };
-    var guard = { x: 868, y: 892, name: 'Gate Guard', cloak: '#6a6a7a', hair: '#8a8a9a', guard: true, lvl: 0, seed: 0.4 };
+    var pip = { x: 860, y: 424, name: 'Finn', cloak: '#3a5a34', hair: '#5a3a1a', folk: 'pip', lvl: 1, seed: 2.2, classId: 'npc_scout', wander: 70, speed: 46, runs: true };
+    // two spear guards flank the south gate and stand their post (F by either lowers the drawbridge)
+    var guard = { x: 828, y: 898, name: 'Gate Guard', guard: true, still: true, lvl: 0, seed: 0.4, classId: 'npc_guard', face: 'down' };
+    var guard2 = { x: 912, y: 898, name: 'Gate Guard', guard: true, still: true, lvl: 0, seed: 1.7, classId: 'npc_guard', face: 'down' };
     var brann = { x: 1000, y: 680, name: 'Elder Brann', folk: 'elder', lvl: 0, seed: 3.3, classId: 'npc_elder', wander: 34, speed: 22 };
     var odo = { x: 1150, y: 680, name: 'Odo the Barkeep', folk: 'barkeep', lvl: 0, seed: 4.4, classId: 'npc_barkeep', wander: 36, speed: 32 };
     var wren = { x: 547, y: 545, name: 'Wren the Peddler', folk: 'peddler', lvl: 1, seed: 5.5, classId: 'npc_peddler', wander: 50, speed: 30 };
     var tam = { x: 900, y: 840, name: 'Tam', folk: 'farmhand', lvl: 0, seed: 6.6, classId: 'npc_farmhand', wander: 95, speed: 38 };
-    npcs.push(alder, pip, guard, brann, odo, wren, tam);
+    // routines: the stops each one walks between (found on the walk mask, so they take the stairs and bridges); door: they go inside for a while
+    pip.route = [{ x: 860, y: 424, dur: 6 }, { door: 'magic', dur: 9 }, { x: 1150, y: 560, pose: 'interact', dur: 4 }, { door: 'goods', dur: 7 }, { x: 640, y: 520, dur: 3 }, { door: 'inn', dur: 10 }];
+    brann.route = [{ x: 1000, y: 680, dur: 9 }, { x: 960, y: 760, pose: 'interact', dur: 5 }, { door: 'pub', dur: 16 }, { x: 1080, y: 640, pose: 'talk', dur: 4 }];
+    odo.route = [{ x: 1150, y: 680, pose: 'interact', dur: 6 }, { door: 'pub', dur: 12 }, { x: 1120, y: 760, dur: 4 }, { door: 'restaurant', dur: 10 }, { x: 760, y: 790, dur: 4 }];
+    wren.route = [{ x: 547, y: 545, pose: 'interact', dur: 8 }, { door: 'goods', dur: 10 }, { door: 'blacksmith', dur: 8 }, { x: 900, y: 560, dur: 4 }, { door: 'apothecary', dur: 9 }, { door: 'magic', dur: 7 }];
+    tam.route = [{ x: 900, y: 840, pose: 'interact', dur: 6 }, { x: 640, y: 800, dur: 3 }, { door: 'restaurant', dur: 10 }, { x: 1100, y: 830, pose: 'interact', dur: 5 }, { door: 'pub', dur: 9 }];
+    npcs.push(alder, pip, guard, guard2, brann, odo, wren, tam);
     npcs.forEach(function (q) { if (q.classId) { q.npc = true; q.home = { x: q.x, y: q.y }; q.wait = 1 + (q.seed % 3); } });
     var map = CC.Realm.create({
       name: 'Elderheart Village', w: TW, h: TH, kind: kind, tiles: tiles, spawn: { x: SPAWN.x, y: SPAWN.y, tx: Math.floor(SPAWN.x / T), ty: Math.floor(SPAWN.y / T) }, props: [], lights: [],
@@ -450,12 +468,13 @@
     s.inventory = keep; s.gold = (s.gold || 0) + gold;
     return n ? 'Sold ' + n + ' item' + (n > 1 ? 's' : '') + ' for ' + gold + ' G.' : 'Nothing common in your pack.';
   }
+  function lowerBridge() { var s = st(); if (s.bridgeDown) return; s.bridgeDown = true; Town.bridgeAnim = Math.max(Town.bridgeAnim, 0.001); if (CC.Audio) CC.Audio.event('drawbridge'); say('The drawbridge groans down...'); }
+  Town.lowerBridge = lowerBridge;
   function dialogFor(n) {
     var s = st(), p = s.player, d = { name: n.name, npc: n, text: '', actions: [] };
     if (n.guard) {
-      if (!s.bridgeDown) {
-        d.text = 'Halt. Beyond this bridge is the Giant Forest, and nothing in it is friendly. Still going?';
-        d.actions.push({ label: 'Lower the drawbridge', run: function () { s.bridgeDown = true; Town.bridgeAnim = Math.max(Town.bridgeAnim, 0.001); if (CC.Audio) CC.Audio.event('drawbridge'); say('The drawbridge groans down...'); Town.dialog = null; } });
+      if (!s.bridgeDown) { // F at a guard lowers the bridge straight away
+        lowerBridge(); d.text = 'Halt-- ah, a traveler. Beyond this bridge is the Giant Forest, and nothing in it is friendly. Down it goes. Keep your light close.';
       } else d.text = 'The bridge is down. Follow the lamps south, keep your light close, and find the hollow tree. Good luck, traveler.';
     } else if (n.shop === 'smith') {
       d.text = 'Gear is only worth what it fetches. Hand me your common junk and I will pay fair coin. The good pieces you keep.';
@@ -488,6 +507,7 @@
     else if (n.folk === 'barkeep') d.text = 'First round is on the house for anyone who comes back from that forest. The pub is just behind me, the door with the lamp.';
     else if (n.folk === 'peddler') d.text = 'Ribbons, thread, a lucky button? No? Then a bit of advice for free: the forest lamps lie less than the forest paths.';
     else if (n.folk === 'farmhand') d.text = 'Morning! Or evening, hard to tell under the great tree. If you see a stray chicken out there, it is not mine. Probably.';
+    else if (n.line) d.text = n.line; // the casino's dealer, players and the like
     else d.text = '...';
     return d;
   }
@@ -507,11 +527,7 @@
     Town.outside = null; if (ED.on) edUi();
   };
   function doorNear(p) { var i, dr; for (i = 0; i < Town.doors.length; i++) { dr = Town.doors[i]; if (Math.hypot(p.x - dr.x, p.y - dr.y) < 52) return dr; } return null; }
-  Town.camClamp = function (tx, ty, w, h) { // inside a small room, centre it when it fits and keep its edges on screen when it does not
-    var R = Town.room; if (!R) return null;
-    function ax(v, view, size) { return view >= size ? (size - view) / 2 : Math.max(0, Math.min(size - view, v)); }
-    return { x: ax(tx, w, R.W), y: ax(ty, h, R.H) };
-  };
+  Town.camClamp = function () { return null; }; // inside a shop the camera stays centred on the hero, the same as outdoors
   function curNpcs() { return Town.room ? Town.room.npcs : Town.map.npcs; }
   Town.nearAction = function (p) { // the shell shows the ACTION prompt when this is true
     if (!p || !Town.map) return false; if (Town.dialog) return true;
@@ -556,6 +572,7 @@
       if (CC.Classes && p && !p.stub) CC.Classes.update(dt, { noCombat: true });
       if (Town.note && (Town.note.t -= dt) <= 0) Town.note = null;
       if (p && Town.dialog && Math.hypot(p.x - Town.dialog.npc.x, p.y - Town.dialog.npc.y) > 110) Town.dialog = null;
+      Town.map.npcs.forEach(function (q) { if (q.npc) folkStep(q, dt, p); }); // the village goes on outside (and folk come and go from this shop)
       if (p && p.y > Town.room.exit.line) Town.leaveRoom();
       return;
     }
@@ -571,14 +588,75 @@
   };
   // the townsfolk live a little: stroll near home, stop to gesture or work, and turn to talk when spoken to
   function pathOK(q, x, y) { for (var k = 1; k <= 6; k++) if (!Town.isSafePosition(q.x + (x - q.x) * k / 6, q.y + (y - q.y) * k / 6, q.lvl, 10)) return false; return true; }
+  /* the folk's paths: a breadth-first search over the walk mask in 4 px cells where a whole body fits (so stairs and bridges join the floors) */
+  var PC = 4, pathGrid = null;
+  function pathOpen() {
+    if (pathGrid) return pathGrid; var gw = Math.ceil(IW / PC), gh = Math.ceil(IH / PC), o = new Uint8Array(gw * gh), x, y;
+    for (y = 0; y < gh; y++) for (x = 0; x < gw; x++) o[y * gw + x] = heroOK(x * PC + PC / 2, y * PC + PC / 2, 8) && !(y * PC + PC / 2 >= GATE_Y - 6 && x * PC >= GATE_X0 - 8 && x * PC <= GATE_X1 + 8) ? 1 : 0;
+    return (pathGrid = { gw: gw, gh: gh, o: o });
+  }
+  Town.resetPaths = function () { pathGrid = null; };
+  function findPath(x0, y0, x1, y1) {
+    var P = pathOpen(), gw = P.gw, gh = P.gh, o = P.o;
+    function snap(x, y) { var cx = Math.floor(x / PC), cy = Math.floor(y / PC), r, dx, dy; for (r = 0; r < 12; r++) for (dy = -r; dy <= r; dy++) for (dx = -r; dx <= r; dx++) { var X = cx + dx, Y = cy + dy; if (X >= 0 && Y >= 0 && X < gw && Y < gh && o[Y * gw + X]) return Y * gw + X; } return -1; }
+    var a = snap(x0, y0), b = snap(x1, y1); if (a < 0 || b < 0) return null;
+    var prev = new Int32Array(gw * gh).fill(-2), q = [a], h = 0, c, k, N = [1, -1, gw, -gw]; prev[a] = -1;
+    while (h < q.length) { c = q[h++]; if (c === b) break; for (k = 0; k < 4; k++) { var n = c + N[k]; if (n < 0 || n >= gw * gh || prev[n] !== -2 || !o[n] || (k < 2 && Math.floor(n / gw) !== Math.floor(c / gw))) continue; prev[n] = c; q.push(n); } }
+    if (prev[b] === -2) return null;
+    var pts = []; for (c = b; c >= 0; c = prev[c]) pts.push({ x: (c % gw) * PC + PC / 2, y: Math.floor(c / gw) * PC + PC / 2 });
+    pts.reverse(); var out = []; for (k = 4; k < pts.length - 1; k += 5) out.push(pts[k]); // every fifth cell: a smooth enough line
+    out.push({ x: x1, y: y1 }); if (!heroOK(x1, y1, 8)) out[out.length - 1] = pts[pts.length - 1];
+    return out;
+  }
+  Town.findPath = findPath;
+  function doorById(id) { return Town.doors.filter(function (d) { return d.id === id; })[0]; }
+  function nextStop(q, now) { // walk to the next stop of the routine
+    for (var tries = 0; tries < q.route.length; tries++) {
+      q.ri = ((q.ri === undefined ? -1 : q.ri) + 1) % q.route.length; var s = q.route[q.ri], dr = s.door && doorById(s.door), tx = dr ? dr.x : s.x, ty = dr ? dr.y : s.y;
+      var path = findPath(q.x, q.y, tx, ty); if (path && path.length) { q.path = path; q.stop = s; q.pose = null; q.run = q.runs && Math.random() < 0.4; return true; }
+    }
+    q.wait = 3; return false;
+  }
+  function arrive(q, now, p) {
+    var s = q.stop; q.path = null; q.moving = false; q.stop = null;
+    if (s.door) { // in through the door: gone from the street (and inside that shop) for a while
+      q.inside = s.door; q.insideT = s.dur; q.vanish = now; q.appear = 0;
+      if (p && !Town.room && Math.hypot(p.x - q.x, p.y - q.y) < 220 && CC.Audio) CC.Audio.event('door', { vol: 0.25 });
+      return;
+    }
+    q.wait = s.dur; q.pose = s.pose ? { base: s.pose, t0: now, fps: 4, loop: true } : null;
+  }
   function folkStep(q, dt, p) {
-    var now = Date.now() / 1000, talking = Town.dialog && Town.dialog.npc === q, near = p && Math.hypot(p.x - q.x, p.y - q.y) < 70 && Town.level === q.lvl;
+    var now = Date.now() / 1000;
+    q.lvl = levelAt(q.x, q.y);
+    if (q.still) { // a guard at his post: faces you when you are close, and shifts his grip on the spear now and then (every 2-6 s)
+      var nearG = p && Math.hypot(p.x - q.x, p.y - q.y) < 70; q.moving = false; q.face = nearG && HA() ? HA().dirOf(p.x - q.x, p.y - q.y) : 'down';
+      if (q.swapAt === undefined) { q.holdFrame = Math.floor(Math.random() * 3); q.swapAt = now + 2 + Math.random() * 4; } // each guard on his own random clock
+      if (!(now < q.swapAt)) { var h0 = q.holdFrame | 0, n3 = 3; q.holdFrame = (h0 + 1 + Math.floor(Math.random() * (n3 - 1))) % n3; q.swapAt = now + 2 + Math.random() * 4; }
+      return;
+    }
+    if (q.inside) { // inside a shop: come back out when the time is up (not while you are talking to them in there)
+      if (Town.dialog && Town.dialog.npc && Town.dialog.npc.of === q) return;
+      if ((q.insideT -= dt) > 0) return;
+      q.inside = null; q.vanish = 0; q.appear = now; q.wait = 0.6; q.pose = null;
+      if (p && !Town.room && Math.hypot(p.x - q.x, p.y - q.y) < 220 && CC.Audio) CC.Audio.event('door', { vol: 0.25 });
+      return;
+    }
+    var talking = Town.dialog && Town.dialog.npc === q, near = p && !Town.room && Math.hypot(p.x - q.x, p.y - q.y) < 70 && Town.level === q.lvl;
     if (talking || near) { // stop and look at the hero; gesture while talking
       q.moving = false; q.target = null; q.face = HA() ? HA().dirOf(p.x - q.x, p.y - q.y) : 'down';
       if (talking) { if (!q.pose || q.pose.base !== 'talk') q.pose = { base: 'talk', t0: now, fps: 5, loop: true }; } else if (q.pose && q.pose.base === 'talk') q.pose = null;
       return;
     }
     if (q.pose && q.pose.base === 'talk') q.pose = null;
+    if (q.path) { // on the way to the next stop
+      var tg = q.path[0], ddx = tg.x - q.x, ddy = tg.y - q.y, dd = Math.hypot(ddx, ddy), spd = q.run ? 110 : q.speed, mv = spd * dt;
+      q.moving = true; q.speedNow = spd;
+      if (dd <= mv) { q.x = tg.x; q.y = tg.y; q.path.shift(); if (!q.path.length) arrive(q, now, p); }
+      else { q.x += ddx / dd * mv; q.y += ddy / dd * mv; }
+      return;
+    }
+    if (q.route) { q.moving = false; if (q.pose && q.pose.until && now > q.pose.until) q.pose = null; if ((q.wait -= dt) > 0) return; nextStop(q, now); return; }
     if (q.target) {
       var dx = q.target.x - q.x, dy = q.target.y - q.y, d = Math.hypot(dx, dy), sp = q.target.run ? 110 : q.speed;
       if (d < 2) { q.target = null; q.moving = false; q.wait = 1.5 + Math.random() * 4; }
@@ -600,6 +678,8 @@
     q.speed0 = q.speed0 || q.speed; q.speed = q.speedNow && q.moving ? q.speedNow : q.speed0; q.anim = t + (q.seed || 0);
     if (!(q.classId && HA() && HA().draw(ctx, q, sx, sy - 4))) drawPerson(ctx, sx, sy, t, q);
   }
+  function marker(ctx, qx, qy) { ctx.save(); ctx.shadowColor = '#efca73'; ctx.shadowBlur = 7; ctx.fillStyle = '#b68d4e'; ctx.beginPath(); ctx.arc(qx, qy, 10, 0, PI2); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = '#16130f'; ctx.font = 'bold 16px Georgia'; ctx.textAlign = 'center'; ctx.fillText('!', qx, qy + 5); ctx.restore(); } // a gold "!" over someone worth talking to
+  function drawPersonArt(ctx, sx, sy, t, n) { if (!(n.classId && HA() && HA().draw(ctx, n, sx, sy - 4))) drawPerson(ctx, sx, sy, t, n); } // inside a shop: the painted sheet when there is one
   Town.draw = function (ctx, cam) {
     var m = Town.load(), p = st().player, t = Date.now() / 1000, items = [], i, o;
     if (Town.room && CC.TownInteriors) { // inside a shop: the room, its furniture and its people, sorted with the hero
@@ -609,7 +689,7 @@
         if (hs !== 1) { ctx.save(); ctx.translate(fx, fy); ctx.scale(hs, hs); ctx.translate(-fx, -fy); }
         if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam);
         if (hs !== 1) ctx.restore();
-        if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } }, drawPerson);
+        if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } }, drawPersonArt);
       return;
     }
     if (CC.Dungeon !== m) CC.Dungeon = m;
@@ -619,7 +699,10 @@
     if (CC.TownGlow) CC.TownGlow.draw(ctx, cam); // the waystone's orbs and the Elderheart insignia lighting up (town_glow.js)
     drawGate(ctx, cam);
     if (CC.EggQuest && CC.EggQuest.drawTownNest) CC.EggQuest.drawTownNest(ctx, cam);
-    m.npcs.forEach(function (q) { items.push({ y: q.y, fn: function () { grown(ctx, q.x - cam.x, q.y - cam.y + 6, function () { drawFolk(ctx, q, q.x - cam.x, q.y - cam.y, t); }); } }); });
+    m.npcs.forEach(function (q) {
+      var al = q.vanish ? 1 - (t - q.vanish) / 0.45 : q.appear ? Math.min(1, (t - q.appear) / 0.45) : 1; if (al <= 0) return; // fading through a door
+      items.push({ y: q.y, fn: function () { if (al < 1) { ctx.save(); ctx.globalAlpha *= al; } grown(ctx, q.x - cam.x, q.y - cam.y + 6, function () { drawFolk(ctx, q, q.x - cam.x, q.y - cam.y, t); }); if (al < 1) ctx.restore(); } });
+    });
     if (CC.TownGlow && CC.TownGlow.frontItem) items.push(CC.TownGlow.frontItem(ctx, cam), CC.TownGlow.treeItem(ctx, cam)); // the waystone's near-side orbs and the insignia's light, over their painted front pieces
     items.push({ y: p ? p.y : 0, fn: function () { grown(ctx, p ? p.x - cam.x : 0, p ? p.y - cam.y + 10 : 0, function () { if (CC.Classes && CC.Classes.drawPlayer) CC.Classes.drawPlayer(ctx, cam); }); if (CC.EggQuest && CC.EggQuest.drawCompanion) CC.EggQuest.drawCompanion(ctx, cam); } });
     occluderItems(ctx, cam, TS, items); // a painted railing is in front of everyone whose feet are above its base line
@@ -627,8 +710,9 @@
     for (i = 0; i < items.length; i++) items[i].fn();
     if (CC.EggQuest && CC.EggQuest.stage() === 'unstarted') {
       var elder = m.npcs.filter(function (q) { return q.folk === 'healer'; })[0];
-      if (elder) { var qx = elder.x - cam.x, qy = elder.y - cam.y - 49 - Math.sin(Date.now() / 370) * 3; ctx.save(); ctx.shadowColor = '#efca73'; ctx.shadowBlur = 7; ctx.fillStyle = '#b68d4e'; ctx.beginPath(); ctx.arc(qx, qy, 10, 0, PI2); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = '#16130f'; ctx.font = 'bold 16px Georgia'; ctx.textAlign = 'center'; ctx.fillText('!', qx, qy + 5); ctx.restore(); }
+      if (elder) marker(ctx, elder.x - cam.x, elder.y - cam.y - 49 - Math.sin(Date.now() / 370) * 3);
     }
+    if (!st().bridgeDown) m.npcs.forEach(function (g) { if (g.guard) marker(ctx, g.x - cam.x, g.y - cam.y - 58 - Math.sin(Date.now() / 370 + g.seed) * 3); }); // the guards wait to lower the bridge
     for (i = 0; i < m.doors.length; i++) drawTag(ctx, m.doors[i].x - cam.x, m.doors[i].y - cam.y - 34, m.doors[i]);
     drawLife(ctx, cam, t);
     if (Town.debug) drawDebug(ctx, cam);
@@ -639,7 +723,7 @@
     if (Town.dialog) { Town.dialog = null; return; }
     if (Town.room) { var kn = null, kd = 76; Town.room.npcs.forEach(function (q) { var dd = Math.hypot(p.x - q.x, p.y - q.y); if (dd < kd) { kd = dd; kn = q; } }); if (kn) Town.dialog = dialogFor(kn); else say('Walk out through the doorway to leave.'); return; }
     var best = null, bd = 60, i, d;
-    for (i = 0; i < m.npcs.length; i++) { var n = m.npcs[i]; d = Math.hypot(p.x - n.x, p.y - n.y); if (d < bd) { bd = d; best = n; } }
+    for (i = 0; i < m.npcs.length; i++) { var n = m.npcs[i]; if (n.inside) continue; d = Math.hypot(p.x - n.x, p.y - n.y); if (d < bd) { bd = d; best = n; } }
     var dr = doorNear(p); if (dr && (!best || Math.hypot(p.x - dr.x, p.y - dr.y) < bd) && Town.enterRoom(dr.id)) return; // at a door, the door wins over a passer-by
     if (best) Town.dialog = dialogFor(best); else if (!Town.note) say('Nobody close enough. The guard at the south lane will lower the bridge to the forest.');
   };

@@ -24,7 +24,11 @@
     apothecary: { floor: [[140, 600, 380, 615, 380, 645, 855, 645, 870, 470, 1050, 470, 1060, 560, 1300, 620, 1300, 730, 880, 735, 880, 941, 740, 941, 740, 735, 150, 730]], entry: [810, 770], keeper: [905, 488], heroScale: 2.2 }, // heroScale: how much bigger the hero is drawn in this room
     pub: { floor: [[270, 345, 1290, 345, 1290, 430, 1580, 430, 1585, 760, 930, 780, 930, 941, 750, 941, 750, 780, 80, 760, 70, 590, 270, 590]], entry: [840, 800], keeper: [770, 292] },
     blacksmith: { floor: [[230, 450, 1460, 450, 1500, 700, 1010, 765, 1010, 941, 690, 941, 690, 765, 240, 700]], entry: [845, 790], keeper: [700, 560] },
-    magic: { floor: [[160, 500, 1250, 500, 1500, 560, 1525, 800, 1300, 860, 950, 870, 950, 941, 730, 941, 730, 870, 150, 830]], entry: [840, 850], keeper: [830, 445] }
+    magic: { floor: [[160, 500, 1250, 500, 1500, 560, 1525, 800, 1300, 860, 950, 870, 950, 941, 730, 941, 730, 870, 150, 830]], entry: [840, 850], keeper: [830, 445] },
+    // flicker: the painted flames and lanterns breathe; mouse: a little mouse lives by the crates; slots: the machines' lights run
+    inn: { floor: [[130, 600, 205, 600, 415, 562, 480, 548, 595, 507, 600, 480, 980, 470, 1000, 520, 1230, 560, 1370, 560, 1375, 770, 960, 775, 960, 941, 720, 941, 720, 775, 290, 770, 290, 640, 130, 630]], entry: [840, 800], keeper: [430, 470], flicker: true, mouse: true },
+    restaurant: { floor: [[60, 470, 470, 460, 1060, 460, 1300, 470, 1650, 480, 1650, 700, 920, 730, 920, 941, 680, 941, 680, 730, 40, 700]], entry: [800, 800], keeper: [790, 360], flicker: true },
+    casino: { floor: [[140, 470, 330, 425, 640, 425, 1030, 425, 1140, 435, 1560, 520, 1560, 640, 1470, 690, 1000, 760, 1000, 941, 680, 941, 680, 760, 150, 700]], entry: [840, 800], keeper: [835, 356], flicker: true, slots: true }
   };
   var I = CC.TownInteriors = { ids: ['blacksmith', 'goods', 'inn', 'restaurant', 'magic', 'casino', 'apothecary', 'pub'], rooms: {} };
 
@@ -369,9 +373,11 @@
   function buildPicture(id, B) {
     var pic = PICS[id], T0 = CC.Town, sc = T0.makeScene({ id: id, iw: PIC_W, ih: PIC_H, s: PS, image: 'assets/town/interiors/' + id + '.webp', layout: 'assets/town/interiors/' + id + '_layout.json', draft: 'emberdeep-room-layout-' + id, floors: pic.floor });
     var room = { id: id, name: B ? B.name : id, W: sc.W, H: sc.H, scene: sc, props: [], anims: [], blocks: [], patrons: [], npcs: [], picture: true };
-    var k = B && B.keeper; if (k) room.npcs.push({ x: pic.keeper[0] * PS, y: pic.keeper[1] * PS, name: k.name, cloak: k.cloak, hair: k.hair, shop: k.shop, home: id, lvl: 0, seed: id.length });
+    var k = B && B.keeper; if (k) room.npcs.push(actor({ x: pic.keeper[0] * PS, y: pic.keeper[1] * PS, name: k.name, cloak: k.cloak, hair: k.hair, shop: k.shop, home: id, lvl: 0, seed: id.length, classId: k.classId }, ROUTINES[id]));
+    (EXTRAS[id] || []).forEach(function (e) { var r = e.route; room.npcs.push(actor({ x: r[0][0] * PS, y: r[0][1] * PS, name: e.name, line: e.line, home: id + ':' + e.classId, lvl: 0, seed: e.seed, classId: e.classId, spd: e.spd }, r)); });
     room.walk = function (x, y) { return T0.sceneWalk(sc, x, y); };
-    room.entry = { x: pic.entry[0] * PS, y: pic.entry[1] * PS }; room.heroScale = pic.heroScale || 1;
+    room.entry = { x: pic.entry[0] * PS, y: pic.entry[1] * PS };
+    Object.defineProperty(room, 'heroScale', { get: function () { return sc.heroScale || pic.heroScale || 1; }, set: function (v) { sc.heroScale = v; }, enumerable: true }); // the F2 slider's saved size wins
     room.exit = { x: room.entry.x, y: sc.H - 4, line: sc.H - 10 };
     room.map = makeMap(room);
     T0.loadLayout(sc);
@@ -425,14 +431,189 @@
   I.pictures = Object.keys(PICS);
   I.room = function (id) { if (!BUILD[id]) return null; return I.rooms[id] || (I.rooms[id] = build(id)); };
 
+  /* ---------- the people inside: each keeper's day behind the counter, the casino's staff and players, and townsfolk who walked in ----------
+   * a routine is a list of stops in picture px: [x, y, pose, seconds, 'carry'|face]; they walk from stop to stop (the chef carries a plate) */
+  var ROUTINES = {
+    inn: [[430, 470, 'idle', 5], [430, 470, 'wipe', 4], [310, 488, 'raise', 3], [480, 462, 'cross', 5], [540, 452, 'drink', 4], [430, 470, 'laugh', 3], [430, 470, 'talk', 3]],
+    restaurant: [[790, 360, 'idle', 4], [600, 360, 'bowl', 4], [900, 360, 'cross', 4, 'carry'], [1000, 360, 'wipe', 3], [790, 360, 'drink', 3], [560, 360, 'cheer', 2, 'carry'], [790, 360, 'talk', 3]],
+    casino: [[835, 356, 'idle', 4], [835, 356, 'welcome', 3], [700, 356, 'cross', 5], [960, 356, 'bow', 3], [835, 356, 'talk', 3], [835, 356, 'cheer', 2]],
+    magic: [[830, 445, 'idle', 4], [830, 445, 'read', 5], [760, 445, 'orb', 4], [900, 445, 'lantern', 4], [830, 445, 'wave', 3], [830, 445, 'cross', 4]],
+    goods: [[770, 372, 'idle', 4], [700, 372, 'book', 4], [840, 372, 'bag', 4], [770, 372, 'coin', 3], [770, 372, 'think', 3], [770, 372, 'welcome', 3]],
+    blacksmith: [[700, 560, 'idle', 4], [700, 560, 'cross', 4], [650, 560, 'think', 4], [750, 560, 'drink', 3], [700, 560, 'talk', 3]]
+  };
+  var EXTRAS = { // who else works or plays here
+    casino: [
+      { classId: 'npc_dealer', name: 'Corvin the Dealer', seed: 7.1, line: 'Cards are dealt fair at this table. Mostly.', route: [[322, 560, 'deal', 5], [322, 560, 'chips', 4], [322, 560, 'table', 3], [322, 560, 'drink', 3], [322, 560, 'deal', 4], [322, 560, 'talk', 3]] },
+      { classId: 'npc_gambler', name: 'Sable', seed: 8.3, line: 'Shh. The dice are warm tonight.', route: [[1390, 558, 'table', 9]] },
+      { classId: 'npc_banker', name: 'Marlo', seed: 9.2, spd: 30, line: 'Lost a fortune, won it back. Twice. Today.', route: [[420, 700, 'talk', 4], [1100, 700, null, 0], [1100, 480, null, 0], [1300, 470, 'laugh', 4, 'up'], [1100, 480, null, 0], [1050, 440, null, 0], [700, 440, null, 5, 'up'], [1100, 480, null, 0], [1100, 700, null, 0]] }
+    ]
+  };
+  function actor(n, route) { // a person who follows a routine (or just stands, with none)
+    n.npc = true; n.speed = 60; n.face = 'down';
+    if (route) { n.route = route.map(function (s) { return { x: s[0] * PS, y: s[1] * PS, pose: s[2], dur: s[3], carry: s[4] === 'carry', face: s[4] && s[4] !== 'carry' ? s[4] : 'down' }; }); n.ri = 0; settle(n, n.route[0], 0); }
+    return n;
+  }
+  function settle(n, s, t) { n.moving = false; n.walkAnim = null; n.face = s.face || 'down'; n.pose = s.pose && s.pose !== 'idle' ? { base: s.pose, t0: t, fps: 4, loop: true } : null; n.wait = s.dur; }
+  function stepActor(n, dt, t, p, D, room) {
+    n.anim = t + (n.seed || 0);
+    if (D && D.npc === n && p) { n.moving = false; n.face = CC.HeroArt ? CC.HeroArt.dirOf(p.x - n.x, p.y - n.y) : 'down'; if (!n.pose || n.pose.base !== 'talk') n.pose = { base: 'talk', t0: t, fps: 5, loop: true }; n.talked = true; return; }
+    if (n.talked) { n.talked = false; n.pose = null; n.wait = 0.8; }
+    if (n.to) {
+      var dx = n.to.x - n.x, dy = n.to.y - n.y, d = Math.hypot(dx, dy), mv = (n.spd || 26) * dt; n.moving = true;
+      if (d <= mv) { n.x = n.to.x; n.y = n.to.y; var s = n.to.stop; n.to = null; if (s) settle(n, s, t); else { n.moving = false; n.wait = 2 + Math.random() * 4; } }
+      else { n.x += dx / d * mv; n.y += dy / d * mv; }
+      return;
+    }
+    if ((n.wait -= dt) > 0) return;
+    if (n.route && n.route.length > 1) { n.ri = (n.ri + 1) % n.route.length; var st = n.route[n.ri]; n.pose = null; n.walkAnim = st.carry ? 'carry' : null; n.to = { x: st.x, y: st.y, stop: st }; return; }
+    if (n.route) { settle(n, n.route[0], t); return; }
+    if (n.roam) { // a visitor browses the room
+      for (var k = 0; k < 10; k++) { var tx = room.entry.x + (Math.random() - 0.5) * 300, ty = room.entry.y - 20 - Math.random() * 120, ok = true;
+        for (var j = 1; j <= 6 && ok; j++) ok = room.heroOK(n.x + (tx - n.x) * j / 6, n.y + (ty - n.y) * j / 6, 8);
+        if (ok) { n.pose = null; n.to = { x: tx, y: ty }; return; } }
+      n.wait = 2;
+    }
+  }
+  function syncVisitors(room) { // townsfolk who walked into this shop are in here with you
+    var T0 = CC.Town, folk = T0 && T0.map ? T0.map.npcs : [];
+    folk.forEach(function (q) {
+      if (q.inside === room.id && !q.visit) {
+        var v = q.visit = Object.create(q); v.of = q; v._ha = null; v.x = room.entry.x + (q.seed % 2 - 1) * 60; v.y = room.entry.y - 30; v.pose = null; v.moving = false; v.face = 'up'; v.to = null; v.wait = 0.5; v.roam = true; v.route = null; v.spd = 30; v.speed = 60; v.walkAnim = null; v.talked = false; v.path = null; v.vanish = 0; v.appear = 0;
+        room.npcs.push(v);
+      } else if (q.visit && q.inside !== room.id) { var i = room.npcs.indexOf(q.visit); if (i >= 0 && !(T0.dialog && T0.dialog.npc === q.visit)) { room.npcs.splice(i, 1); q.visit = null; } }
+    });
+  }
+  function stepPeople(room, t) {
+    var dt = Math.max(0, Math.min(0.05, t - (room.peopleT || t))), p = CC.state && CC.state.player, D = CC.Town && CC.Town.dialog; room.peopleT = t;
+    syncVisitors(room);
+    for (var i = 0; i < room.npcs.length; i++) stepActor(room.npcs[i], dt, t, p, D, room);
+  }
+  I.stepPeople = stepPeople;
+
+  /* ---------- picture-room life: breathing lamps, the inn mouse, the casino's slot machines ---------- */
+  var GLOW = null; // one soft warm light, drawn many times
+  function glowSprite() {
+    if (GLOW || !root.document) return GLOW; var c = root.document.createElement('canvas'), g; c.width = c.height = 64; var x = c.getContext('2d');
+    g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,214,140,1)'); g.addColorStop(0.25, 'rgba(255,170,80,0.55)'); g.addColorStop(0.6, 'rgba(230,110,40,0.16)'); g.addColorStop(1, 'rgba(200,80,30,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64); return (GLOW = c);
+  }
+  // find every flame and lantern in the painting (bright warm pixels), once the picture has loaded: world-px spots with a size
+  function findLamps(sc) {
+    var im = sc.img; if (sc.lamps || !im || !im.complete || !im.naturalWidth || !root.document) return sc.lamps;
+    var W = Math.round(sc.W), H = Math.round(sc.H), c = root.document.createElement('canvas'), x, d, i, n, lab, out = [], st, q, px, py, sx, sy, cnt;
+    c.width = W; c.height = H; x = c.getContext('2d'); x.drawImage(im, 0, 0, W, H);
+    try { d = x.getImageData(0, 0, W, H).data; } catch (e) { return (sc.lamps = []); }
+    lab = new Uint8Array(W * H);
+    for (i = 0; i < W * H; i++) { var r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; if (r > 235 && g > 180 && b < 190 && r - b > 60) lab[i] = 1; }
+    for (i = 0; i < W * H; i++) if (lab[i] === 1) {
+      st = [i]; lab[i] = 2; sx = 0; sy = 0; cnt = 0;
+      while (st.length) { q = st.pop(); px = q % W; py = (q - px) / W; sx += px; sy += py; cnt++;
+        for (var oy = -1; oy <= 1; oy++) for (var ox = -1; ox <= 1; ox++) { var nx = px + ox, ny = py + oy, k = ny * W + nx; if (nx >= 0 && ny >= 0 && nx < W && ny < H && lab[k] === 1) { lab[k] = 2; st.push(k); } } }
+      if (cnt >= 3) out.push({ x: sx / cnt, y: sy / cnt, n: cnt });
+    }
+    // flames a few px apart are one lamp
+    for (i = 0; i < out.length; i++) for (n = i + 1; n < out.length; n++) { var a = out[i], o = out[n]; if (a.n && o.n && Math.hypot(a.x - o.x, a.y - o.y) < 9) { var t = a.n + o.n; a.x = (a.x * a.n + o.x * o.n) / t; a.y = (a.y * a.n + o.y * o.n) / t; a.n = t; o.n = 0; } }
+    out = out.filter(function (l) { return l.n; });
+    out.forEach(function (l, j) { l.r = Math.min(48, 9 + Math.sqrt(l.n) * 3.2); l.ph = j * 2.399 + (l.x * 0.13) % 6.28; l.sp = 0.8 + ((j * 7919) % 100) / 160; });
+    return (sc.lamps = out);
+  }
+  function drawLamps(ctx, cam, sc, t) {
+    var L = findLamps(sc), G = glowSprite(); if (!L || !G) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < L.length; i++) {
+      var l = L[i], s = t * l.sp, f = 0.5 * Math.sin(s * 7.3 + l.ph) + 0.3 * Math.sin(s * 13.7 + l.ph * 2.1) + 0.2 * Math.sin(s * 2.3 + l.ph * 3.3);
+      if (Math.sin(s * 0.9 + l.ph * 5) > 0.93) f -= 0.9; // now and then a flame gutters
+      f = Math.max(0, Math.min(1, 0.6 + 0.4 * f)); var R = l.r * (0.9 + 0.18 * f), x = l.x - cam.x, y = l.y - cam.y;
+      if (x < -R || y < -R || x > cam.w + R || y > cam.h + R) continue;
+      ctx.globalAlpha = 0.1 + 0.2 * f; ctx.drawImage(G, x - R, y - R, R * 2, R * 2);
+      ctx.globalAlpha = 0.18 + 0.3 * f; ctx.drawImage(G, x - R * 0.3, y - R * 0.3 - 0.5, R * 0.6, R * 0.6);
+    }
+    ctx.restore();
+  }
+
+  // the inn mouse: noses about by the crates, scurries between spots, bolts into its hole when you come near (picture px)
+  var MOUSE_SPOTS = [[262, 735], [300, 690], [322, 622], [240, 618], [150, 600], [410, 640], [345, 735]], MOUSE_HOLE = [250, 762];
+  function stepMouse(room, hero, t) {
+    var m = room.mouse || (room.mouse = { x: MOUSE_HOLE[0] * PS, y: MOUSE_HOLE[1] * PS, to: null, wait: 2, hid: 3, face: 1, t: t, sniff: 0 });
+    var dt = Math.max(0, Math.min(0.05, t - m.t)); m.t = t;
+    var near = hero && Math.hypot(hero.x - m.x, hero.y - m.y) < 46;
+    if (m.hid > 0) { m.hid -= dt; if (m.hid <= 0 && hero && Math.hypot(hero.x - m.x, hero.y - m.y) < 70) m.hid = 0.5; // stays in while you stand close
+      if (m.hid > 0) return m; m.to = null; m.wait = 0.8; }
+    if (near && !m.flee) { m.flee = true; m.to = [MOUSE_HOLE[0] * PS, MOUSE_HOLE[1] * PS]; }
+    if (!m.to) { m.wait -= dt; m.sniff += dt; if (m.wait <= 0) { var s = MOUSE_SPOTS[Math.floor(Math.random() * MOUSE_SPOTS.length)]; if (Math.random() < 0.18) s = MOUSE_HOLE; m.to = [s[0] * PS, s[1] * PS]; } return m; }
+    var dx = m.to[0] - m.x, dy = m.to[1] - m.y, dd = Math.hypot(dx, dy), sp = (m.flee ? 95 : 38) * dt;
+    if (Math.abs(dx) > 0.5) m.face = dx > 0 ? 1 : -1; m.ang = Math.atan2(dy, Math.abs(dx));
+    if (dd <= sp) { m.x = m.to[0]; m.y = m.to[1]; var home = m.to[0] === MOUSE_HOLE[0] * PS && m.to[1] === MOUSE_HOLE[1] * PS; m.to = null; m.wait = 1 + Math.random() * 3; if (home) { m.hid = m.flee ? 4 + Math.random() * 3 : 2 + Math.random() * 4; } m.flee = false; m.moving = false; return m; }
+    m.x += dx / dd * sp; m.y += dy / dd * sp; m.moving = true; m.run = (m.run || 0) + sp; return m;
+  }
+  function drawMouse(ctx, cam, m, t) {
+    if (m.hid > 0) return;
+    var x = m.x - cam.x, y = m.y - cam.y, f = m.face, step = m.moving ? Math.sin(m.run * 1.6) * 0.5 : 0, bob = m.moving ? 0 : Math.max(0, Math.sin(t * 9)) * 0.5 * (Math.sin(t * 1.3) > 0 ? 1 : 0);
+    ctx.save(); ctx.translate(x, y); ctx.scale(f, 1); ctx.rotate((m.moving ? m.ang || 0 : 0) * 0.5);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(0, 0.6, 4, 1.1, 0, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = '#8a6e62'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(-3.2, -0.6); ctx.quadraticCurveTo(-6, -0.4 + Math.sin(t * 6 + m.x) * 1.4, -8, -1.6 + Math.sin(t * 4 + m.y) * 1.2); ctx.stroke(); // tail
+    ctx.fillStyle = '#5f5650'; ctx.beginPath(); ctx.ellipse(-0.4, -1.5 + step * 0.4, 3.4, 1.9, 0, 0, 6.283); ctx.fill(); // body
+    ctx.fillStyle = '#6e655e'; ctx.beginPath(); ctx.ellipse(2.6, -1.6 - bob, 1.7, 1.25, 0.25, 0, 6.283); ctx.fill(); // head
+    ctx.fillStyle = '#b9897e'; ctx.beginPath(); ctx.arc(1.9, -3 - bob, 0.75, 0, 6.283); ctx.fill(); // ear
+    ctx.fillStyle = '#d99a90'; ctx.fillRect(4.1, -1.5 - bob, 0.7, 0.6); // nose
+    ctx.fillStyle = '#0d0907'; ctx.fillRect(2.9, -2.1 - bob, 0.55, 0.55); // eye
+    ctx.fillStyle = '#4a423d'; ctx.fillRect(-2.2 + step, -0.3, 0.8, 0.7); ctx.fillRect(1 - step, -0.3, 0.8, 0.7); // feet
+    ctx.restore();
+  }
+
+  // the three slot machines by the casino stairs (picture px): reel window, the arch of bulbs over it, the marquee strip, the button panel
+  var SLOTS = [
+    { reels: [1357, 322, 1397, 362], arch: [1356, 302, 1382, 256, 1408, 302], strip: [1357, 307, 1402, 315], btn: [1352, 371, 1395, 381], gem: [1380, 287], ph: 0 },
+    { reels: [1422, 332, 1470, 375], arch: [1421, 312, 1450, 250, 1478, 312], strip: [1422, 316, 1465, 322], btn: [1417, 385, 1460, 392], gem: [1452, 295], ph: 2.7 },
+    { reels: [1505, 347, 1557, 397], arch: [1505, 330, 1534, 268, 1562, 330], strip: [1512, 331, 1555, 339], btn: [1497, 405, 1545, 415], gem: [1535, 312], ph: 5.1 }
+  ];
+  function drawSlots(ctx, cam, t) {
+    var G = glowSprite(); if (!G) return; var S = PS, ox = cam.x, oy = cam.y, j, i;
+    var BULB = ['#ffe9a8', '#ff5a4a', '#fff6e0', '#ffc23a'];
+    function dot(px, py, r, a, ci) { var x = px * S - ox, y = py * S - oy; ctx.globalAlpha = Math.min(1, a * 1.3); ctx.drawImage(G, x - r * 1.6, y - r * 1.6, r * 3.2, r * 3.2); if (a > 0.5 && ci !== undefined) { ctx.globalAlpha = a; ctx.fillStyle = BULB[ci % 4]; ctx.beginPath(); ctx.arc(x, y, 0.95, 0, 6.283); ctx.fill(); } }
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (j = 0; j < SLOTS.length; j++) {
+      var m = SLOTS[j], cyc = 7 + j * 1.3, u = ((t + m.ph) % cyc + cyc) % cyc, spin = u < 2.2, win = !spin && u < 3.4 && Math.floor((t + m.ph) / cyc) % 2 === 0, A = m.arch, chase = Math.floor(t * (spin ? 14 : 7));
+      // the arch of bulbs chases round; on a win they all flash together
+      for (i = 0; i <= 10; i++) {
+        var k = i / 10, bx = (1 - k) * (1 - k) * A[0] + 2 * k * (1 - k) * A[2] + k * k * A[4], by = (1 - k) * (1 - k) * A[1] + 2 * k * (1 - k) * A[3] + k * k * A[5];
+        var on = win ? Math.floor(t * 8) % 2 === 0 : (i + chase) % 3 === 0;
+        dot(bx, by, on ? 3.2 : 1.6, on ? 0.95 : 0.25, i + j);
+      }
+      // the marquee strip: a running light
+      for (i = 0; i < 7; i++) { var q = i / 6, sx = m.strip[0] + (m.strip[2] - m.strip[0]) * q, sy = m.strip[1] + (m.strip[3] - m.strip[1]) * q, lit = win || (i === chase % 7) || (i === (chase + 3) % 7); dot(sx, sy, lit ? 2.6 : 1.3, lit ? 0.85 : 0.2, i * 3 + 1); }
+      // the crest jewel breathes
+      dot(m.gem[0], m.gem[1], 5 + Math.sin(t * 3 + m.ph) * 1.5, 0.35 + 0.25 * Math.sin(t * 3 + m.ph));
+      // the reels: spinning blur bands, each reel stopping in turn, then a lit window (gold on a win)
+      var R = m.reels, rx = R[0] * S - ox, ry = R[1] * S - oy, rw = (R[2] - R[0]) * S, rh = (R[3] - R[1]) * S;
+      for (i = 0; i < 3; i++) {
+        var x0 = rx + rw * i / 3, still = !spin || u > 1.1 + i * 0.45;
+        ctx.save(); ctx.beginPath(); ctx.rect(x0 + 0.5, ry, rw / 3 - 1, rh); ctx.clip();
+        if (!still) { ctx.globalAlpha = 0.5; ctx.fillStyle = '#fff4d8'; for (var b = 0; b < 4; b++) { var yy = ry + (((t * 90 + b * rh / 4 + i * 5) % rh) + rh) % rh - 2; ctx.fillRect(x0, yy, rw / 3, 1.6); } ctx.globalAlpha = 0.18; ctx.fillRect(x0, ry, rw / 3, rh); }
+        else { ctx.globalAlpha = win ? 0.22 + 0.2 * (Math.floor(t * 8) % 2) : 0.06 + 0.04 * Math.sin(t * 2 + i); ctx.fillStyle = win ? '#ffd36a' : '#fff0d0'; ctx.fillRect(x0, ry, rw / 3, rh); }
+        ctx.restore();
+      }
+      dot((R[0] + R[2]) / 2, (R[1] + R[3]) / 2, rw * 0.9, win ? 0.45 : spin ? 0.25 : 0.1);
+      // the button panel twinkles
+      for (i = 0; i < 4; i++) { var p = (i + 0.5) / 4, on2 = Math.sin(t * (3 + i * 1.7) + m.ph * (i + 1)) > 0.2; dot(m.btn[0] + (m.btn[2] - m.btn[0]) * p, m.btn[1] + (m.btn[3] - m.btn[1]) * p, on2 ? 2.2 : 1.2, on2 ? 0.7 : 0.15, i + 1); }
+    }
+    ctx.restore();
+  }
+
   /* ---------- draw a room: backdrop, flat animation, depth-sorted furniture and people, then the light ---------- */
   I.draw = function (ctx, cam, room, hero, drawPerson) {
     var t = Date.now() / 1000, i, items = [], ox = -cam.x, oy = -cam.y;
     if (room.scene) { // a picture room: the picture, then the people and the painted rails sorted by depth
       var TT = CC.Town; TT.drawBackdrop(ctx, cam, room.scene, '#070403');
-      room.npcs.forEach(function (n) { items.push({ y: n.y, fn: function () { drawPerson(ctx, n.x - cam.x, n.y - cam.y, t, n); } }); });
+      stepPeople(room, t);
+      var hs = room.heroScale || 1; // people are drawn at the hero's size in this room, grown from their feet
+      room.npcs.forEach(function (n) { items.push({ y: n.y, fn: function () { var fx = n.x - cam.x, fy = n.y - cam.y + 10; if (hs !== 1) { ctx.save(); ctx.translate(fx, fy); ctx.scale(hs, hs); ctx.translate(-fx, -fy); } drawPerson(ctx, n.x - cam.x, n.y - cam.y, t, n); if (hs !== 1) ctx.restore(); } }); });
       if (hero) items.push(hero); TT.occluderItems(ctx, cam, room.scene, items);
+      var P = PICS[room.id] || {};
+      if (P.mouse) { var mo = stepMouse(room, CC.state && CC.state.player, t); items.push({ y: mo.y, fn: function () { drawMouse(ctx, cam, mo, t); } }); }
       items.sort(function (a, b) { return a.y - b.y; }); for (i = 0; i < items.length; i++) items[i].fn();
+      if (P.slots) drawSlots(ctx, cam, t);
+      if (P.flicker) drawLamps(ctx, cam, room.scene, t);
       if (TT.debug) TT.drawDebug(ctx, cam, room.scene);
       return;
     }
