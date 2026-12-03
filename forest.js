@@ -497,21 +497,53 @@
 
   // Weathered roadside fencing, roof timbers and a silent straw sentinel.
   // All are sparse, cheap canvas props, not continuously allocated particle effects.
-  function drawFence(ctx, sx, sy, t, cam, pr) {
+  // Forest-only torch: leave the shared town-defense lamp unchanged.
+  function drawRoadTorch(ctx, sx, sy, t, cam, pr) {
     ctx.save(); ctx.translate(sx, sy);
-    ctx.rotate(pr.lean || 0);
-    ctx.strokeStyle = '#4c3021'; ctx.lineWidth = 4; ctx.lineCap = 'square';
-    ctx.beginPath(); ctx.moveTo(-25, 2); ctx.lineTo(-25, -23);
-    ctx.moveTo(0, 4); ctx.lineTo(2, -21);
-    ctx.moveTo(25, 1); ctx.lineTo(22, -17); ctx.stroke();
-    ctx.strokeStyle = '#9b7750'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(-25, -14); ctx.lineTo(-5, -12);
-    if (!pr.broken) ctx.lineTo(23, -11);
-    else { ctx.moveTo(6, -10); ctx.lineTo(18, -7); } // splintered missing center rail
-    ctx.moveTo(-24, -6); ctx.lineTo(-7, -5); ctx.stroke();
-    ctx.strokeStyle = '#6a5135'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(-24, -21); ctx.lineTo(-24, -14);
-    ctx.moveTo(22, -17); ctx.lineTo(20, -7); ctx.stroke();
+    var sway=Math.round(Math.sin(t*9+pr.phase)*2), rise=Math.round(Math.sin(t*13+pr.phase)*3);
+    ctx.fillStyle='rgba(12,10,8,.32)';ctx.beginPath();ctx.ellipse(0,2,12,4,0,0,PI2);ctx.fill();
+    ctx.fillStyle='#32352a';ctx.fillRect(-7,-5,14,7);
+    ctx.fillStyle='#777967';ctx.fillRect(-6,-6,11,3);
+    ctx.fillStyle='#53623c';ctx.fillRect(-7,-1,4,2);
+    ctx.fillStyle='#302016';ctx.fillRect(-4,-44,8,42);
+    ctx.fillStyle='#795035';ctx.fillRect(-3,-43,4,39);
+    ctx.fillStyle='#b0804d';ctx.fillRect(-2,-38,1,28);
+    ctx.fillStyle='#4c3224';ctx.fillRect(1,-31,2,16);
+    ctx.fillStyle='#222321';ctx.fillRect(-5,-35,10,4);ctx.fillRect(-5,-17,10,3);
+    ctx.fillStyle='#77766a';ctx.fillRect(-5,-35,10,1);ctx.fillRect(-5,-17,10,1);
+    ctx.fillStyle='#242523';ctx.beginPath();ctx.moveTo(-9,-49);ctx.lineTo(9,-49);ctx.lineTo(5,-39);ctx.lineTo(-5,-39);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#a35a2c';ctx.fillRect(-6,-49,12,4);
+    ctx.fillStyle='#fc9b38';ctx.fillRect(-4,-50,8,3);
+    ctx.fillStyle='#848174';ctx.fillRect(-8,-48,2,6);ctx.fillRect(6,-48,2,6);ctx.fillRect(-1,-46,2,6);
+    ctx.fillStyle='#d94a1d';ctx.beginPath();ctx.moveTo(-7,-49);ctx.lineTo(-8,-56);ctx.lineTo(-4,-59);ctx.lineTo(-4+sway,-67-rise);ctx.lineTo(1+sway,-61);ctx.lineTo(4+sway,-65);ctx.lineTo(7,-55);ctx.lineTo(5,-49);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#ff9d2d';ctx.beginPath();ctx.moveTo(-5,-49);ctx.lineTo(-4,-57);ctx.lineTo(sway,-63-rise);ctx.lineTo(3,-55);ctx.lineTo(5,-49);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#fff0a0';ctx.fillRect(-2,-55,4,6);ctx.fillRect(sway,-59,2,4);
+    for(var i=0;i<3;i++){var q=(t*.9+pr.phase*.13+i/3)%1;ctx.fillStyle='rgba(255,180,74,'+((1-q)*.8)+')';ctx.fillRect(Math.round(Math.sin(q*5+i+pr.phase)*5+q*4),Math.round(-64-q*19),2,2);}
+    ctx.restore();
+  }
+  function drawFence(ctx, sx, sy, t, cam, pr) {
+    ctx.save();ctx.translate(sx,sy);
+    var dx=pr.dx,dy=pr.dy,ax=-dx,ay=-dy,bx=dx,by=dy;
+    function beam(x1,y1,x2,y2){
+      ctx.lineCap='square';ctx.lineWidth=6;ctx.strokeStyle='#36261c';ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+      ctx.lineWidth=3;ctx.strokeStyle='#896644';ctx.beginPath();ctx.moveTo(x1,y1-1);ctx.lineTo(x2,y2-1);ctx.stroke();
+      ctx.lineWidth=1;ctx.strokeStyle='#b18b58';ctx.beginPath();ctx.moveTo(x1,y1-2);ctx.lineTo(x2,y2-2);ctx.stroke();
+    }
+    function post(x,y,h,lean){
+      ctx.fillStyle='rgba(10,12,8,.30)';ctx.beginPath();ctx.ellipse(x,y+2,8,3,0,0,PI2);ctx.fill();
+      ctx.fillStyle='#39291e';ctx.beginPath();ctx.moveTo(x-4,y);ctx.lineTo(x-4+lean,y-h);ctx.lineTo(x+2+lean,y-h-3);ctx.lineTo(x+5+lean,y-h+2);ctx.lineTo(x+4,y);ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#a17a4d';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-2,y-2);ctx.lineTo(x-2+lean,y-h+1);ctx.stroke();
+      ctx.fillStyle='#baa071';ctx.fillRect(x+lean-1,y-h,3,2);ctx.fillStyle='#25231d';ctx.fillRect(x+lean,y-h+8,2,2);
+      ctx.fillStyle='#52643b';ctx.fillRect(x-3,y-4,4,3);ctx.fillRect(x+1,y-2,3,2);
+    }
+    if(pr.broken){
+      beam(ax,ay-17,ax+dx*.72,ay+dy*.72-13);
+      beam(bx,by-11,bx-dx*.43,by-dy*.43-5);
+      beam(ax,ay-8,ax+dx*.36,ay+dy*.36-6);
+      ctx.fillStyle='#c09c69';ctx.fillRect(Math.round(ax+dx*.72)-1,Math.round(ay+dy*.72-14),3,2);
+    }else{beam(ax,ay-18,bx,by-18);beam(ax,ay-8,bx,by-8);}
+    if(ay<by){post(ax,ay,26,-1);post(bx,by,pr.broken?18:26,pr.broken?4:1);}
+    else{post(bx,by,pr.broken?18:26,pr.broken?4:1);post(ax,ay,26,-1);}
     ctx.restore();
   }
   function drawShackRoof(ctx, sx, sy) {
@@ -566,7 +598,7 @@
 
     var spawn = ctr(W >> 1, 5), stx = 22 + Math.floor(rng() * (W - 44)), sty = H - 9;
     // winding old trail from the gate to the hollow tree; trees stay off it and lamps mark it
-    var pts = [{ x: spawn.tx, y: spawn.ty }], n = 10, k, lamps = [], samples = [];
+    var pts = [{ x: spawn.tx, y: spawn.ty }], n = 10, k, samples = [];
     for (k = 1; k < n; k++) pts.push({ x: clamp(pts[0].x + (stx - pts[0].x) * k / n + (rng() - 0.5) * 34, 12, W - 12), y: 5 + (sty - 5) * k / n });
     pts.push({ x: stx, y: sty });
     for (k = 0; k < pts.length - 1; k++) {
@@ -579,7 +611,6 @@
         var sl = Math.hypot(b.x - a.x, b.y - a.y) || 1;
         samples.push({ x: px, y: py, nx: -(b.y - a.y) / sl, ny: (b.x - a.x) / sl });
       }
-      if (k > 0 && k % 2 === 0) lamps.push({ x: Math.round(a.x) + 2, y: Math.round(a.y) });
     }
     function hashHalf(xx, yy) { return CC.Realm.hash(xx, yy) < 0.7; }
     reserve(spawn.tx - 5, spawn.ty - 3, spawn.tx + 5, spawn.ty + 5);
@@ -703,13 +734,8 @@
       }
     });
 
-    // Broken fence rails and ancient mossy markers along the worn road, with intentional gaps.
-    for (var fi = 26; fi < samples.length - 24; fi += 38) {
-      var fp = samples[fi], fs = fi % 3 === 0 ? -1 : 1;
-      var fx = (fp.x + fp.nx * fs * 3.9) * T, fy = (fp.y + fp.ny * fs * 3.9) * T;
-      props.push({ x: fx, y: fy, lean: (rng() - 0.5) * 0.22, broken: fi % 2 === 0, draw: drawFence });
-      if (fi % 3 === 1) props.push({ x: fx + 35, y: fy - 9, draw: drawMossStone });
-    }
+    // Retain the original decoration RNG budget so the world layout stays stable.
+    for(var fi=26;fi<samples.length-24;fi+=38)rng();
 
     // Space the broad giant-tree sprites apart, leaving open combat glades and readable trails.
     function treeClear(tx, ty) {
@@ -812,10 +838,44 @@
 
     props.push({ x: spawn.x + 40, y: spawn.y + 30, draw: drawSign });
     lights.push({ x: spawn.x, y: spawn.y, r: 150, color: '255,190,110', inten: 0.6, flicker: 0.06 });
-    lamps.forEach(function (l) {
-      props.push({ x: l.x * T + 16, y: l.y * T + 16, draw: drawLamp });
-      lights.push({ x: l.x * T + 16, y: l.y * T - 14, r: 120, color: '150,230,180', inten: 0.6, flicker: 0.04 });
-    });
+    // Dress the road after all trees and landmarks have been placed. Decorations
+    // are non-solid, but their entire footprint stays out of roads and trail mouths.
+    function roadsideClear(x,y) {
+      var tx=Math.round(x),ty=Math.round(y);
+      if(tx<4||ty<4||tx>=W-4||ty>=H-4||res[at(tx,ty)]||tiles[at(tx,ty)]||kind[at(tx,ty)]!==0)return false;
+      for(var j=0;j<samples.length;j++)if(Math.hypot(x-samples[j].x,y-samples[j].y)<3.55)return false;
+      for(var j=0;j<trails.length;j++)for(var z=0;z<trails[j].length;z++){
+        var pt=trails[j][z];if(Math.hypot(x-pt.x,y-pt.y)<3.0)return false;
+      }
+      return true;
+    }
+    var roadside=[],fs;
+    function position(fp,side,off){return {x:fp.x+fp.nx*side*off,y:fp.y+fp.ny*side*off};}
+    for(fi=12;fi<samples.length-10;fi+=20){
+      var fp=samples[fi],side=Math.floor(fi/20)%2?1:-1,loc=null;
+      for(var shift=0;shift<=8&&!loc;shift++)for(var s=0;s<2&&!loc;s++){
+        var pt=samples[fi+shift],test=position(pt,s===0?side:-side,4.25);
+        if(roadsideClear(test.x,test.y)&&!roadside.some(function(a){return Math.hypot(a.x-test.x,a.y-test.y)<5;}))loc=test;
+      }
+      if(!loc)continue;
+      roadside.push(loc);
+      var px=(loc.x+.5)*T,py=(loc.y+.5)*T;
+      props.push({x:px,y:py,phase:fi*.71,roadside:'torch',front:true,frontBox:{w:12,h:85},draw:drawRoadTorch});
+      lights.push({x:px,y:py-54,r:154,color:'255,157,65',inten:.76,flicker:.11});
+    }
+    var fences=[];
+    for(fi=9;fi<samples.length-9;fi+=5)for(fs=-1;fs<=1;fs+=2){
+      var fp=samples[fi],section=Math.floor(fi/5),v=CC.Realm.hash(section,fs+7);
+      if((section+(fs===1?3:0))%9>=6||v<.15)continue;
+      var loc=position(fp,fs,4.35),dx=fp.ny*.98,dy=-fp.nx*.98,clear=true;
+      for(var q=-1;q<=1.001;q+=.0625){
+        var x0=loc.x+dx*q,y0=loc.y+dy*q;
+        if(!roadsideClear(x0,y0)||roadside.some(function(a){return Math.hypot(a.x-x0,a.y-y0)<1.25;})){clear=false;break;}
+      }
+      if(!clear||fences.some(function(a){return Math.hypot(a.x-loc.x,a.y-loc.y)<1.9;}))continue;
+      fences.push(loc);
+      props.push({x:(loc.x+.5)*T,y:(loc.y+.5)*T,dx:dx*T,dy:dy*T,broken:v<.67,roadside:'fence',draw:drawFence});
+    }
 
     // reachability: the start must reach the hollow, every chest and the lit cabin's door
     var seen = new Uint8Array(N), q = [at(spawn.tx, spawn.ty)], qi = 0;
