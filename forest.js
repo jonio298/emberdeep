@@ -202,6 +202,35 @@
     else if (kind === 8) drawLog(ctx, sx, sy, hv, true);
   }
 
+  // Giant Forest only: five authored transparent sequoias anchored to the existing solid tiles.
+  // Keep town/defense trees and the bespoke hollow/eagle quest landmarks unchanged.
+  var giantTreeArt = null;
+  function loadGiantTreeArt() {
+    if (giantTreeArt || typeof root.Image !== 'function') return giantTreeArt;
+    giantTreeArt = [];
+    for (var i = 1; i <= 5; i++) {
+      var image = new root.Image();
+      image.src = 'assets/forest/giants/giant-' + i + '.webp';
+      giantTreeArt.push(image);
+    }
+    return giantTreeArt;
+  }
+  function drawForestSolid(ctx, kind, sx, sy, hv) {
+    if (kind !== 3) return drawSolid(ctx, kind, sx, sy, hv);
+    var art = loadGiantTreeArt();
+    var index = Math.min(4, Math.max(0, Math.floor(hv * 5)));
+    var image = art && art[index];
+    if (!image || !image.complete || !image.naturalWidth || !image.naturalHeight) return drawSolid(ctx, kind, sx, sy, hv);
+    var variation = (hv * 5) % 1;
+    var height = Math.round(T * (6.2 + 1.8 * variation));
+    var width = Math.round(height * image.naturalWidth / image.naturalHeight);
+    var bx = sx + T / 2, by = sy + T - 2;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(image, Math.round(bx - width / 2), Math.round(by - height), width, height);
+    ctx.restore();
+  }
+
   function drawHollow(ctx, sx, sy, t) { // giant hollow sequoia; (sx,sy) = the cave mouth centre on the ground
     var w = 100, h = 330, top = sy - h;
     ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(sx, sy - 4, 80, 12, 0, 0, PI2); ctx.fill();
@@ -803,7 +832,7 @@
     }
     var map = CC.Realm.create({
       name: 'Giant Forest', w: W, h: H, kind: kind, tiles: tiles, spawn: spawn, stairs: stairs, chests: chests, enemySpawns: spawns, props: props, lights: lights,
-      ambient: '17,25,21,0.40', playerLight: 225, viewR: 255, fog: 0.11, ground: ground, detail: detail, drawSolid: drawSolid
+      ambient: '17,25,21,0.40', playerLight: 225, viewR: 255, fog: 0.11, ground: ground, detail: detail, drawSolid: drawForestSolid, giantTreeArt: true, frontFade: 0.30
     });
     map.npcs=npcs;map.cabins=cabins;map.floor=1;map.trails=trails;map.trapShack=trapShack;
     map.ascentEntrance=ascentEntrance;map.mainPath=samples;map.bats=nbats;map.webs=nwebs;
