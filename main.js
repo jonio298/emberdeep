@@ -34,7 +34,7 @@
   // Player zoom: pinch with two fingers (or the mouse wheel) at any time. The target is set by the gesture and the
   // view eases toward it every frame, so the zoom is smooth. 1 = the normal view; below 1 zooms out.
   var viewMul = 1; // the town's summit view eases in and out
-  var ZOOM_MIN = 0.28, ZOOM_MAX = 2.2, userTarget = 0.92, userCur = 0.92, userAt = 0; // the game loads at 92% zoom
+  var ZOOM_MIN = 0.28, ZOOM_MAX = 2.2, userTarget = 0.92, userCur = 0.92, userAt = 0, roomAt = null, outdoorZoom = null; // the game loads at 92% zoom
   try { var savedZoom = parseFloat(localStorage.getItem('emberdeep-zoom')); if (savedZoom >= ZOOM_MIN && savedZoom <= ZOOM_MAX) userTarget = userCur = savedZoom; } catch (_) { /* storage may be blocked */ }
   function zoomMax() { return CC.Town && CC.Town.editor && CC.Town.editor.on ? 40 : ZOOM_MAX; } // the town painter zooms in far enough to paint single pixels
   function setUserZoom(z) {
@@ -79,6 +79,7 @@
   }
   function has(name, fn) { return !!(CC[name] && typeof CC[name][fn] === 'function'); }
   function uiOpen() { return !!(CC.UI && typeof CC.UI.isOpen === 'function' && CC.UI.isOpen()); } // skill tree / pack / map overlay
+  function boardOpen() { return !!(CC.BulletinBoard && CC.BulletinBoard.isOpen && CC.BulletinBoard.isOpen()); } // the town's bounty board (bulletin_board.js)
   function shopOpen() { return !!(CC.Shops && CC.Shops.isOpen && CC.Shops.isOpen()); } // a town shop, the slot cabinet or the Crucible (town_shops.js)
 
   /* ---------- game-feel ---------- */
@@ -133,6 +134,10 @@
   }
 
   CC.addKill = function (enemy) {
+    if (enemy && enemy.type && CC.Bounties && CC.Bounties.onKill) { // a town bounty counts the kill; true means it just filled
+      var done = false; try { done = CC.Bounties.onKill(enemy.type); } catch (err) { /* a bounty never breaks a kill */ }
+      var hp = CC.state && CC.state.player; if (done && hp && CC.fx && CC.fx.text) CC.fx.text(hp.x, hp.y - 40, 'BOUNTY COMPLETE', '#ffcf5a', 13);
+    }
     if (CC.Endless?.active()) {
       if (enemy) { CC.state.kills++; CC.Endless.onKill(enemy); }
     } else CC.state.kills++;
@@ -670,7 +675,7 @@
   var paused = false, uiWas = false, exitConfirm = false; var noCampAt = 0;
   function playing() { return CC.state.mode === 'town' || CC.state.mode === 'dungeon'; }
   function pressAction(name) {
-    if (playing() && !paused && !uiOpen() && !shopOpen() && !(CC.state.player && CC.state.player.perkOpen)) { pending[name] = true; call('HoldGuide', 'onAction', name); if (name === 'attack') call('ThiefSpells', 'onAttack'); }
+    if (playing() && !paused && !uiOpen() && !shopOpen() && !boardOpen() && !(CC.state.player && CC.state.player.perkOpen)) { pending[name] = true; call('HoldGuide', 'onAction', name); if (name === 'attack') call('ThiefSpells', 'onAttack'); }
   }
   CC.useManaPotion = function () {
     var s=CC.state,p=s&&s.player;
@@ -728,6 +733,7 @@
     if (CC.UI && CC.UI.isOpen && CC.UI.isOpen()) { CC.UI.close(); return true; }
     if (CC.Waypoints && CC.Waypoints.isOpen && CC.Waypoints.isOpen()) { CC.Waypoints.close(); return true; }
     if (CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen()) { CC.Camp.cancel(); return true; }
+    if (boardOpen()) { CC.BulletinBoard.close(); return true; }
     if (shopOpen()) { CC.Shops.back(); return true; } // back: out of a sub-page, then out of the shop
     if (CC.Endless && CC.Endless.active && CC.Endless.active() && CC.Endless.state && CC.Endless.state.retiring) return true;
     if (!paused) { paused = true; resetInputHeld(); return true; } // the main screen: the pause menu
@@ -891,7 +897,7 @@
     dlgTap = !u && CC.DialogBox && CC.DialogBox.hasTap && CC.DialogBox.hasTap() ? { id: e.pointerId, x: p.x, y: p.y, t: Date.now() } : null; // a quick tap while NPC speech is up moves it on
     if (u) { ptrs[e.pointerId] = { kind: 'ui', drag: u.drag || null }; if (!u.drag) call('Audio', 'fx', 'click', { vol: 0.6, gap: 60 }); u.cb(p.x, p.y); return; }
     var mode = CC.state.mode;
-    if (paused || uiOpen() || shopOpen() || (CC.Waypoints && CC.Waypoints.isOpen && CC.Waypoints.isOpen()) ||
+    if (paused || uiOpen() || shopOpen() || boardOpen() || (CC.Waypoints && CC.Waypoints.isOpen && CC.Waypoints.isOpen()) ||
         (CC.state.player && CC.state.player.perkOpen) || (mode !== 'dungeon' && mode !== 'town')) return;
     for (var name in btns) {
       var b = btns[name], dx = p.x - b.x, dy = p.y - b.y;
@@ -1023,6 +1029,7 @@
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('lostpointercapture', release);
   canvas.addEventListener('wheel', function (e) {
+    if (boardOpen()) { CC.BulletinBoard.wheel(e.deltaY); e.preventDefault(); return; }
     if (shopOpen()) { CC.Shops.wheel(e.deltaY); e.preventDefault(); return; } // a shop list scrolls
     if (uiOpen() && CC.UISettingsWheel && CC.UISettingsWheel(e.deltaY)) { e.preventDefault(); return; } // the open Settings page scrolls
     if (!playing() || paused || uiOpen()) return;
@@ -1049,6 +1056,7 @@
     if (!CC.Endless?.active() && CC.Waypoints && CC.Waypoints.isOpen && CC.Waypoints.isOpen() &&
         CC.Waypoints.key(e.code)) { e.preventDefault(); return; }
     if (!CC.Endless?.active() && CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen() && CC.Camp.key(e.code)) return;
+    if (boardOpen()) { if (e.code === 'Escape' || e.code === 'Backspace') e.preventDefault(); CC.BulletinBoard.handleKey(e.code); resetInputHeld(); return; } // the bounty board takes every key while it is up
     if (shopOpen()) { if (e.code === 'Escape' || e.code === 'Backspace') e.preventDefault(); CC.Shops.key(e.code); resetInputHeld(); return; } // the shop screen takes every key while it is up
     if (!CC.Endless?.active() && playing() && CC.HauntedPond && CC.HauntedPond.isTalking && CC.HauntedPond.isTalking()) {
       if (e.code === 'KeyF' || e.code === 'Enter' || e.code === 'Space') pressAction('interact');
@@ -1189,7 +1197,7 @@
     if (!endless && call('Eagle', 'sceneActive')) return; // the egg is hatching: the game waits
     // In a co-op session the world is shared, so a menu or a level-up perk popup must NOT freeze it: that froze every
     // monster, the crossbow and the partner's view too. The hero just stops responding to the controls meanwhile.
-    var campOpen = !!(CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen()) || shopOpen(); // a shop screen holds the world still like the camp menu
+    var campOpen = !!(CC.Camp && CC.Camp.isOpen && CC.Camp.isOpen()) || shopOpen() || boardOpen(); // a shop screen holds the world still like the camp menu
     var coopLive = !!(s.coop && CC.Multiplayer && CC.Multiplayer.active), menuOpen = uiWas || (p && p.perkOpen) || campOpen;
     if (endless) {
       if (coopLive) {
@@ -1439,6 +1447,12 @@
     userCur += (userTarget - userCur) * Math.min(1, zdt * 14); // ease toward the pinch
     if (Math.abs(userTarget - userCur) < 0.0005) userCur = userTarget;
     // town and shops: never zoomed out past the picture (no background beyond its edges); the summit view zooms in on the vista
+    var inRoom = s.mode === 'town' && CC.Town && CC.Town.room ? CC.Town.room : null; // walking into a shop opens on the whole room (zoomed right out to the
+    if (inRoom !== roomAt) { // picture's edges; the camera still follows the hero, and a pinch / wheel still zooms in); walking out brings back the town zoom
+      if (inRoom && !roomAt) { outdoorZoom = userTarget; userTarget = userCur = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, inRoom.W && inRoom.H ? Math.max(W / (zoom * inRoom.W), H / (zoom * inRoom.H)) : ZOOM_MIN)); } // exactly the room's own floor, so a pinch zooms in at once
+      else if (!inRoom && roomAt && outdoorZoom) { userTarget = userCur = outdoorZoom; outdoorZoom = null; try { localStorage.setItem('emberdeep-zoom', String(userTarget)); } catch (_) { /* optional */ } }
+      roomAt = inRoom;
+    }
     var uEff = userCur, picS = s.mode === 'town' && CC.Town && CC.Town.picSize && !(CC.Town.editor && CC.Town.editor.on) && CC.Town.picSize();
     if (picS && picS.w && picS.h) uEff = Math.max(uEff, W / (zoom * picS.w), H / (zoom * picS.h));
     var viewT = s.mode === 'town' && CC.Town && CC.Town.viewZoom ? CC.Town.viewZoom() : 1; viewMul += (viewT - viewMul) * Math.min(1, zdt * 2.2); if (Math.abs(viewT - viewMul) < 0.002) viewMul = viewT;
@@ -1890,7 +1904,7 @@
     var s = CC.state, m = s.mode;
     if ((m !== 'dungeon' && m !== 'town') || s.coop || (CC.Multiplayer && CC.Multiplayer.active) || tunnel) return false;
     if (call('CriticalScene', 'isActive') || call('Eagle', 'sceneActive')) return false;
-    return !!(uiOpen() || shopOpen() || paused || (s.player && s.player.perkOpen));
+    return !!(uiOpen() || shopOpen() || boardOpen() || paused || (s.player && s.player.perkOpen));
   }
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1921,7 +1935,7 @@
     if(m==='dungeon'&&call('CriticalScene','isActive'))return;
     if (tunnel && m === 'dungeon') drawTunnel();
     if (m === 'town' || m === 'dungeon') {
-      drawHud(); if (!shopOpen()) drawControls(); // the joystick and buttons hide behind a shop screen
+      drawHud(); if (!shopOpen() && !boardOpen()) drawControls(); // the joystick and buttons hide behind a shop screen
       var difficultyY = endless ? 46 : 0;
       ctx.save();
       ctx.translate(0, difficultyY);
@@ -2028,6 +2042,7 @@
       addButton(W / 2 - 100, cfY + 88, 200, 44, 'No, keep playing', '#6a3030', function () { exitConfirm = false; });
     }
     if (CC.DialogBox && CC.DialogBox.flush) CC.DialogBox.flush(ctx, function (x, y, w, h, cb) { ui.push({ x: x, y: y, w: w, h: h, cb: cb }); }); // NPC speech is painted last: above the HUD and the player controls
+    if (m === 'town' && boardOpen()) { ui = []; CC.BulletinBoard.draw(ctx, W, H, function (x, y, w, h, cb, drag) { ui.push({ x: x, y: y, w: w, h: h, cb: cb, drag: drag ? cb : null }); }); return; } // the bounty board is on top of everything and takes every tap
     if (m === 'town' && shopOpen()) { ui = []; CC.Shops.draw(ctx, W, H, function (x, y, w, h, cb, drag) { ui.push({ x: x, y: y, w: w, h: h, cb: cb, drag: drag ? cb : null }); }); return; } // a shop screen is on top of everything and takes every tap
     if (!endless && (m === 'town' || m === 'dungeon')) call('HoldGuide', 'overlay', ctx, W, H, btns, function (x, y, w, h, cb) { ui.push({ x: x, y: y, w: w, h: h, cb: cb }); }); // the tutorial overlays sit above everything
   }

@@ -117,7 +117,7 @@ S.nextSlot=function(){
  for(n=1;n<=MAX;n++){var d=read(n);if(!d)return {n:n,replaces:false};if((d.savedAt||0)<oldestT){oldestT=d.savedAt||0;oldest=n;}}
  return {n:oldest,replaces:true};
 };
-S.newGame=function(){var s=S.nextSlot();current=s.n;elapsed=0;if(s.replaces)S.deleteSlot(s.n,true);return s;};
+S.newGame=function(){var s=S.nextSlot();current=s.n;elapsed=0;if(s.replaces)S.deleteSlot(s.n,true);if(CC.Bounties&&CC.Bounties.reset)CC.Bounties.reset();return s;}; // a new game starts with no bounty carried over from the last one
 S.clear=function(){current=0;elapsed=0;}; // starting over never wipes the other slots
 S.deleteSlot=function(n,keepCurrent){
  var st=storage();mem[n]=null;
@@ -148,6 +148,7 @@ S.save=function(){
    potions:s.potions||0,manaPotions:s.manaPotions||0,inventory:Array.isArray(s.inventory)?s.inventory:[],
    materials:s.materials&&typeof s.materials==='object'?s.materials:{},economy:s.economy&&typeof s.economy==='object'?s.economy:null, // town shops: cooking / fishing goods, saved stock and the trade ledgers
    quest:CC.EggQuest&&CC.EggQuest.serialize?CC.EggQuest.serialize():null,
+   bounties:CC.Bounties&&CC.Bounties.serialize?CC.Bounties.serialize():null,
    cinderwake:CC.CinderwakeStory&&CC.CinderwakeStory.serialize?CC.CinderwakeStory.serialize():null,
    day:CC.DayNight&&CC.DayNight.serialize?CC.DayNight.serialize():null,
    cycle:s.cycle||0,chapter:s.chapter||1,pity:(s.pity&&s.pity.n)|0,codex:s.codex&&typeof s.codex==='object'?s.codex:{}, // replay count (0 = first time through) and the story chapter (Part 2 of the full version)
@@ -162,7 +163,7 @@ S.load=function(n){
  var data=read(n);
  if(!data||!CC.loadSavedGame)return false;
  current=n;
- try{return !!CC.loadSavedGame(data);}catch(e){lastError=String(e);return false;}
+ try{var loaded=!!CC.loadSavedGame(data);if(loaded&&CC.Bounties&&CC.Bounties.restore)CC.Bounties.restore(data.bounties);return loaded;}catch(e){lastError=String(e);return false;}
 };
 S.auto=function(dt){
  elapsed+=dt||0;

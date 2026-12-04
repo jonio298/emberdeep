@@ -137,6 +137,102 @@
     for (i = 0; i < 8; i++) if (!walkAt(x + RING[i][0] * k, y + RING[i][1] * k)) return false;
     return true;
   }
+  /* walk assist: hold one direction and the hero finds the way. When the way straight ahead is blocked (a winding stair, a bridge bend, the
+   * campfire ring), a short search over the walk mask finds the reachable spot that gets furthest in the held direction (within about 200 px
+   * of walking) and the hero heads along that route, so the climb round the Elderheart to the lookout is one held key. Pushing into a wall
+   * with nowhere further to go still stops. Only the hero is steered, and it reads the painted walk mask, so it follows whatever F2 paints.
+   * The search grid is 4 px cells; a cell is open if the hero fits ANYWHERE in it (checked to the pixel near edges), and the route runs through
+   * those spots, so a rope bridge or a stair top where the hero only just fits (a strand a pixel wide) still joins up. */
+  var ASSIST_LOOK = 16, ASSIST_BUDGET = 50, ASSIST_MIN = 14, TURNS = [15, 30, 45, 60, 75, 80];
+  var aGrid = null, aDist = null, aPrev = null, aStamp = null, aGen = 0, aQueue = null, aMemo = null;
+  function clearRun(x, y, vx, vy, dist, r) { var n = Math.max(1, Math.ceil(dist / 2)), k; for (k = 1; k <= n; k++) if (!heroOK(x + vx * dist * k / n, y + vy * dist * k / n, r)) return false; return true; }
+  function assistOpen() { // per 4 px cell: can the hero stand somewhere in it, and where (the spot nearest its middle). Reads the mask directly (fast);
+    if (aGrid) return aGrid; // the drawbridge is left to the step-by-step checks
+    var G = Town.grid; if (!G) return null;
+    var W = G.walk, ggw = G.gw || GW, gw = Math.ceil(IW / PC), gh = Math.ceil(IH / PC), n = gw * gh, o = new Uint8Array(n), ax = new Float32Array(n), ay = new Float32Array(n), x, y, i, k, q = 6, dq = 0.7 * 6;
+    function wk(px, py) { return px >= 0 && py >= 0 && px < IW && py < IH && W[((py / CS) | 0) * ggw + ((px / CS) | 0)] === 1; }
+    function fit(px, py) { return wk(px, py) && wk(px + q, py) && wk(px - q, py) && wk(px, py + q) && wk(px, py - q) && wk(px + dq, py + dq) && wk(px - dq, py + dq) && wk(px + dq, py - dq) && wk(px - dq, py - dq); }
+    var SUB = []; for (k = 0; k < 16; k++) SUB.push([(k % 4) + 0.5, Math.floor(k / 4) + 0.5]); SUB.sort(function (a, b) { return Math.hypot(a[0] - 2, a[1] - 2) - Math.hypot(b[0] - 2, b[1] - 2); });
+    for (y = 0; y < gh; y++) for (x = 0; x < gw; x++) {
+      var x0 = x * PC, y0 = y * PC; i = y * gw + x;
+      if (!wk(x0 + 0.5, y0 + 0.5) && !wk(x0 + 3.5, y0 + 0.5) && !wk(x0 + 0.5, y0 + 3.5) && !wk(x0 + 3.5, y0 + 3.5)) continue; // no walkable ground in the cell at all
+      if (fit(x0 + 2.25, y0 + 2.25)) { o[i] = 1; ax[i] = x0 + 2.25; ay[i] = y0 + 2.25; continue; } // a quarter pixel off the middle, so the body's edge never sits on a mask line
+      for (k = 0; k < SUB.length; k++) if (fit(x0 + SUB[k][0], y0 + SUB[k][1])) { o[i] = 1; ax[i] = x0 + SUB[k][0]; ay[i] = y0 + SUB[k][1]; break; }
+    }
+    return (aGrid = { gw: gw, gh: gh, o: o, ax: ax, ay: ay });
+  }
+  function assistRoute(x, y, ux, uy) { // spots (one per 4 px cell) from the hero to the best reachable spot in the held direction, or null
+    var P = assistOpen(); if (!P) return null; var gw = P.gw, gh = P.gh, o = P.o, AX = P.ax, AY = P.ay, n = gw * gh, cx = Math.floor(x / PC), cy = Math.floor(y / PC), a = -1, rr, dx, dy, bd = 1e9;
+    if (!aDist || aDist.length !== n) { aDist = new Int16Array(n); aPrev = new Int32Array(n); aStamp = new Uint32Array(n); aQueue = new Int32Array(n); aGen = 0; }
+    for (rr = 0; rr < 3 && a < 0; rr++) for (dy = -rr; dy <= rr; dy++) for (dx = -rr; dx <= rr; dx++) { var X = cx + dx, Y = cy + dy, j = Y * gw + X; if (X >= 0 && Y >= 0 && X < gw && Y < gh && o[j]) { var dd = Math.hypot(AX[j] - x, AY[j] - y); if (dd < bd) { bd = dd; a = j; } } }
+    if (a < 0) return null;
+    aGen++; var h = 0, t = 0, best = -1, bs = -1e9, gen = aGen, dist = aDist, prev = aPrev, stamp = aStamp, queue = aQueue;
+    stamp[a] = gen; dist[a] = 0; prev[a] = -1; queue[t++] = a;
+    while (h < t) {
+      var c = queue[h++], d = dist[c], prog = (AX[c] - x) * ux + (AY[c] - y) * uy, sc = prog - 0.2 * d * PC;
+      if (prog >= ASSIST_MIN && sc > bs) { bs = sc; best = c; }
+      if (d >= ASSIST_BUDGET) continue;
+      var col = c % gw, row = (c - col) / gw, L = col > 0, R = col < gw - 1, U = row > 0, D = row < gh - 1, oL = L && o[c - 1], oR = R && o[c + 1], oU = U && o[c - gw], oD = D && o[c + gw];
+      for (var k = 0; k < 8; k++) { // the four sides, then a diagonal only past at least one open side (no squeezing between two closed corners)
+        var m;
+        if (k === 0) { if (!oR) continue; m = c + 1; } else if (k === 1) { if (!oL) continue; m = c - 1; } else if (k === 2) { if (!oD) continue; m = c + gw; } else if (k === 3) { if (!oU) continue; m = c - gw; }
+        else if (k === 4) { if (!(D && R) || !(oD || oR)) continue; m = c + gw + 1; } else if (k === 5) { if (!(D && L) || !(oD || oL)) continue; m = c + gw - 1; }
+        else if (k === 6) { if (!(U && R) || !(oU || oR)) continue; m = c - gw + 1; } else { if (!(U && L) || !(oU || oL)) continue; m = c - gw - 1; }
+        if (stamp[m] === gen || !o[m]) continue;
+        stamp[m] = gen; dist[m] = d + 1; prev[m] = c; queue[t++] = m;
+      }
+    }
+    if (best < 0) return null;
+    var out = []; for (var c2 = best; c2 >= 0; c2 = aPrev[c2]) out.push({ x: AX[c2], y: AY[c2] }); return out.reverse();
+  }
+  function lands(e, dx, dy, step, r) { return heroOK(e.x + dx * step, e.y + dy * step, r); } // the exact spot a step puts the hero (the same sums as the move itself)
+  function alongRoute(e, route, len, r) { // the way to go along a route: toward the furthest spot (up to ~36 px on) in plain reach, else one step
+    var i, vx, vy, l, pass;
+    for (pass = 0; pass < 2; pass++) for (i = Math.min(route.length - 1, 9); i >= 1; i--) { // first a clear 6 px toward a spot ahead, then just this step
+      vx = route[i].x - e.x; vy = route[i].y - e.y; l = Math.hypot(vx, vy); if (l < 2) continue;
+      if (clearRun(e.x, e.y, vx / l, vy / l, Math.min(l, pass ? len : Math.max(len, 6)), r) && lands(e, vx / l, vy / l, Math.min(len, l), r)) return { x: vx / l, y: vy / l, step: Math.min(len, l) };
+    }
+    for (i = 1; i < Math.min(route.length, 3); i++) { // a notch in a jagged stair: a straight step across or down it toward the next spot
+      var tx = route[i].x - e.x, ty = route[i].y - e.y, sx = Math.sign(tx) * Math.min(len, Math.abs(tx)), sy = Math.sign(ty) * Math.min(len, Math.abs(ty)), opts = [];
+      if (Math.abs(sx) > 0.05 && lands(e, Math.sign(sx), 0, Math.abs(sx), r)) opts.push({ x: Math.sign(sx), y: 0, step: Math.abs(sx) });
+      if (Math.abs(sy) > 0.05 && lands(e, 0, Math.sign(sy), Math.abs(sy), r)) opts.push({ x: 0, y: Math.sign(sy), step: Math.abs(sy) });
+      if (opts.length) return opts.sort(function (a, b) { return b.step - a.step; })[0];
+    }
+    for (i = 1; i < Math.min(route.length, 3); i++) { // where the painted shape only touches at a pixel corner (a thin rope bridge), hop the 1-3 px onto the
+      vx = route[i].x - e.x; vy = route[i].y - e.y; l = Math.hypot(vx, vy); // next spot: the body fits at both ends, so no wall can lie between
+      if (l > 0.3 && l <= 3 && lands(e, vx / l, vy / l, l, r)) return { x: vx / l, y: vy / l, step: l };
+    }
+    vx = route[0].x - e.x; vy = route[0].y - e.y; l = Math.hypot(vx, vy); // last: onto the route's first spot (a tight neck)
+    if (l >= 0.3 && clearRun(e.x, e.y, vx / l, vy / l, Math.min(l, len), r) && lands(e, vx / l, vy / l, Math.min(len, l), r)) return { x: vx / l, y: vy / l, step: Math.min(len, l) };
+    return null;
+  }
+  function walkAssist(e, dx, dy) {
+    var s = st(); if (!s || e !== s.player || Town.assist === false || Town.room) return null; Town.assisting = null;
+    var len = Math.hypot(dx, dy); if (len < 0.01 || len > 40) return null; // a walking step (not a blink or a knock-back)
+    var r = e.r || e.radius || 8, ux = dx / len, uy = dy / len, M = aMemo, same = M && M.ux * ux + M.uy * uy > 0.999;
+    if (clearRun(e.x, e.y, ux, uy, Math.max(len, same && M.route ? 40 : ASSIST_LOOK), r)) { aMemo = null; return null; } // the way ahead is open: walk as normal (once following a route, only when it is open well ahead, so it does not flick back and forth)
+    if (same && M.stuck && Math.hypot(e.x - M.x, e.y - M.y) < 0.5) return null; // already found there is nowhere further to go from here
+    var route = null, reused = false, k;
+    if (same && M.route && M.left > 0) for (k = 0; k < Math.min(M.route.length, 14); k++) if (Math.hypot(M.route[k].x - e.x, M.route[k].y - e.y) < 5) { route = M.route.slice(k); reused = true; break; } // reuse the last route for a few frames
+    var dir = reused ? alongRoute(e, route, len, r) : null;
+    if (!dir) { route = assistRoute(e.x, e.y, ux, uy); reused = false; dir = route ? alongRoute(e, route, len, r) : null; }
+    if (!dir) { // no usable route: turn toward whichever side runs on furthest in the held direction
+      var best = 0; route = null;
+      TURNS.forEach(function (deg) {
+        if (dir && deg > 45) return; // a gentle turn that works beats a sharp one
+        [1, -1].forEach(function (sg) {
+          var an = deg * Math.PI / 180, cx = ux * Math.cos(an) - uy * Math.sin(an) * sg, cy = uy * Math.cos(an) + ux * Math.sin(an) * sg, reach = 0;
+          while (reach < 24 && clearRun(e.x + cx * reach, e.y + cy * reach, cx, cy, 2, r)) reach += 2;
+          if (reach >= Math.max(4, len) && clearRun(e.x, e.y, cx, cy, len, r) && lands(e, cx, cy, len, r) && reach * Math.cos(an) >= 2 && reach * Math.cos(an) > best) { best = reach * Math.cos(an); dir = { x: cx, y: cy, step: len }; }
+        });
+      });
+    }
+    if (!dir) { aMemo = { ux: ux, uy: uy, x: e.x, y: e.y, stuck: true }; return null; }
+    aMemo = { ux: ux, uy: uy, route: route, left: reused ? M.left - 1 : 8 };
+    e.x = e.x + dir.x * dir.step; e.y = e.y + dir.y * dir.step; Town.assisting = { x: dir.x, y: dir.y, to: route ? route[route.length - 1] : null }; // exactly the spot lands() checked
+    return { x: e.x, y: e.y, hitX: false, hitY: false };
+  }
+  Town.assistRoute = assistRoute;
   function levelAt(x, y) { var G = Town.grid; if (!G || !isFinite(x) || !isFinite(y) || x < 0 || y < 0 || x >= IW || y >= IH) return 0; return G.lvl[((y / CS) | 0) * GW + ((x / CS) | 0)] | 0; }
   Town.walkAt = walkAt; Town.heroOK = heroOK; Town.levelAt = levelAt;
   Town.solidAt = function (tx, ty) { return !walkAt(tx * T + T / 2, ty * T + T / 2); };
@@ -244,6 +340,7 @@
     (j.walk || []).forEach(function (r) { for (x = r[1]; x <= r[2]; x++) if (r[0] >= 0 && r[0] < sc.gh && x >= 0 && x < gw) { G.walk[r[0] * gw + x] = r[3] ? 1 : 0; G.lvl[r[0] * gw + x] = r[4] & 3; } });
     var k = (j.fs || 2) / FS, a, b; // files saved with a coarser foreground grid are scaled up to the current one
     (j.front || []).forEach(function (r) { for (b = 0; b < k; b++) for (x = r[1] * k; x <= r[2] * k + k - 1; x++) { a = r[0] * k + b; if (a >= 0 && a < sc.fh && x >= 0 && x < sc.fw) F[a * sc.fw + x] = 1; } });
+    if (sc === TS) { pathGrid = null; aGrid = null; aMemo = null; } // the folk's paths and the walk assist follow the new mask
     return true;
   }
   function exportLayout(sc) {
@@ -309,6 +406,7 @@
         if (Math.hypot(x * CS + CS / 2 - wx, y * CS + CS / 2 - wy) > R && !(x === Math.floor(wx / CS) && y === Math.floor(wy / CS))) continue; /* the cell under the cursor always counts, so a 1 px brush paints */ i = y * gw + x; v = tool === 'walk' ? 1 : 0;
         if (!S.walk.has(i)) S.walk.set(i, [G.walk[i], G.lvl[i]]); G.walk[i] = v; if (v) G.lvl[i] = ED.lvl; G.flight[i] = 0;
       }
+      if (sc === TS) { pathGrid = null; aGrid = null; aMemo = null; }
     } else {
       var ix = wx / s, iy = wy / s, r = ED.size;
       for (y = Math.max(0, Math.floor(iy - r)); y <= Math.min(sc.fh - 1, Math.floor(iy + r)); y++) for (x = Math.max(0, Math.floor(ix - r)); x <= Math.min(fw - 1, Math.floor(ix + r)); x++) {
@@ -322,6 +420,7 @@
     var sc = edScene(), u, k; if (!sc) return;
     for (k = ED.undo.length - 1; k >= 0; k--) if (ED.undo[k].sc === sc) break; if (k < 0) return; u = ED.undo.splice(k, 1)[0]; // only this scene's strokes
     u.walk.forEach(function (v, i) { sc.grid.walk[i] = v[0]; sc.grid.lvl[i] = v[1]; }); u.front.forEach(function (v, i) { sc.front[i] = v; });
+    if (sc === TS) { pathGrid = null; aGrid = null; aMemo = null; }
     rebuildOccluders(sc); edSave(sc); edUi();
   }
   function edNudge(dir) { var s0 = ED.size, step = s0 + (dir > 0 ? 0 : -1) < 8 ? 1 : s0 + (dir > 0 ? 0 : -1) < 20 ? 2 : 4; ED.size = Math.max(1, Math.min(60, s0 + dir * step)); edUi(); } // fine steps for tiny ropes, bigger ones for floors
@@ -442,6 +541,7 @@
     map.isSolidTile = function (tx, ty) { return !walkAt((Math.floor(tx) + 0.5) * T, (Math.floor(ty) + 0.5) * T); };
     map.isVisible = function () { return true; }; map.revealAt = function () { return 1; };
     map.moveWithCollision = function (e, dx, dy) {
+      var a = walkAssist(e, dx, dy); if (a) return a; // the hero follows the stairs and slides along slanted edges
       var r = e.r || e.radius || 8, sx0 = e.x, sy0 = e.y, steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 2)), sx = dx / steps, sy = dy / steps, s;
       for (s = 0; s < steps; s++) { if (heroOK(e.x + sx, e.y + sy, r)) { e.x += sx; e.y += sy; } else if (sx && heroOK(e.x + sx, e.y, r)) e.x += sx; else if (sy && heroOK(e.x, e.y + sy, r)) e.y += sy; }
       return { x: e.x, y: e.y, hitX: Math.abs(e.x - sx0 - dx) > 0.01, hitY: Math.abs(e.y - sy0 - dy) > 0.01 };
@@ -548,10 +648,19 @@
     if (!p || !Town.map) return false; if (Town.dialog) return true;
     var reach = Town.room ? 76 : 48, L = curNpcs(), i; for (i = 0; i < L.length; i++) if (Math.hypot(p.x - L[i].x, p.y - L[i].y) <= reach) return true;
     if (Town.room && CC.Shops && CC.Shops.spotAt(Town.room, p)) return true; // a slot machine, the Crucible, the display case
-    return !Town.room && (!!doorNear(p) || atSummit(p));
+    return !Town.room && (!!doorNear(p) || atSummit(p) || atBoard(p));
   };
   /* the lookout at the very top: F looks out through the gap in the canopy at the plains, the old tower and the mountains (main.js eases the camera there) */
   var VISTA = { x: 988, y: 108, zoom: 1.6 }; // centred so the hero, the mountains and the tower all fit
+  // the notice board beside the south gate (the solid rect at the top of this file): standing within BOARD_REACH of it opens the bounty board with F
+  var BOARD = { x0: 1062, y0: 788, x1: 1184, y1: 890, reach: 44 };
+  function atBoard(p) {
+    if (Town.room || !p || !Town.map) return false;
+    var dx = Math.max(BOARD.x0 - p.x, 0, p.x - BOARD.x1), dy = Math.max(BOARD.y0 - p.y, 0, p.y - BOARD.y1);
+    return Math.hypot(dx, dy) <= BOARD.reach && walkAt(p.x, p.y);
+  }
+  Town.atBoard = atBoard;
+  function readBoard() { if (CC.BulletinBoard && CC.BulletinBoard.open) CC.BulletinBoard.open(); else say('The notice board is bare for now.'); }
   function atSummit(p) { return !Town.room && !!p && p.x > 770 && p.x < 1035 && p.y > 100 && p.y < 168 && walkAt(p.x, p.y); } // the lookout platform at the crown
   Town.lookout = function () { var p = st().player; if (!atSummit(p)) return false; Town.view = { x: VISTA.x, y: VISTA.y, zoom: VISTA.zoom, px: p.x, py: p.y }; say('The plains, the old tower, and the mountains beyond...'); return true; };
   Town.viewFocus = function () { var v = Town.view; return v ? { x: v.x, y: v.y, k: 1 } : null; };
@@ -600,6 +709,7 @@
       return;
     }
     if (CC.Dungeon !== Town.map) CC.Dungeon = Town.map;
+    if (!aGrid && Town.assist !== false) assistOpen(); // the walk assist's grid, built once on arriving (not mid-stride the first time it is needed)
     if (CC.Classes && p && !p.stub) CC.Classes.update(dt, { noCombat: true }); // no combat in town
     if (p && isFinite(p.x)) { Town.level = levelAt(p.x, p.y); p.townLevel = Town.level; }
     if (Town.view && (!p || Town.room || Math.hypot(p.x - Town.view.px, p.y - Town.view.py) > 18 || !atSummit(p))) Town.view = null; // walk away and the view eases back
@@ -619,7 +729,7 @@
     for (y = 0; y < gh; y++) for (x = 0; x < gw; x++) o[y * gw + x] = heroOK(x * PC + PC / 2, y * PC + PC / 2, 8) && !(y * PC + PC / 2 >= GATE_Y - 6 && x * PC >= GATE_X0 - 8 && x * PC <= GATE_X1 + 8) ? 1 : 0;
     return (pathGrid = { gw: gw, gh: gh, o: o });
   }
-  Town.resetPaths = function () { pathGrid = null; };
+  Town.resetPaths = function () { pathGrid = null; aGrid = null; aMemo = null; };
   function findPath(x0, y0, x1, y1) {
     var P = pathOpen(), gw = P.gw, gh = P.gh, o = P.o;
     function snap(x, y) { var cx = Math.floor(x / PC), cy = Math.floor(y / PC), r, dx, dy; for (r = 0; r < 12; r++) for (dy = -r; dy <= r; dy++) for (dx = -r; dx <= r; dx++) { var X = cx + dx, Y = cy + dy; if (X >= 0 && Y >= 0 && X < gw && Y < gh && o[Y * gw + X]) return Y * gw + X; } return -1; }
@@ -757,6 +867,7 @@
     var best = null, bd = 60, i, d;
     for (i = 0; i < m.npcs.length; i++) { var n = m.npcs[i]; if (n.inside) continue; d = Math.hypot(p.x - n.x, p.y - n.y); if (d < bd) { bd = d; best = n; } }
     var dr = doorNear(p); if (dr && (!best || Math.hypot(p.x - dr.x, p.y - dr.y) < bd) && Town.enterRoom(dr.id)) return; // at a door, the door wins over a passer-by
+    if (!best && atBoard(p)) { readBoard(); return; }
     if (!best && Town.lookout()) return;
     if (best) Town.dialog = dialogFor(best); else if (!Town.note) say('Nobody close enough. The guard at the south lane will lower the bridge to the forest.');
   };
@@ -768,6 +879,7 @@
       ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 12px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(CC.EggQuest && CC.EggQuest.stage() === 'unstarted' ? 'Speak to Sister Alder at the fire [F]' : 'Speak to the guard on the south lane [F]', Wd / 2, Hd * 0.17 + 17); ctx.globalAlpha = 1;
     }
     if (!d && !Town.view && atSummit(st().player)) { ctx.fillStyle = 'rgba(14,10,8,0.78)'; ctx.fillRect(Wd / 2 - 95, Hd * 0.62, 190, 26); ctx.strokeStyle = '#d9a24a'; ctx.strokeRect(Wd / 2 - 95, Hd * 0.62, 190, 26); ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('Look at the view  [F]', Wd / 2, Hd * 0.62 + 18); }
+    if (!d && !Town.view && atBoard(st().player)) { ctx.fillStyle = 'rgba(14,10,8,0.78)'; ctx.fillRect(Wd / 2 - 105, Hd * 0.62, 210, 26); ctx.strokeStyle = '#d9a24a'; ctx.strokeRect(Wd / 2 - 105, Hd * 0.62, 210, 26); ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('Read the notice board [F]', Wd / 2, Hd * 0.62 + 18); }
     var rcP = !d && Town.room && roomChoice(st().player), spP = rcP && rcP.spot && CC.Shops.promptFor(Town.room, st().player);
     if (spP) { ctx.font = 'bold 13px Georgia, serif'; var spW = Math.max(190, ctx.measureText(spP).width + 30); ctx.fillStyle = 'rgba(14,10,8,0.78)'; ctx.fillRect(Wd / 2 - spW / 2, Hd * 0.62, spW, 26); ctx.strokeStyle = '#d9a24a'; ctx.strokeRect(Wd / 2 - spW / 2, Hd * 0.62, spW, 26); ctx.fillStyle = '#ffe0a0'; ctx.textAlign = 'center'; ctx.fillText(spP, Wd / 2, Hd * 0.62 + 18); }
     if (Town.note) { ctx.fillStyle = 'rgba(14,10,8,0.8)'; ctx.fillRect(Wd / 2 - 150, Hd * 0.25, 300, 24); ctx.fillStyle = '#f0e6d0'; ctx.font = '11px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(Town.note.text, Wd / 2, Hd * 0.25 + 16); }

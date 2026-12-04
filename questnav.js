@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   var CC = root.CC = root.CC || {}, QN = CC.QuestNav = {}, TAU = Math.PI * 2, T = CC.TILE = CC.TILE || 32;
-  var COLORS = { unhatched: '#ffd24a', rockslide: '#ff9a3a', chapel: '#b48aff', cinderwake: '#ff7a3a' };
+  var COLORS = { unhatched: '#ffd24a', rockslide: '#ff9a3a', chapel: '#b48aff', cinderwake: '#ff7a3a', bounty: '#e8c878' };
   function npc(map, name) { var l = map && map.npcs || [], i; for (i = 0; i < l.length; i++) if (l[i].name === name) return l[i]; return null; }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
@@ -105,7 +105,7 @@
     if ((EQ && EQ.tunnelUnlocked && EQ.tunnelUnlocked()) || (RP && RP.isOpen && RP.isOpen())) list.push({ id: 'rockslide', name: 'The Rockslide', color: COLORS.rockslide, done: !!(RP && RP.isOpen && RP.isOpen()) });
     if (V && V.hook) list.push({ id: 'chapel', name: 'Beneath the Chapel', color: COLORS.chapel, done: false });
     var CS0 = CC.CinderwakeStory; if (CS0 && CS0.isDone && CS0.isDone()) list.push({ id: 'emberdeep', name: 'The Source of the Curse', color: '#ff5a2a', done: !!(CS0.isCored && CS0.isCored()) });
-    var CS = CC.CinderwakeStory; if (CS && (CS.isOpen() || (V && V.hook && CC.state && CC.state.area === 'village-cellar'))) list.push({ id: 'cinderwake', name: 'The Unpaid Debt', color: COLORS.cinderwake, done: CS.isDone() });
+    var CS = CC.CinderwakeStory; if (CS && (CS.isOpen() || (V && V.hook && CC.state && CC.state.area === 'village-cellar'))) list.push({ id: 'cinderwake', name: 'The Unpaid Debt', color: COLORS.cinderwake, done: CS.isDone() }); var BR = QN.bountyRow(); if (BR) list.push({ id: 'bounty', name: 'Bounty', color: COLORS.bounty, done: !!BR.complete }); // the town notice board's active bounty
     return list;
   };
   QN.markers = function () {
@@ -183,6 +183,9 @@
     chapel: { title: 'BENEATH THE CHAPEL', lines: ['The ghosts of the ruined village speak of', '"the one beneath the chapel".', '', 'A trapdoor in the village leads down to the cellar,', 'where monsters guard rooms of loot.'], open: '', closed: 'Find the trapdoor and go down into the cellar.' }
   };
   QL.select = function (id) { QL.sel = id; };
+  // the active bounty (CC.Bounties list() row), or null when there is none or the module is missing
+  QN.bountyRow = function () { var B = CC.Bounties, a, r = null; try { a = B && B.state && B.state().active; if (a && B.list) B.list().forEach(function (b) { if (b.id === a.id) r = b; }); } catch (e) { r = null; } return r; };
+  QN.drawBounty = function (c, x, y, w, h) { var r = QN.bountyRow(), t; if (!r) return; t = [].concat(r.target || 'foes').join(' / ').replace(/_/g, ' '); c.save(); c.textAlign = 'left'; c.fillStyle = COLORS.bounty; c.font = 'bold 19px Georgia'; c.fillText(String(r.title || 'Bounty').toUpperCase(), x + 8, y + 66); c.strokeStyle = '#79603f'; c.beginPath(); c.moveTo(x + 8, y + 80); c.lineTo(x + w - 8, y + 80); c.stroke(); c.fillStyle = '#d8cdb8'; c.font = '13px Georgia'; c.fillText(String(r.text || ''), x + 9, y + 110); c.fillText((r.progress | 0) + ' / ' + r.count + ' ' + t, x + 9, y + 134); c.fillText('Reward: ' + (r.gold | 0) + ' gold, ' + (r.xp | 0) + ' xp', x + 9, y + 158); c.fillStyle = '#b8d8a8'; c.font = 'bold 12px Georgia'; c.fillText(r.complete ? 'Claim at the notice board' : 'Return to the notice board by the south gate when it is done.', x + 9, y + h - 50); c.restore(); };
   QL.draw = function (c, x, y, w, h, hit) {
     var list = QN.questList(), i, cur = null, px = x + 6;
     for (i = 0; i < list.length; i++) if (list[i].id === QL.sel) cur = list[i]; if (!cur) { cur = list[0]; QL.sel = cur.id; }
@@ -193,7 +196,7 @@
       if (hit) hit(px, y + 4, tw, 22, function () { QL.sel = q.id; }); px += tw + 6; });
     c.restore();
     if (cur.id === 'unhatched' && CC.EggQuest) { CC.EggQuest.drawJournal(c, x, y + 34, w, h - 34); return; }
-    var tx = TEXT[cur.id]; if (!tx) return;
+    if (cur.id === 'bounty') { QN.drawBounty(c, x, y, w, h); return; } var tx = TEXT[cur.id]; if (!tx) return;
     c.save(); c.textAlign = 'left'; c.fillStyle = cur.color; c.font = 'bold 19px Georgia'; c.fillText(tx.title, x + 8, y + 66); c.strokeStyle = '#79603f'; c.beginPath(); c.moveTo(x + 8, y + 80); c.lineTo(x + w - 8, y + 80); c.stroke();
     c.fillStyle = '#d8cdb8'; c.font = '13px Georgia'; for (i = 0; i < tx.lines.length; i++) c.fillText(tx.lines[i], x + 9, y + 110 + i * 24);
     c.fillStyle = '#b8d8a8'; c.font = 'bold 12px Georgia'; c.fillText(cur.done ? tx.open : tx.closed, x + 9, y + h - 50); c.restore();

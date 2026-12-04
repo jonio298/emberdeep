@@ -67,6 +67,7 @@ test('the stair network follows the approved layout: one Magic Shop stair from t
 
 test('a real hero circle walks plaza <-> every door and the summit using the actual collision (no fall-through, no wall-clipping)', () => {
   const { CC, Town } = boot(), g = graph(Town), p = CC.state.player, s = Town.geom.SPAWN, gw = Town.grid.gw, cs = Town.grid.cs;
+  Town.assist = false; // the raw collision, without the walk assist steering the hero
   function pathOf(from, to) { const a = g.near(...from), b = g.near(...to), prev = g.bfs(a, b), out = []; let c = b; while (c) { out.unshift(c); c = prev.get(c[1] * gw + c[0]); } return out; }
   function drive(from, to) {
     p.x = from[0]; p.y = from[1];
@@ -79,6 +80,19 @@ test('a real hero circle walks plaza <-> every door and the summit using the act
   const top = drive([s.x, s.y], [900, 142]); assert.equal(Town.levelAt(p.x, p.y), 3, 'on the summit'); drive(top, [s.x, s.y]); assert.equal(Town.levelAt(p.x, p.y), 0);
   p.x = 873; p.y = 760; for (let i = 0; i < 80; i++) Town.map.moveWithCollision(p, 0, -3); assert.ok(p.y > 700, 'the campfire stops the hero (y ' + p.y.toFixed(0) + ')');
   p.x = 100; p.y = 520; for (let i = 0; i < 80; i++) Town.map.moveWithCollision(p, 0, -3); assert.ok(Town.heroOK(p.x, p.y, R) && p.y > 480, 'the deck railing stops the hero');
+});
+
+test('walk assist: holding one direction finds the way along winding stairs and bridges, round the campfire, and still stops at a flat wall', () => {
+  const { CC, Town } = boot(), p = CC.state.player, step = 92 / 60; // a hero's walking step per frame
+  function hold(x, y, mx, my, frames) { p.x = x; p.y = y; const l = Math.hypot(mx, my); for (let f = 0; f < frames; f++) Town.map.moveWithCollision(p, mx / l * step, my / l * step); return [p.x, p.y]; }
+  const atSummit = () => Town.levelAt(p.x, p.y) === 3;
+  Town.assist = false; hold(895, 592, 0, -1, 1500); assert.ok(!atSummit(), 'without the assist, holding up stalls on the first bend of the Elderheart stairs');
+  Town.assist = true; hold(895, 592, 0, -1, 4000); assert.ok(atSummit(), 'holding up from the plaza climbs round the Elderheart to the lookout (at ' + p.x.toFixed(0) + ',' + p.y.toFixed(0) + ')');
+  assert.ok(Town.heroOK(p.x, p.y, R), 'and the hero is on the walk mask');
+  hold(790, 140, 0, 1, 1500); assert.equal(Town.levelAt(p.x, p.y), 2, "holding down from the left of the summit goes back down its stair (at " + p.x.toFixed(0) + "," + p.y.toFixed(0) + ")");
+  hold(873, 760, 0, -1, 300); assert.ok(p.y < 650 && Town.heroOK(p.x, p.y, R), 'holding up below the campfire walks round it (at ' + p.x.toFixed(0) + ',' + p.y.toFixed(0) + ')');
+  const before = hold(110, 508, 0, -1, 200); hold(before[0], before[1], 0, -1, 200); assert.ok(Math.abs(p.x - before[0]) < 1 && Math.abs(p.y - before[1]) < 1, 'pushing into the flat back of a deck, far from any stair, stays put (no drifting sideways)');
+  const blink = { x: 895, y: 592 }; CC.state.player = blink; Town.map.moveWithCollision(blink, 0, -60); CC.state.player = p; assert.ok(Math.abs(blink.x - 895) < 0.01, 'a long jump (a blink) is never steered');
 });
 
 test('the south gate: shut until the guard lowers the drawbridge, then the lane leads to the Giant Forest', () => {
