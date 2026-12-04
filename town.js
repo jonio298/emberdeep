@@ -26,7 +26,7 @@
   var FS = 1, FW = Math.ceil(IW / FS), FH = Math.ceil(IH / FS); // the foreground mask: 1 px cells (single pixels) marking railings (and the like) the hero walks BEHIND
   var SPAWN = { x: 873, y: 775 }, EXIT_Y = 930, GATE_Y = 912, GATE_X0 = 796, GATE_X1 = 944;
   var Town = CC.Town = { map: null, dialog: null, bridgeAnim: 0, hintT: 8, note: null, built: false, level: 0, doors: [], flights: [], bridges: [], npcs: [], layout: null, grid: null, debug: false };
-  Town.nestPos = { x: 706, y: 738 }; // where the Egg Quest's nest is drawn (egg_quest.js)
+  Town.nestPos = { x: 1116, y: 367 }; // the Egg Quest's nest, in the fork of the tree beside Sister Alder's balcony, left of the Magic Shop (egg_quest.js)
   Town.geom = { W: IW, H: IH, SPAWN: SPAWN, EXIT_Y: EXIT_Y, FIRE_X: 873, FIRE_Y: 682, IMAGE: 'assets/town/elderheart.webp', LAYOUT: 'assets/town/town_layout.json' };
   Town.floors = [
     { id: 'town-ground', level: 0, name: 'Plaza and Roots' },
@@ -511,9 +511,10 @@
       var dr = { id: b.id, name: b.name, tx: Math.floor(b.door[0] / T), ty: Math.floor(b.door[1] / T), level: b.level, x: b.door[0], y: b.door[1] }; doors.push(dr);
       // the keeper works inside the shop (town_interiors.js), behind the counter
     });
-    // Sister Alder tends the fire (the Egg Quest giver) and the gate guard keeps the south lane: both are canon and stay
+    // Sister Alder (the Egg Quest giver) keeps the nest from the end of the balcony left of the Magic Shop, clear of the plaza portal;
+    // the gate guard keeps the south lane: both are canon and stay
     // classId: their painted sheet (heroart.js); wander: how far they stroll from home; speed above 100 runs
-    var alder = { x: 780, y: 712, name: 'Sister Alder', cloak: '#d8d0c0', hair: '#6a4a2a', folk: 'healer', lvl: 0, seed: 1.1, classId: 'npc_maid', wander: 26, speed: 34 };
+    var alder = { x: 1044, y: 366, name: 'Sister Alder', cloak: '#d8d0c0', hair: '#6a4a2a', folk: 'healer', lvl: 1, seed: 1.1, classId: 'npc_maid', wander: 0, speed: 30 };
     var pip = { x: 860, y: 424, name: 'Finn', cloak: '#3a5a34', hair: '#5a3a1a', folk: 'pip', lvl: 1, seed: 2.2, classId: 'npc_scout', wander: 70, speed: 46, runs: true };
     // two spear guards flank the south gate and stand their post (F by either lowers the drawbridge)
     var guard = { x: 828, y: 898, name: 'Gate Guard', guard: true, still: true, lvl: 0, seed: 0.4, classId: 'npc_guard', face: 'down' };
@@ -523,6 +524,7 @@
     var wren = { x: 547, y: 545, name: 'Wren the Peddler', folk: 'peddler', lvl: 1, seed: 5.5, classId: 'npc_peddler', wander: 50, speed: 30 };
     var tam = { x: 900, y: 840, name: 'Tam', folk: 'farmhand', lvl: 0, seed: 6.6, classId: 'npc_farmhand', wander: 95, speed: 38 };
     // routines: the stops each one walks between (found on the walk mask, so they take the stairs and bridges); door: they go inside for a while
+    alder.route = [{ x: 1044, y: 366, pose: 'interact', dur: 9 }, { x: 1008, y: 367, dur: 4 }]; // leaning out over the rail to the nest, then a few steps back along the balcony
     pip.route = [{ x: 860, y: 424, dur: 6 }, { door: 'magic', dur: 9 }, { x: 1150, y: 560, pose: 'interact', dur: 4 }, { door: 'goods', dur: 7 }, { x: 640, y: 520, dur: 3 }, { door: 'inn', dur: 10 }];
     brann.route = [{ x: 1000, y: 680, dur: 9 }, { x: 960, y: 760, pose: 'interact', dur: 5 }, { door: 'pub', dur: 16 }, { x: 1080, y: 640, pose: 'talk', dur: 4 }];
     odo.route = [{ x: 1150, y: 680, pose: 'interact', dur: 6 }, { door: 'pub', dur: 12 }, { x: 1120, y: 760, dur: 4 }, { door: 'restaurant', dur: 10 }, { x: 760, y: 790, dur: 4 }];
@@ -592,8 +594,8 @@
       d.text = 'Welcome back, adventurer. A bed and a hot meal are on the house for those who come home from the forest.';
       d.actions.push({ label: 'Rest', run: function () { p.hp = p.maxHp; p.mana = p.maxMana; d.text = 'You sleep, and wake whole.'; } });
     } else if (n.folk === 'healer') {
-      if (CC.EggQuest && CC.EggQuest.dialog) CC.EggQuest.dialog(d); else d.text = 'The fire keeps the cold away, and I keep the rest away.';
-      d.actions.push({ label: 'Rest by the fire', run: function () { p.hp = p.maxHp; p.mana = p.maxMana; d.text = 'Warmth floods back. You feel whole.'; } });
+      if (CC.EggQuest && CC.EggQuest.dialog) CC.EggQuest.dialog(d); else d.text = 'Up here the birds are safe, and so are you for a while.';
+      d.actions.push({ label: 'Rest a while', run: function () { p.hp = p.maxHp; p.mana = p.maxMana; d.text = 'Warmth floods back. You feel whole.'; } });
     } else if (n.shop === 'pub') d.text = 'Pull up a stool. They say the great tree has never lost a leaf in all the years.';
     else if (n.shop === 'kitchen') {
       d.text = 'Sit, sit! Today it is root stew and fresh bread. Twelve gold, and it puts the colour back in your cheeks.';
@@ -619,18 +621,23 @@
 
   /* ---------- interiors: F at a door walks you in, the doorway at the bottom of the room walks you out ---------- */
   Town.room = null;
-  Town.enterRoom = function (id) {
+  Town.enterRoom = function (id) { // with the shell loaded, a quick fade to black and back covers the step inside (no camera sweep)
     var R = CC.TownInteriors && CC.TownInteriors.room(id), s = st(), p = s && s.player; if (!R || !p) return false;
+    if (CC.fadeSwap) { CC.fadeSwap(function () { stepIn(id, R, p); }); return true; }
+    stepIn(id, R, p); return true;
+  };
+  function stepIn(id, R, p) {
     Town.outside = { id: id, x: p.x, y: p.y }; Town.room = R; Town.dialog = null; Town.note = null;
     p.x = R.entry.x; p.y = R.entry.y; CC.Dungeon = R.map; if (ED.on) edUi(); if (CC.Audio && CC.Audio.event) CC.Audio.event('door', { vol: 0.4 }); // shop doors 60% quieter
-    return true;
-  };
-  Town.leaveRoom = function () {
+  }
+  Town.leaveRoom = function () { if (CC.fadeSwap) CC.fadeSwap(stepOut); else stepOut(); };
+  function stepOut() {
+    if (!Town.room) return;
     var s = st(), p = s && s.player, o = Town.outside, dr = o && Town.doors.filter(function (q) { return q.id === o.id; })[0];
     Town.room = null; Town.dialog = null; CC.Dungeon = Town.map;
     if (p) { if (o && heroOK(o.x, o.y, p.r)) { p.x = o.x; p.y = o.y; } else if (dr) { p.x = dr.x; p.y = dr.y; } Town.level = levelAt(p.x, p.y); p.townLevel = Town.level; }
     Town.outside = null; if (ED.on) edUi();
-  };
+  }
   function doorNear(p) { var i, dr; for (i = 0; i < Town.doors.length; i++) { dr = Town.doors[i]; if (Math.hypot(p.x - dr.x, p.y - dr.y) < 52) return dr; } return null; }
   Town.camClamp = function (tx, ty, w, h) { // the camera never shows past the picture's edges (the town's or a shop's); zoomed out past its size, the picture is centred
     var R = Town.room, sc = R ? R.scene : TS, W0 = R ? R.W : sc && sc.W, H0 = R ? R.H : sc && sc.H; if (!W0 || !H0) return null;
@@ -690,12 +697,19 @@
     Town.level = 0;
     if (p) {
       if (fromForest) { p.x = 872; p.y = 870; }
+      else if (s.fromPortal && portalArrival(p)) { /* beside the town-centre portal */ }
       else if (!(wasTown && heroOK(p.x, p.y, p.r))) { p.x = SPAWN.x; p.y = SPAWN.y; } // an old Hollowpine position (or a spot in the air) lands on the plaza
       Town.level = levelAt(p.x, p.y); p.townLevel = Town.level;
     }
     s.fromForest = false;
     if (!s.keepWorld) { if (CC.Enemies) { CC.Enemies.list.length = 0; CC.Enemies.projectiles.length = 0; } if (CC.Loot && CC.Loot.clear) CC.Loot.clear(); }
   };
+  function portalArrival(p) { // a step below the purple portal, clear of it so the hero does not walk straight back through
+    var at = CC.Portal && CC.Portal.townPos && CC.Portal.townPos(); if (!at) return false;
+    var spots = [[0, 34], [-30, 30], [30, 30], [0, 46], [-40, 10], [40, 10]], i, x, y;
+    for (i = 0; i < spots.length; i++) { x = at.x + spots[i][0]; y = at.y + spots[i][1]; if (heroOK(x, y, p.r)) { p.x = x; p.y = y; return true; } }
+    return false;
+  }
   Town.leave = function () { Town.view = null; Town.dialog = null; Town.room = null; Town.outside = null; if (CC.Shops) CC.Shops.close(); };
   Town.update = function (dt) {
     var s = st(), p = s.player;
@@ -876,7 +890,7 @@
     ctx.save();
     if (Town.hintT > 0 && !d && !Town.room) {
       ctx.globalAlpha = Math.min(1, Town.hintT / 2); ctx.fillStyle = 'rgba(14,10,8,0.7)'; ctx.fillRect(Wd / 2 - 150, Hd * 0.17, 300, 26);
-      ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 12px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(CC.EggQuest && CC.EggQuest.stage() === 'unstarted' ? 'Speak to Sister Alder at the fire [F]' : 'Speak to the guard on the south lane [F]', Wd / 2, Hd * 0.17 + 17); ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 12px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(CC.EggQuest && CC.EggQuest.stage() === 'unstarted' ? 'Speak to Sister Alder on the balcony by the Magic Shop [F]' : 'Speak to the guard on the south lane [F]', Wd / 2, Hd * 0.17 + 17); ctx.globalAlpha = 1;
     }
     if (!d && !Town.view && atSummit(st().player)) { ctx.fillStyle = 'rgba(14,10,8,0.78)'; ctx.fillRect(Wd / 2 - 95, Hd * 0.62, 190, 26); ctx.strokeStyle = '#d9a24a'; ctx.strokeRect(Wd / 2 - 95, Hd * 0.62, 190, 26); ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('Look at the view  [F]', Wd / 2, Hd * 0.62 + 18); }
     if (!d && !Town.view && atBoard(st().player)) { ctx.fillStyle = 'rgba(14,10,8,0.78)'; ctx.fillRect(Wd / 2 - 105, Hd * 0.62, 210, 26); ctx.strokeStyle = '#d9a24a'; ctx.strokeRect(Wd / 2 - 105, Hd * 0.62, 210, 26); ctx.fillStyle = '#ffe0a0'; ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('Read the notice board [F]', Wd / 2, Hd * 0.62 + 18); }

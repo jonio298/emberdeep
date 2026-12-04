@@ -36,6 +36,27 @@
   var viewMul = 1; // the town's summit view eases in and out
   var ZOOM_MIN = 0.28, ZOOM_MAX = 2.2, userTarget = 0.92, userCur = 0.92, userAt = 0, roomAt = null, outdoorZoom = null; // the game loads at 92% zoom
   try { var savedZoom = parseFloat(localStorage.getItem('emberdeep-zoom')); if (savedZoom >= ZOOM_MIN && savedZoom <= ZOOM_MAX) userTarget = userCur = savedZoom; } catch (_) { /* storage may be blocked */ }
+  // The town has its own zoom, 36% until the player changes it there; the forest, caves and plains keep the zoom above.
+  var TOWN_ZOOM = 0.36, zooms = { world: userTarget, town: TOWN_ZOOM }, zoomArea = null;
+  try { var savedTownZoom = parseFloat(localStorage.getItem('emberdeep-town-zoom')); if (savedTownZoom >= ZOOM_MIN && savedTownZoom <= ZOOM_MAX) zooms.town = savedTownZoom; } catch (_) { /* storage may be blocked */ }
+  function saveZoom() { // a shop's fitted zoom and a painter close-up are not remembered
+    if (roomAt || userTarget > ZOOM_MAX) return;
+    if (zoomArea) zooms[zoomArea] = userTarget;
+    try { localStorage.setItem(zoomArea === 'town' ? 'emberdeep-town-zoom' : 'emberdeep-zoom', String(userTarget)); } catch (_) { /* optional */ }
+  }
+  // Walking into or out of a shop: a quick fade to black and back instead of the camera sweeping across.
+  var SWAP_OUT = 0.12, SWAP_IN = 0.2, swapFade = null;
+  CC.fadeSwap = function (fn) {
+    if (swapFade && !swapFade.done) return false;
+    swapFade = { t: 0, fn: fn, done: false }; return true;
+  };
+  function stepSwapFade(dt) {
+    if (!swapFade) return;
+    swapFade.t += dt;
+    if (!swapFade.done && swapFade.t >= SWAP_OUT) { swapFade.done = true; try { swapFade.fn(); } catch (e) { console.warn('fadeSwap failed:', e); } resetInputHeld(); snapCamera(); }
+    if (swapFade.t >= SWAP_OUT + SWAP_IN) swapFade = null;
+  }
+  function swapDark() { if (!swapFade) return 0; return swapFade.done ? Math.max(0, 1 - (swapFade.t - SWAP_OUT) / SWAP_IN) : Math.min(1, swapFade.t / SWAP_OUT); }
   function zoomMax() { return CC.Town && CC.Town.editor && CC.Town.editor.on ? 40 : ZOOM_MAX; } // the town painter zooms in far enough to paint single pixels
   function setUserZoom(z) {
     userTarget = Math.max(ZOOM_MIN, Math.min(zoomMax(), z));
@@ -575,8 +596,9 @@
     noteWorld();
     s.keepWorld=!!(s.coop&&MP&&MP.isHost&&MP.isHost()); // the host's monsters stay where they are
     if(CC.fx&&CC.fx.burst)CC.fx.burst(p.x,p.y,'#c58bff',18,95);
-    s.fromForest=false;
+    s.fromForest=false;s.fromPortal=true;
     CC.setMode('town');
+    s.fromPortal=false;
     s.keepWorld=false;
     call('Portal','arrived');
     return true;
@@ -1008,13 +1030,13 @@
       var rest = e.pointerId === pinch.a ? pinch.b : pinch.a; // the other finger just waits to lift; it does not start the stick
       if (ptrs[rest]) ptrs[rest] = { kind: 'ui' };
       delete worldTouches[rest];
-      try { localStorage.setItem('emberdeep-zoom', String(userTarget)); } catch (_) { /* optional */ }
+      saveZoom();
       return;
     }
     var r = ptrs[e.pointerId];
     if (!r) return;
     delete ptrs[e.pointerId];
-    if (r.kind === 'ui' && r.drag) { try { localStorage.setItem('emberdeep-zoom', String(userTarget)); } catch (_) { /* optional */ } }
+    if (r.kind === 'ui' && r.drag) saveZoom();
     if (r.kind === 'ui' && CC.SkillScreen && CC.SkillScreen.dragEnd) { var dpe = pos(e); CC.SkillScreen.dragEnd(dpe.x, dpe.y, e.type === 'pointerup'); } // an ability dragged onto a button slot lands here
     if (r.kind === 'joy') { joy.id = null; joy.x = joy.y = 0; }
     else if(r.kind==='charge'){
@@ -1035,7 +1057,7 @@
     if (!playing() || paused || uiOpen()) return;
     e.preventDefault();
     setUserZoom(userTarget * Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0016)));
-    if (userTarget <= ZOOM_MAX) try { localStorage.setItem('emberdeep-zoom', String(userTarget)); } catch (_) { /* optional */ } // a painter close-up is not remembered
+    saveZoom();
   }, { passive: false });
   canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   ['gesturestart', 'gesturechange', 'dblclick'].forEach(function (n) {
@@ -1173,6 +1195,7 @@
       if (t.life <= 0) texts.splice(b, 1);
     }
     if (flashT > 0) flashT = Math.max(0, flashT - dt);
+    stepSwapFade(dt);
     if (hurtT > 0) hurtT = Math.max(0, hurtT - dt);
     shakeMag *= Math.pow(0.002, dt);
     if (shakeMag < 0.1) shakeMag = 0;
@@ -1313,6 +1336,7 @@
       var cf = CC.camFocus || (s.mode === 'town' && CC.Town && CC.Town.viewFocus && CC.Town.viewFocus()), fx0 = cf ? p.x + (cf.x - p.x) * cf.k : p.x, fy0 = cf ? p.y + (cf.y - p.y) * cf.k : p.y;
       var tx = fx0 - cam.w / 2, ty = fy0 - cam.h / 2, k = 1 - Math.pow(cf ? 0.02 : 0.0005, dt);
       var tcc = s.mode === 'town' && CC.Town && CC.Town.camClamp && CC.Town.camClamp(tx, ty, cam.w, cam.h); if (tcc) { tx = tcc.x; ty = tcc.y; } // a shop interior keeps its room framed
+      if (swapFade && swapFade.done) k = 1; // just through a shop door: no sweep across, the fade covers the cut
       cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
     }
 
@@ -1434,6 +1458,7 @@
       ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = vigGrad; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
     }
     if (flashT > 0) { ctx.globalAlpha = 0.28 * (flashT / flashMax); ctx.fillStyle = flashCol; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+    var dark = swapDark(); if (dark > 0) { ctx.globalAlpha = dark; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; } // the shop-door fade
   }
 
   function drawWorld() {
@@ -1447,10 +1472,12 @@
     userCur += (userTarget - userCur) * Math.min(1, zdt * 14); // ease toward the pinch
     if (Math.abs(userTarget - userCur) < 0.0005) userCur = userTarget;
     // town and shops: never zoomed out past the picture (no background beyond its edges); the summit view zooms in on the vista
+    var area = s.mode === 'town' ? 'town' : s.mode === 'dungeon' ? 'world' : zoomArea; // arriving in town brings back the town zoom, leaving it the world zoom
+    if (area !== zoomArea) { if (zoomArea) zooms[zoomArea] = roomAt && outdoorZoom ? outdoorZoom : userTarget; zoomArea = area; userTarget = userCur = zooms[area]; if (roomAt) { roomAt = null; outdoorZoom = null; } }
     var inRoom = s.mode === 'town' && CC.Town && CC.Town.room ? CC.Town.room : null; // walking into a shop opens on the whole room (zoomed right out to the
     if (inRoom !== roomAt) { // picture's edges; the camera still follows the hero, and a pinch / wheel still zooms in); walking out brings back the town zoom
       if (inRoom && !roomAt) { outdoorZoom = userTarget; userTarget = userCur = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, inRoom.W && inRoom.H ? Math.max(W / (zoom * inRoom.W), H / (zoom * inRoom.H)) : ZOOM_MIN)); } // exactly the room's own floor, so a pinch zooms in at once
-      else if (!inRoom && roomAt && outdoorZoom) { userTarget = userCur = outdoorZoom; outdoorZoom = null; try { localStorage.setItem('emberdeep-zoom', String(userTarget)); } catch (_) { /* optional */ } }
+      else if (!inRoom && roomAt && outdoorZoom) { userTarget = userCur = outdoorZoom; outdoorZoom = null; }
       roomAt = inRoom;
     }
     var uEff = userCur, picS = s.mode === 'town' && CC.Town && CC.Town.picSize && !(CC.Town.editor && CC.Town.editor.on) && CC.Town.picSize();
